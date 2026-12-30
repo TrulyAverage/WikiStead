@@ -1,8 +1,9 @@
 import { schema } from '@wikistead/db'
 import { and, type Column, desc, eq, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
-import { enter, requireVerified, writeLog } from './access.ts'
+import { enter, type Entry, requireVerified, writeLog } from './access.ts'
 import { checkSummary } from './content.ts'
 import type { Actor, Context } from './context.ts'
+import { type FileEventKind, visibleFiles } from './files.ts'
 import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
 import { categoryOfPage, enterPage, pagesOpenFor } from './page-access.ts'
@@ -13,7 +14,7 @@ import { Problem } from './problem.ts'
 import { type Author, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
 import type { Comparison, Content } from './versions.ts'
 
-const { accounts, categories, pageContents, pages, revisions } = schema
+const { accounts, categories, files, fileVersions, pageContents, pages, revisions } = schema
 
 const PART = 50
 
@@ -32,8 +33,21 @@ export interface RevisionView {
 }
 
 export interface PageChange extends RevisionView {
+  on: 'page'
   page: PageEntryInList
 }
+
+export interface FileChange {
+  on: 'file'
+  id: string
+  kind: FileEventKind
+  author: Author
+  at: Date
+  file: { id: string; name: string; deleted: boolean }
+  page: (PageName & { id: string }) | null
+}
+
+export type Change = PageChange | FileChange
 
 const columns = { revision: revisions, author: authorColumns, hiddenAt: pageContents.hiddenAt }
 
@@ -134,7 +148,7 @@ export function createHistory(context: Context, heavy: Heavy) {
     },
 
     /** Everything that happened on a wiki lately, as far as someone may see the pages concerned. */
-    async changes(actor: Actor | null, wikiId: string, filter: { person?: string; category?: string; before?: string }): Promise<{ changes: PageChange[]; next: string | null }> {
+    async changes(actor: Actor | null, wikiId: string, filter: { person?: string; category?: string; before?: string }): Promise<{ changes: Change[]; next: string | null }> {
       const entry = await enter(db, actor, wikiId, 'view')
       const rows = await db.select({
         ...columns, page: { id: pages.id, category: pages.category, name: pages.name }, contentId: pages.contentId,
@@ -150,16 +164,46 @@ export function createHistory(context: Context, heavy: Heavy) {
           olderThan(revisions.createdAt, revisions.id, filter.before),
         ))
         .orderBy(desc(revisions.createdAt), desc(revisions.id)).limit(PART + 1)
-      const shown = rows.slice(0, PART)
+      const events = await fileChanges(entry, filter)
+      const all = [
+        ...rows.map((row) => ({ id: row.revision.id, at: row.revision.createdAt, row })),
+        ...events.map((event) => ({ id: event.id, at: event.at, event })),
+      ].sort((a, b) => b.at.getTime() - a.at.getTime() || (a.id < b.id ? 1 : -1))
+      const part = all.slice(0, PART)
+      const shown = part.flatMap((change) => ('row' in change ? [change.row] : []))
       const titles = new Map((await db.select({ id: pageContents.id, title: pageContents.title }).from(pageContents)
         .where(sql`${pageContents.id} in (select jsonb_array_elements_text(${JSON.stringify(shown.map((row) => row.contentId))}::text::jsonb)::uuid)`))
         .map(({ id, title }) => [id, title]))
       const moderates = can(entry.role, 'moderate', entry.wiki.permissions)
-      const last = shown.at(-1)
+      const last = part.at(-1)
       return {
-        changes: shown.map((row) => ({ ...show(row, moderates), page: { ...row.page, title: titles.get(row.contentId)! } })),
-        next: rows.length > PART ? cursorOf(last!.revision.createdAt, last!.revision.id) : null,
+        changes: part.map((change) => ('row' in change
+          ? { on: 'page', ...show(change.row, moderates), page: { ...change.row.page, title: titles.get(change.row.contentId)! } }
+          : change.event)),
+        next: all.length > PART ? cursorOf(last!.at, last!.id) : null,
       }
     },
+  }
+
+  /** The same for images, one more than fits into a part. */
+  async function fileChanges(entry: Entry, filter: { person?: string; category?: string; before?: string }): Promise<FileChange[]> {
+    const mayDelete = can(entry.role, 'delete', entry.wiki.permissions)
+    const rows = await db.select({
+      version: fileVersions, author: authorColumns, file: files, page: { id: pages.id, category: pages.category, name: pages.name },
+    }).from(fileVersions)
+      .innerJoin(files, eq(files.id, fileVersions.fileId))
+      .innerJoin(accounts, eq(accounts.id, fileVersions.authorId))
+      .leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
+      .where(and(
+        eq(fileVersions.wikiId, entry.wiki.id), visibleFiles(entry), mayDelete ? undefined : isNull(files.deletedAt),
+        filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
+        filter.category === undefined ? undefined : eq(sql`coalesce(${pages.category}, '')`, filter.category),
+        olderThan(fileVersions.createdAt, fileVersions.id, filter.before),
+      ))
+      .orderBy(desc(fileVersions.createdAt), desc(fileVersions.id)).limit(PART + 1)
+    return rows.map(({ version, author, file, page }) => ({
+      on: 'file', id: version.id, kind: version.kind, author: authorOf(author), at: version.createdAt,
+      file: { id: file.id, name: file.name, deleted: file.deletedAt !== null }, page,
+    }))
   }
 }

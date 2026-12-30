@@ -26,6 +26,6 @@ export default defineConfig({
       },
     }),
   ],
-  // Node runs these directly from source, so they stay outside the bundle.
-  build: { rolldownOptions: { external: ['@wikistead/core', '@wikistead/db'] } },
+  // Node runs these directly from source, so they stay outside the server's bundle.
+  ssr: { external: ['@wikistead/core', '@wikistead/db', '@wikistead/document', '@wikistead/markup', '@wikistead/render'] },
 })

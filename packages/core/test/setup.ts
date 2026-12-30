@@ -1,9 +1,12 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createTestDatabase } from '@wikistead/db/testing'
 import { schema } from '@wikistead/db'
 import type { ElementNode } from '@wikistead/document'
 import { and, eq } from 'drizzle-orm'
 import { expect } from 'vitest'
-import { type Actor, type Content, type Core, type CoreOptions, createCore, type Mail, type MemberRole, type Overrides, parsePageName, type Role } from '../src/index.ts'
+import { type Actor, type Content, type Core, type CoreOptions, createCore, type Mail, diskStore, type MemberRole, type Overrides, parsePageName, type Role } from '../src/index.ts'
 
 export const PASSWORD = 'a quiet harbour'
 
@@ -11,6 +14,8 @@ export interface World {
   core: Core
   db: CoreOptions['db']
   mails: Mail[]
+  /** How many stored files there are. */
+  storedFiles(): Promise<number>
   /** The mail most recently sent to an address, and the token in its link. */
   lastMail(to: string): Mail & { token: string }
   pass(amount: { seconds?: number; minutes?: number; hours?: number; days?: number }): void
@@ -25,6 +30,7 @@ export interface World {
 export async function createWorld(options: Partial<CoreOptions> = {}): Promise<World> {
   const database = await createTestDatabase()
   const mails: Mail[] = []
+  const folder = await mkdtemp(join(tmpdir(), 'wikistead-files-'))
   let clock = Date.now()
   let ip = 0
 
@@ -35,6 +41,9 @@ export async function createWorld(options: Partial<CoreOptions> = {}): Promise<W
     singleWiki: false,
     wikiLimit: 5,
     approveWikis: false,
+    files: diskStore(folder),
+    uploadLimit: 5_000_000,
+    wikiStorage: 50_000_000,
     now: () => new Date(clock),
     ...options,
   })
@@ -43,6 +52,7 @@ export async function createWorld(options: Partial<CoreOptions> = {}): Promise<W
     core,
     db: database.db,
     mails,
+    storedFiles: async () => (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length,
     lastMail(to) {
       const mail = mails.findLast((mail) => mail.to === to)
       if (!mail) throw new Error(`No mail to ${to}`)
@@ -67,6 +77,7 @@ export async function createWorld(options: Partial<CoreOptions> = {}): Promise<W
       await core.settled()
       await core.close()
       await database.close()
+      await rm(folder, { recursive: true })
     },
   }
   return world

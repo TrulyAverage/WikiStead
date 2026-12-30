@@ -14,7 +14,8 @@ export type Fields = (name: string) => string
 
 const STATUS: Record<string, number> = {
   'signed-out': 401, 'not-allowed': 403, private: 403, unverified: 403, 'wiki-pending': 403, 'no-wiki': 404, 'too-many-attempts': 429,
-  'mail-failed': 502,
+  'mail-failed': 502, 'no-page': 404, 'no-file': 404, 'no-revision': 404, conflict: 409, 'page-exists': 409, 'old-address': 409, 'file-exists': 409, 'settings-changed': 409, busy: 503,
+  'file-too-large': 413, 'storage-full': 507,
 }
 export const statusOf = (problem: Problem) => STATUS[problem.code] ?? 400
 

@@ -1,4 +1,5 @@
 import type { Database } from '@wikistead/db'
+import type { FileStore } from './file-store.ts'
 
 export interface Mail {
   to: string
@@ -17,10 +18,17 @@ export interface CoreOptions {
   wikiLimit: number
   /** Whether an operator has to approve new wikis. */
   approveWikis: boolean
+  files: FileStore
+  /** The largest image people can upload, in bytes. */
+  uploadLimit: number
+  /** How much space the images of one wiki can take up, in bytes. */
+  wikiStorage: number
   now?: () => Date
 }
 
 export interface Context extends Required<CoreOptions> {
+  /** Where images are served from. */
+  filesUrl: URL
   /** Lets work continue after the answer is sent. Failures are logged. */
   background(work: Promise<unknown>): void
 }

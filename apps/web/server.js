@@ -10,6 +10,9 @@ delete process.env.HOST_HEADER
 process.env.ADDRESS_HEADER = process.env.BEHIND_PROXY?.trim() === 'true' ? 'x-forwarded-for' : ''
 process.env.XFF_DEPTH = '1'
 
+// The server refuses anything larger before the app sees it. hooks.server.ts has a lower limit for most screens.
+process.env.BODY_SIZE_LIMIT = String((Math.max(4, Number(process.env.UPLOAD_LIMIT_MB?.trim() || 10)) + 1) * 1_000_000)
+
 const { handler } = await import('./build/handler.js')
 const protocol = new URL(process.env.BASE_URL).protocol.slice(0, -1)
 

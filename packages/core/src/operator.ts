@@ -2,10 +2,11 @@ import { schema } from '@wikistead/db'
 import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm'
 import { noWiki, requireOperator } from './access.ts'
 import type { Actor, Context } from './context.ts'
+import { discardFiles } from './file-removal.ts'
 import { invalid, Problem } from './problem.ts'
 import type { Lettering } from './wikis.ts'
 
-const { accounts, wikis } = schema
+const { accounts, files, wikis } = schema
 
 export const FRONT_PAGE_SIZE = 10
 
@@ -36,8 +37,12 @@ export function createOperator(context: Context) {
     /** Deletes a wiki that was never approved, which frees its address. */
     async decline(actor: Actor | null, wikiId: string): Promise<void> {
       requireOperator(actor)
-      const deleted = await db.delete(wikis).where(and(eq(wikis.id, wikiId), eq(wikis.status, 'pending'))).returning()
-      if (deleted.length === 0) throw noWiki()
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.select({ status: wikis.status }).from(wikis).where(eq(wikis.id, wikiId)).for('update')
+        if (wiki?.status !== 'pending') throw noWiki()
+        await discardFiles(context, tx, eq(files.wikiId, wikiId))
+        await tx.delete(wikis).where(eq(wikis.id, wikiId))
+      })
     },
 
     /** Addresses picked for the front page, including those that visitors cannot see at the moment. */

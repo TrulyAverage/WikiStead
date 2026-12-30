@@ -8,6 +8,11 @@ export interface Config {
   singleWiki: boolean
   wikiLimit: number
   approveWikis: boolean
+  /** Folder for uploaded images. */
+  filesDir: string
+  /** Largest image people can upload, and all images of a wiki together, in bytes. */
+  uploadLimit: number
+  wikiStorage: number
   /** Whether a proxy in front of the server reports the addresses of visitors. Read by server.js. */
   behindProxy: boolean
   /** Where people can get the source code, which the license requires. */
@@ -29,6 +34,11 @@ export function readConfig(env: Record<string, string | undefined>): Config {
   }
 
   const baseUrl = readBaseUrl(required('BASE_URL'), problems)
+  const megabytes = (name: string, fallback: number, most: number): number => {
+    const value = Number(env[name]?.trim() || fallback)
+    if (!Number.isInteger(value) || value < 1 || value > most) problems.push(`${name} must be a whole number from 1 to ${most}.`)
+    return value * 1_000_000
+  }
   const wikiLimit = Number(env.WIKI_LIMIT?.trim() || 5)
   const config: Config = {
     baseUrl,
@@ -39,6 +49,9 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     singleWiki: flag('SINGLE_WIKI'),
     wikiLimit,
     approveWikis: flag('APPROVE_WIKIS'),
+    filesDir: required('FILES_DIR'),
+    uploadLimit: megabytes('UPLOAD_LIMIT_MB', 10, 100),
+    wikiStorage: megabytes('WIKI_STORAGE_MB', 1024, 1_000_000),
     behindProxy: flag('BEHIND_PROXY'),
     sourceUrl: env.SOURCE_URL?.trim() || 'https://github.com/TrulyAverage/WikiStead',
   }

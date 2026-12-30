@@ -36,10 +36,10 @@ export function parseCategory(text: string): string | null {
 }
 
 /** Makes an address from a title. It has no category, even if the title contains a colon. */
-export function suggestPageName(title: string): string {
+export function suggestPageName(title: string, fallback = 'page'): string {
   const words = fold(title).replace(NOT_ALLOWED, '-').replace(/(^|-)\p{M}+/gu, '$1').replace(/-+/g, '-')
   const short = words.slice(0, NAME_LENGTH)
-  return readWords(short.isWellFormed() ? short : short.slice(0, -1), NAME_LENGTH) ?? 'page'
+  return readWords(short.isWellFormed() ? short : short.slice(0, -1), NAME_LENGTH) ?? fallback
 }
 
 export function checkTags(value: string): string[] {

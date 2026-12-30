@@ -1,7 +1,9 @@
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { type AddressInfo, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
 import { type Browser, type BrowserContext, expect, type Page, test as base } from '@playwright/test'
@@ -46,12 +48,13 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
   smtp.listen(0, '127.0.0.1')
   await once(smtp.server, 'listening')
 
+  const files = await mkdtemp(join(tmpdir(), 'wikistead-files-'))
   const port = await freePort()
   const url = `http://wikistead.localhost:${port}`
   const environment = {
     ...process.env, NODE_ENV: 'production', PORT: String(port), HOST: '127.0.0.1', BASE_URL: url, DATABASE_URL: database.url,
     SMTP_URL: `smtp://127.0.0.1:${(smtp.server.address() as AddressInfo).port}`, MAIL_FROM: 'WikiStead <wiki@wikistead.localhost>',
-    SINGLE_WIKI: 'false', WIKI_LIMIT: '20', APPROVE_WIKIS: 'false', ...env,
+    FILES_DIR: files, SINGLE_WIKI: 'false', WIKI_LIMIT: '20', APPROVE_WIKIS: 'false', ...env,
   }
   const server = spawn('node', ['server.js'], { cwd: join(import.meta.dirname, '..'), env: environment, stdio: ['ignore', 'pipe', 'inherit'] })
   await started(server)
@@ -86,6 +89,7 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
       await once(server, 'exit')
       smtp.close()
       await database.close()
+      await rm(files, { recursive: true })
     },
   }
   return app

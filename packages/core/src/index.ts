@@ -2,6 +2,8 @@ import { schema } from '@wikistead/db'
 import { and, isNull, lte } from 'drizzle-orm'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
 import { type Context, type CoreOptions, later } from './context.ts'
+import { removeDiscarded } from './file-removal.ts'
+import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
 import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
@@ -18,7 +20,9 @@ export { formatPageName, type PageName, parseCategory, parsePageName, suggestPag
 export { type Found, type PageEntryInList, type PageInput, type PageRef, type PageView } from './pages.ts'
 export * from './permissions.ts'
 export { excerptOf, imagesOf, linksOf, pageOfLink } from './content.ts'
-export type { PageChange, RevisionView } from './history.ts'
+export { diskStore, type FileStore } from './file-store.ts'
+export { type FileEventKind, type FileVersion, type FileView, imageName } from './files.ts'
+export type { Change, FileChange, PageChange, RevisionView } from './history.ts'
 export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
@@ -27,12 +31,17 @@ export { type Lettering, LETTERINGS, type WikiRef, type WikiSettings, type WikiV
 
 export type Core = ReturnType<typeof createCore>
 
+/** Images have their own host, so that nothing in them can ever act for a wiki. Without subdomains they share the wiki's. */
+export const filesUrl = ({ baseUrl, singleWiki }: Pick<CoreOptions, 'baseUrl' | 'singleWiki'>) =>
+  new URL(singleWiki ? '/-/files/' : `${baseUrl.protocol}//files.${baseUrl.host}/`, baseUrl)
+
 /** Everything WikiStead can do. Every function checks for itself whether the person acting may do it. */
 export function createCore(options: CoreOptions) {
   const pending = new Set<Promise<unknown>>()
   const context: Context = {
     now: () => new Date(),
     ...options,
+    filesUrl: filesUrl(options),
     background(work) {
       const tracked = work.catch((error) => console.error('Background work failed:', describe(error))).finally(() => pending.delete(tracked))
       pending.add(tracked)
@@ -50,6 +59,7 @@ export function createCore(options: CoreOptions) {
     members: createMembers(context),
     pages: createPages(context, saving),
     history: createHistory(context, reading),
+    files: createFiles(context),
     operator: createOperator(context),
     frontPage: () => frontPage(context),
 
@@ -63,6 +73,7 @@ export function createCore(options: CoreOptions) {
       await context.db.delete(invitations).where(lte(invitations.expiresAt, now))
       await context.db.delete(sessions).where(lte(sessions.expiresAt, now))
       await context.db.delete(accounts).where(and(isNull(accounts.emailVerifiedAt), lte(accounts.createdAt, later(context, -UNCONFIRMED_LIFETIME))))
+      await removeDiscarded(context)
     },
 
     /** Waits for work that continues after an answer was sent, such as some mails. */

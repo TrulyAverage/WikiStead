@@ -7,6 +7,7 @@ import { and, asc, count, desc, eq, gt, isNotNull, isNull, type SQL, sql } from 
 import { type Entry, enter, findEntry, pending, requireVerified, writeLog } from './access.ts'
 import { checkContent, checkSummary } from './content.ts'
 import { type Actor, type Context, MINUTE } from './context.ts'
+import { discardFiles } from './file-removal.ts'
 import type { Heavy } from './heavy.ts'
 import {
   categoryOfPage, categoryOverrides, enterPage, makeEntry, noPage, type PageEntry, type PageRow, pagesOpenFor, refuse, visiblePages,
@@ -18,7 +19,7 @@ import { countAttempt } from './rate-limits.ts'
 import { addContent, type Author, authorOf, countChange, findRevision, readContent, revise, type StoredContent } from './revise.ts'
 import { type Content, fingerprint } from './versions.ts'
 
-const { categories, pageContents, pages, redirects, revisions } = schema
+const { categories, files, pageContents, pages, redirects, revisions } = schema
 
 export interface PageRef extends PageName {
   id: string
@@ -267,13 +268,14 @@ export function createPages(context: Context, heavy: Heavy) {
       })
     },
 
-    /** Removes a deleted page with its whole history. Nothing brings it back. */
+    /** Removes a deleted page with its whole history and its images. Nothing brings it back. */
     async removeForever(actor: Actor | null, pageId: string): Promise<void> {
       await db.transaction(async (tx) => {
         const { page, role } = await enterPage(tx, actor, pageId, 'view', { lock: true, deleted: true })
         if (role !== 'owner') refuse(actor)
         if (!page.deletedAt) throw new Problem('not-deleted', 'Only deleted pages can be removed forever.')
         const { title } = await readContent(tx, page.contentId)
+        await discardFiles(context, tx, eq(files.pageId, pageId))
         await tx.delete(pages).where(eq(pages.id, pageId))
         await writeLog(tx, { wikiId: page.wikiId, actor: actor!, action: 'remove-page', details: { page: formatPageName(page), title, revisions: page.revision }, at: context.now() })
       })

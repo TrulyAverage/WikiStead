@@ -8,7 +8,7 @@ export { schema }
 
 export type Database = PostgresJsDatabase<typeof schema> & { $client: postgres.Sql }
 /** What a query needs: the database itself, or a transaction on it. */
-export type Queries = Pick<Database, 'select' | 'insert' | 'update' | 'delete' | 'execute'>
+export type Queries = Pick<Database, 'select' | 'selectDistinct' | 'insert' | 'update' | 'delete' | 'execute'>
 
 export function connect(url: string, options: { max?: number } = {}): Database {
   const client = postgres(url, { max: options.max ?? 10, onnotice: () => {} })

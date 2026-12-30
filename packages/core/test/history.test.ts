@@ -28,7 +28,7 @@ async function write(path: string, texts: string[], more: Parameters<typeof cont
   return id
 }
 let history: World['core']['history']
-const everyChange = async (actor: Actor | null, filter = {}) => (await history.changes(actor, wikiId, filter)).changes
+const everyChange = async (actor: Actor | null, filter = {}) => (await history.changes(actor, wikiId, filter)).changes.filter((change) => change.on === 'page')
 
 describe('history', () => {
   test('lists every save, newest first', async () => {
@@ -132,7 +132,7 @@ describe('recent changes', () => {
     let before: string | undefined
     for (let part = 0; part < 3; part++) {
       const { changes, next } = await history.changes(null, wikiId, { before })
-      seen.push(...changes.filter(({ page }) => page.id === id).map(({ number }) => number))
+      seen.push(...changes.flatMap((change) => change.on === 'page' && change.page.id === id ? [change.number] : []))
       await world.core.pages.save(ana, id, { ...content(`new ${part}`), base: 118 + part })
       expect(next === null).toBe(part === 2)
       before = next ?? undefined

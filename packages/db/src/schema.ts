@@ -184,6 +184,64 @@ export const categories = pgTable('categories', {
   overrides: jsonb().$type<Record<string, string>>().notNull(),
 }, (table) => [primaryKey({ columns: [table.wikiId, table.name] })])
 
+export const fileEventKind = pgEnum('file_event_kind', ['upload', 'replace', 'restore', 'delete', 'undelete'])
+
+export const files = pgTable('files', {
+  id: id(),
+  wikiId: wikiId(),
+  /** The page an image was uploaded for, whose view limit it follows. Null for images of the wiki as a whole. */
+  pageId: uuid().references(() => pages.id, { onDelete: 'cascade' }),
+  name: text().notNull(),
+  description: text().notNull(),
+  /** Number of the newest version, which is the one shown. */
+  version: integer().notNull(),
+  deletedAt: time(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex('files_name').on(table.wikiId, table.name).where(sql`${table.deletedAt} is null`),
+  index().on(table.pageId),
+])
+
+/** What happened to a file. Restoring an old version adds a row that points to the same stored data. */
+export const fileVersions = pgTable('file_versions', {
+  id: id(),
+  wikiId: wikiId(),
+  fileId: uuid().notNull().references(() => files.id, { onDelete: 'cascade' }),
+  number: integer().notNull(),
+  kind: fileEventKind().notNull(),
+  authorId: uuid().notNull().references(() => accounts.id),
+  /** Where the data is stored. The copy for pages, if there is one, has the ending `-page`. */
+  path: text().notNull(),
+  type: text().notNull(),
+  width: integer().notNull(),
+  height: integer().notNull(),
+  /** Size of the smaller copy for pages. Null if the image itself is small enough. */
+  pageWidth: integer(),
+  pageHeight: integer(),
+  bytes: integer().notNull(),
+  /** Space this row takes up. Zero if it shares the data of an earlier one. */
+  storedBytes: integer().notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex('file_versions_number').on(table.fileId, table.number),
+  index().on(table.wikiId, table.createdAt, table.id),
+  index().on(table.path),
+  index().on(table.authorId),
+])
+
+/** Stored data to delete. Data is listed here before it is written, so that a crash leaves nothing behind. */
+export const fileRemovals = pgTable('file_removals', {
+  path: text().primaryKey(),
+  dueAt: time().notNull(),
+}, (table) => [index().on(table.dueAt)])
+
+/** Holds one row with secrets that belong to the installation as a whole. */
+export const installation = pgTable('installation', {
+  id: integer().primaryKey(),
+  /** Signs the addresses of images that not everyone may see. */
+  fileKey: text().notNull(),
+})
+
 export const rateLimits = pgTable('rate_limits', {
   key: text().primaryKey(),
   count: integer().notNull(),

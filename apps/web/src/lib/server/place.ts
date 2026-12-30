@@ -8,6 +8,7 @@ export async function findPlace(host: string): Promise<App.Locals['place'] | nul
   if (host === base) return { kind: 'site' }
   if (config.singleWiki || !host.endsWith(`.${base}`)) return null
   const address = host.slice(0, -base.length - 1)
+  if (address === 'files') return { kind: 'files' }
   if (address.includes('.')) return null
   const wiki = /^[a-z0-9-]{1,63}$/.test(address) ? await core.wikis.find(address) : null
   return wiki ? { kind: 'wiki', wiki } : { kind: 'nowhere', address }

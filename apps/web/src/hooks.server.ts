@@ -1,6 +1,7 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { Readable } from 'node:stream'
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
-import { describe, Problem } from '@wikistead/core'
+import { describe, filesUrl, Problem } from '@wikistead/core'
 import { config, core, start } from '#lib/server/app.ts'
 import { deleteCookie, readCookie, setSession } from '#lib/server/cookies.ts'
 import { statusOf } from '#lib/server/forms.ts'
@@ -8,11 +9,55 @@ import { belongs, findPlace } from '#lib/server/place.ts'
 
 export const init: ServerInit = () => start(process.env)
 
+const FILE_PATH = /^\/-\/files\/[0-9a-f]{8}-[0-9a-f-]{27}\//
 const plain = (status: number, text: string) => new Response(text, { status, headers: { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' } })
+
+const LIMITS: [RegExp, () => number][] = [[/\/-\/(edit|preview|check)/, () => 5_000_000], [/\/-\/(upload|files)/, () => config.uploadLimit + 1_000_000]]
+
+/** Refuses requests that are larger than any form on that screen. */
+function refuseSize(request: Request, routeId: string | null): Response | null {
+  const length = request.headers.get('content-length')
+  if (length === null) return request.headers.has('transfer-encoding') ? plain(411, 'This request does not say how large it is.') : null
+  const limit = LIMITS.find(([route]) => route.test(routeId ?? ''))?.[1]() ?? 64_000
+  if (Number(length) <= limit) return null
+  const message = `This is too large. The limit is ${limit >= 1_000_000 ? `${Math.floor(limit / 1_000_000)} MB` : `${limit / 1000} KB`}.`
+  if (!request.headers.has('x-sveltekit-action')) return plain(413, message)
+  // The form shows this like any other problem. The array is how the framework writes values.
+  const data = JSON.stringify([{ action: 1, problem: 2 }, 'default', { code: 3, message: 4, details: 5 }, 'too-large', message, {}])
+  return Response.json({ type: 'failure', status: 413, data }, { status: 200 })
+}
+
+/** Images. They come without cookies and with a policy that lets them do nothing. */
+async function serveFile({ request, url }: { request: Request; url: URL }, path: string): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return plain(405, 'Images can only be read.')
+  const file = await core.files.open(path, { until: url.searchParams.get('until') ?? undefined, sign: url.searchParams.get('sign') ?? undefined })
+  if (!file) return plain(404, 'Not found')
+  if (request.method === 'HEAD') file.stream.destroy()
+  return new Response(request.method === 'HEAD' ? null : Readable.toWeb(file.stream) as ReadableStream, {
+    headers: {
+      'content-type': file.type, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox",
+      'cache-control': file.public ? 'public, max-age=3600' : 'private, max-age=600',
+      ...(config.secure ? { 'strict-transport-security': 'max-age=31536000' } : {}),
+    },
+  })
+}
+
+/** Adds sources to one part of a policy. */
+function allow(policy: string, part: string, sources: string[]): string {
+  if (sources.length === 0) return policy
+  const parts = policy.split(';').map((text) => text.trim()).filter(Boolean)
+  const index = parts.findIndex((text) => text.startsWith(`${part} `))
+  if (index < 0) parts.push(`${part} 'self' ${sources.join(' ')}`)
+  else parts[index] += ` ${sources.join(' ')}`
+  return parts.join('; ')
+}
 
 export const handle: Handle = async ({ event, resolve }) => {
   const place = await findPlace(event.url.host)
   if (!place) return plain(404, 'Not found')
+
+  if (place.kind === 'files') return serveFile(event, event.url.pathname.slice(1))
+  if (config.singleWiki && FILE_PATH.test(event.url.pathname)) return serveFile(event, event.url.pathname.slice('/-/files/'.length))
 
   // Browsers count wikis of one installation as the same site, so cookies alone do not show where a request came from.
   const { method } = event.request
@@ -20,7 +65,12 @@ export const handle: Handle = async ({ event, resolve }) => {
     return plain(403, 'This request came from another website.')
   }
 
+  const refused = refuseSize(event.request, event.route.id)
+  if (refused) return refused
+
   event.locals.place = place
+  event.locals.pageCss = null
+  event.locals.styleNonce = null
   event.locals.actor = null
   event.locals.sessionId = null
   // Screens show this error themselves. Anything else must not run at all.
@@ -38,13 +88,17 @@ export const handle: Handle = async ({ event, resolve }) => {
     }
   }
 
-  const response = await resolve(event)
+  const css = () => event.locals.pageCss ?? ''
+  const response = await resolve(event, { transformPageChunk: ({ html }) => (css() ? html.replace('</head>', () => `<style id="page-css">${css()}</style></head>`) : html) })
   const { headers } = response
   const policy = headers.get('content-security-policy')
   if (policy) {
     const { protocol, host, origin } = config.baseUrl
+    const styles = [...(css() ? [`'sha256-${createHash('sha256').update(css()).digest('base64')}'`] : []), ...(event.locals.styleNonce ? [`'nonce-${event.locals.styleNonce}'`] : [])]
     // Signing in and joining lead from a form on one of the installation's hosts to another.
-    headers.set('content-security-policy', policy.replace("form-action 'self'", `form-action 'self' ${origin}${config.singleWiki ? '' : ` ${protocol}//*.${host}`}`))
+    let extended = allow(policy, 'form-action', [origin, ...(config.singleWiki ? [] : [`${protocol}//*.${host}`])])
+    extended = allow(extended, 'style-src', styles)
+    headers.set('content-security-policy', allow(extended, 'img-src', config.singleWiki ? [origin] : [filesUrl(config).origin]))
   }
   if (!headers.has('referrer-policy')) headers.set('referrer-policy', 'same-origin')
   headers.set('x-content-type-options', 'nosniff')

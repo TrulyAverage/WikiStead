@@ -7,3 +7,4 @@ node_modules/
 .svelte-kit/
 /apps/web/build/
 test-results/
+data/
