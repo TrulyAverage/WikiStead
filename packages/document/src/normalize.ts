@@ -65,7 +65,7 @@ class Normalizer {
   }
 
   private alignTable(rows: ElementNode[]): ElementNode[] {
-    const width = Math.max(0, ...rows.map((row) => row.children?.length ?? 0))
+    const width = rows.reduce((most, row) => Math.max(most, row.children?.length ?? 0), 0)
     const header = (rows[0]?.children ?? []) as ElementNode[]
     return rows.map((row) => {
       const cells = Array.from({ length: width }, (_, column) => {
@@ -108,7 +108,7 @@ function normalizeText(node: TextNode, plain: boolean): TextNode {
 
 function isEmpty(node: PageNode): boolean {
   if (isText(node)) return node.text === ''
-  return (node.type === 'paragraph' || node.type === 'footnote') && !node.children
+  return ['paragraph', 'heading', 'footnote'].includes(node.type) && !node.children
 }
 
 function sameMarks(first: Mark[] = [], second: Mark[] = []): boolean {

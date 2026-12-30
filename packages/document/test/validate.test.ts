@@ -129,6 +129,21 @@ describe('validateDocument', () => {
     expectProblem(nest(100_000), [], /nested too deeply/)
   })
 
+  test('counts the cells a table will have once its rows are filled up', () => {
+    const cells = (count: number) => Array.from({ length: count }, () => ({ type: 'tableCell' }))
+    const table = (columns: number, rows: number) => page({
+      type: 'table',
+      children: [{ type: 'tableRow', children: cells(columns) }, ...Array.from({ length: rows }, () => ({ type: 'tableRow', children: cells(1) }))],
+    })
+    expect(check(table(100, 400)).ok).toBe(true)
+    expectProblem(table(20_000, 4_900), [], /too large/)
+  })
+
+  test('counts link addresses as text', () => {
+    const link = { type: 'text', text: 'a', marks: [{ type: 'link', href: `/${'a'.repeat(1900)}` }] }
+    expectProblem(page(paragraph(...Array.from({ length: 300 }, () => link))), [], /too large/)
+  })
+
   test('limits the number of nodes and amount of text', () => {
     const dividers = (count: number) => page(...Array.from({ length: count }, () => ({ type: 'divider' })))
     expect(check(dividers(50_000)).ok).toBe(true)

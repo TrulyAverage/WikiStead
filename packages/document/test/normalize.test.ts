@@ -50,6 +50,10 @@ describe('normalizeDocument', () => {
     expect(normalize(paragraph({ type: 'break' }), paragraph({ type: 'footnote' }), { type: 'divider' })).toEqual([{ type: 'divider' }])
   })
 
+  test('removes empty headings', () => {
+    expect(normalize({ type: 'heading', settings: { level: 3 } }, { type: 'divider' })).toEqual([{ type: 'divider' }])
+  })
+
   test('joins neighboring lists of the same kind, even when an empty paragraph separated them', () => {
     expect(normalize(list({ ordered: true, start: 3 }, 'a'), paragraph(), list({ ordered: true, start: 9 }, 'b'))).toEqual([
       list({ ordered: true, start: 3 }, 'a', 'b'),

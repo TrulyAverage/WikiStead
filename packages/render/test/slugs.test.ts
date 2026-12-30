@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { createSlugger, slugify } from '../src/slugs.ts'
 
 test('slugs keep letters and digits of every script', () => {
-  expect(['Überblick', '概要', 'First steps!', "What's 2 + 2?", 'हिन्दी', '🎉', ''].map(slugify)).toEqual(
-    ['überblick', '概要', 'first-steps', 'what-s-2-2', 'हिन्दी', 'section', 'section'])
+  expect(['Überblick', '概要', 'First steps!', "What's 2 + 2?", 'हिन्दी', '🎉', '❤️', ''].map(slugify)).toEqual(
+    ['überblick', '概要', 'first-steps', 'what-s-2-2', 'हिन्दी', 'section', 'section', 'section'])
 })
 
 test('composed and decomposed letters give the same slug', () => {

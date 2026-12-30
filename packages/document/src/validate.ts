@@ -15,7 +15,7 @@ export type ValidationResult =
 export const LIMITS = {
   depth: 20,
   nodes: 50_000,
-  /** Characters across all text and settings of a page. */
+  /** Characters across all text, link addresses and settings of a page. */
   textLength: 500_000,
   markupLength: 1_000_000,
 }
@@ -53,7 +53,12 @@ function checkSize(children: unknown[]): string | null {
     if (count > LIMITS.nodes) return TOO_LARGE
     for (const node of nodes) {
       if (!isRecord(node)) continue
+      if (node.type === 'table') count += missingCells(node.children)
+      if (count > LIMITS.nodes) return TOO_LARGE
       if (typeof node.text === 'string') characters += node.text.length
+      if (Array.isArray(node.marks)) {
+        for (const mark of node.marks) if (isRecord(mark) && typeof mark.href === 'string') characters += mark.href.length
+      }
       if (isRecord(node.settings)) {
         for (const value of Object.values(node.settings)) if (typeof value === 'string') characters += value.length
       }
@@ -63,6 +68,14 @@ function checkSize(children: unknown[]): string | null {
     }
   }
   return null
+}
+
+/** Cells that have to be added to give every row of a table the same width. */
+function missingCells(rows: unknown): number {
+  if (!Array.isArray(rows)) return 0
+  const widths = rows.map((row) => (isRecord(row) && Array.isArray(row.children) ? row.children.length : 0))
+  const widest = widths.reduce((most, width) => Math.max(most, width), 0)
+  return widths.reduce((missing, width) => missing + widest - width, 0)
 }
 
 interface InlineContext {

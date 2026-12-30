@@ -84,6 +84,24 @@ describe('links', () => {
       .toBe('<p><a href="#s-überblick">a</a> <a href="/here#s-first-steps">b</a></p>')
   })
 
+  test('section links copied from a browser work', () => {
+    const hrefs = (...targets: string[]) =>
+      tagsOf(html(heading('概要'), heading('Notes'), heading('S Pen'), paragraph(...targets.map((href) => link('x', href)))))
+        .flatMap((tag) => tag.attributes.href ?? [])
+    expect(hrefs('#%E6%A6%82%E8%A6%81')).toEqual(['#s-概要'])
+    expect(hrefs('#s-%E6%A6%82%E8%A6%81')).toEqual(['#s-概要'])
+    expect(hrefs('#s-notes')).toEqual(['#s-notes'])
+    expect(hrefs('#s-pen')).toEqual(['#s-s-pen'])
+    expect(hrefs('/here#s-notes')).toEqual(['/here#s-notes'])
+    expect(hrefs('#50%')).toEqual(['#s-50'])
+  })
+
+  test('page addresses are decoded before looking them up', () => {
+    const seen: string[] = []
+    renderDocument({ version: 1, children: [paragraph(link('x', '/%E6%A6%82'), link('y', '/50%'))] }, { ...options, pageExists: (path) => seen.push(path) > 0 })
+    expect(seen).toEqual(['/概', '/50%'])
+  })
+
   test('a link with mixed formatting stays one link', () => {
     expect(html(paragraph(link('a ', '/here'), link('b', '/here', 'bold')))).toBe('<p><a href="/here">a <strong>b</strong></a></p>')
   })
@@ -103,6 +121,10 @@ describe('headings, contents and footnotes', () => {
   test('the table of contents copes with skipped levels', () => {
     expect(html({ type: 'toc', settings: { depth: 6 } }, heading('A', 4), heading('B', 2), heading('C', 5), heading('D', 3))).toContain(
       '<ul><li><a href="#s-a">A</a></li><li><a href="#s-b">B</a><ul><li><a href="#s-c">C</a></li><li><a href="#s-d">D</a></li></ul></li></ul>')
+  })
+
+  test('headings without readable text stay out of the contents', () => {
+    expect(html({ type: 'toc' }, heading(' '), heading('A')).match(/<li>/g)).toHaveLength(1)
   })
 
   test('a table of contents without headings shows nothing', () => {
@@ -151,6 +173,14 @@ describe('elements', () => {
     const output = html({ type: 'image', settings: { file: 'map.png', alt: 'A map', caption: 'The map' } })
     expect(output).toContain('<img src="/files/map.png?a=1&amp;b=2" width="640" height="480" alt="A map" loading="lazy"><figcaption>The map</figcaption>')
     expect(html({ type: 'gallery', children: [{ type: 'image', settings: { file: 'map.png' } }] })).toMatch(/^<div class="ws-gallery [^>]*><figure/)
+  })
+
+  test('an image without a width setting takes its own size', () => {
+    const image = (settings: Settings = {}): ElementNode => ({ type: 'image', settings: { file: 'map.png', ...settings } })
+    expect(render(image()).css).toBe('.ws-v1{width:640px}\n')
+    expect(render(image()).html).toContain('ws-natural')
+    expect(render(image({ width: '50%' })).css).toBe('.ws-v1{width:50%}\n')
+    expect(render(image({ width: '50%' })).html).not.toContain('ws-natural')
   })
 
   test('a missing image says so', () => {

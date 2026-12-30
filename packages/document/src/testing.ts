@@ -21,7 +21,7 @@ const text = fc.oneof(
 )
 const inlineText = fc.oneof({ weight: 9, arbitrary: text }, { weight: 1, arbitrary: fc.tuple(text, text).map((t) => t.join('\n')) })
 const codeText = fc
-  .array(fc.oneof(text, fc.constantFrom('\n', '\n\n', '\t', '    ', '```', '````\n', '~~~', '\n:::\n', '\n> ')), { maxLength: 5 })
+  .array(fc.oneof(text, fc.constantFrom('>'.repeat(45), ':'.repeat(45), '\n- - a', '\n', '\n\n', '\t', '    ', '```', '````\n', '~~~', '\n:::\n', '\n> ')), { maxLength: 5 })
   .map((parts) => parts.join(''))
 
 const href = fc

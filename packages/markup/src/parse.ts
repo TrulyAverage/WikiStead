@@ -3,11 +3,12 @@ import {
   type ElementDeclaration, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type Settings,
   type SettingValue,
 } from '@wikistead/document'
-import type { InlineCode, Nodes, Paragraph, PhrasingContent, RootContent } from 'mdast'
+import type { Code, InlineCode, Nodes, Paragraph, PhrasingContent, RootContent, Table } from 'mdast'
 import { directiveFromMarkdown, type ContainerDirective, type LeafDirective } from 'mdast-util-directive'
 import { fromMarkdown, type Extension as FromMarkdownExtension } from 'mdast-util-from-markdown'
 import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough'
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table'
+import { findDeepNesting } from './nesting.ts'
 import { MARKDOWN_ELEMENTS, syntaxExtensions } from './syntax.ts'
 
 /** Line and column count from 1. */
@@ -28,16 +29,25 @@ export type ParseResult =
   | { ok: true; document: PageDocument; positions: ElementPosition[] }
   | { ok: false; problems: MarkupProblem[] }
 
-const MAXIMUM_LINE_NESTING = 2 * LIMITS.depth
+const MAXIMUM_BLOCK_NESTING = 2 * LIMITS.depth
 const MAXIMUM_INLINE_NESTING = 50
 const NESTED_TOO_DEEPLY = 'This page has elements nested too deeply.'
 
 export function parseMarkup(source: string, registry: ElementRegistry): ParseResult {
   if (source.length > LIMITS.markupLength) return failure({ line: 1, column: 1, message: TOO_LARGE })
-  const lines = source.replace(/\r\n?/g, '\n').split('\n')
-  const deepLine = lines.findIndex(isNestedTooDeeply)
+  const lines = source.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').split('\n')
+  const deepLine = findDeepNesting(lines)
   if (deepLine >= 0) return failure({ line: deepLine + 1, column: 1, message: NESTED_TOO_DEEPLY })
+  try {
+    return parseLines(lines, registry)
+  } catch (error) {
+    // The Markdown library is recursive in places. Running out of stack means the text was nested absurdly deep.
+    if (error instanceof RangeError) return failure({ line: 1, column: 1, message: NESTED_TOO_DEEPLY })
+    throw error
+  }
+}
 
+function parseLines(lines: string[], registry: ElementRegistry): ParseResult {
   const root = fromMarkdown(lines.join('\n'), {
     extensions: syntaxExtensions(registry),
     mdastExtensions: [directiveFromMarkdown(), gfmTableFromMarkdown(), gfmStrikethroughFromMarkdown(), tableCodeFromMarkdown],
@@ -93,17 +103,6 @@ function failure(...problems: MarkupProblem[]): ParseResult {
   }
 }
 
-/**
- * Refuses absurd nesting before the parser spends time on it. Nested ::: elements each need a longer fence than
- * the one inside, so limiting the fence length limits their depth.
- */
-function isNestedTooDeeply(line: string): boolean {
-  if (/^[ \t>]*:+/.exec(line)?.[0].replace(/[^:]/g, '').length! > MAXIMUM_LINE_NESTING) return true
-  if (/^\s*([-*])(?:\s*\1)*\s*$/.test(line)) return false
-  const markers = /^(?:\s*(?:>|[-+*](?=\s)|\d{1,9}[.)](?=\s)))*/.exec(line)![0]
-  return (markers.match(/>|[-+*]|\d+[.)]/g)?.length ?? 0) > MAXIMUM_LINE_NESTING
-}
-
 interface Place {
   line: number
   column: number
@@ -117,6 +116,7 @@ class Converter {
   private readonly registry: ElementRegistry
   /** Fence lengths of the `:::` elements around the current position. */
   private readonly fences: number[] = []
+  private blockDepth = 0
   private inlineDepth = 0
 
   constructor(lines: string[], registry: ElementRegistry) {
@@ -138,10 +138,14 @@ class Converter {
   }
 
   blocks(nodes: RootContent[]): ElementNode[] {
-    return nodes.flatMap((node) => {
-      const element = this.block(node)
-      return element ? [element] : []
-    })
+    if (this.blockDepth > MAXIMUM_BLOCK_NESTING) {
+      if (nodes[0]) this.report(nodes[0], NESTED_TOO_DEEPLY)
+      return []
+    }
+    this.blockDepth++
+    const result = nodes.flatMap((node) => this.block(node) ?? [])
+    this.blockDepth--
+    return result
   }
 
   private block(node: RootContent): ElementNode | null {
@@ -162,12 +166,14 @@ class Converter {
       case 'blockquote':
         return this.element(node, 'quote', {}, this.blocks(node.children))
       case 'code': {
+        this.checkCodeClosed(node)
         const language = [node.lang, node.meta].filter(Boolean).join(' ')
         return this.element(node, 'code', language ? { language } : {}, node.value ? [{ type: 'text', text: node.value }] : [])
       }
       case 'thematicBreak':
         return this.element(node, 'divider')
       case 'table': {
+        this.checkStrayMarkers(node)
         const rows = node.children.map((row) => {
           const cells = row.children.map((cell, column) => {
             const align = node.align?.[column]
@@ -294,8 +300,16 @@ class Converter {
       : `This ${node.name} is never closed. Add ${':'.repeat(length)} on its own line where it should end.`)
   }
 
+  private checkCodeClosed(node: Code): void {
+    const { start, end } = node.position!
+    const fence = /^(`+|~+)/.exec(this.lines[start.line - 1]!.slice(start.column - 1))![0]
+    const lastLine = this.lines[end.line - 1]!.slice(0, end.column - 1)
+    if (end.line > start.line && new RegExp(`^[ \\t>]*${fence[0]}{${fence.length},}[ \\t]*$`).test(lastLine)) return
+    this.report(node, `This code is never closed. Add ${fence} on its own line where it should end.`)
+  }
+
   /** Finds lines that look like element markers but ended up as ordinary text. */
-  private checkStrayMarkers(node: Paragraph): void {
+  private checkStrayMarkers(node: Paragraph | Table): void {
     const { start, end } = node.position!
     for (let line = start.line; line <= end.line; line++) {
       const full = this.lines[line - 1]!
@@ -305,7 +319,7 @@ class Converter {
       const column = full.indexOf('::') + 1
       const message = match[1]
         ? `This ${match[1]} does not close anything.`
-        : `This ${match[2]} cannot be read. Check the settings inside { }.`
+        : `This ${match[2]} cannot be read. Check the settings inside { }, and leave no space before them.`
       this.problems.push({ line, column, message })
     }
   }

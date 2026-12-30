@@ -75,6 +75,22 @@ describe('Markdown', () => {
     }])
   })
 
+  test('text right above a divider stays text', () => {
+    expect(tree('Some text\n---\nmore')).toEqual([paragraph(text('Some text')), { type: 'divider' }, paragraph(text('more'))])
+    expect(tree('Total\n-')).toEqual([paragraph(text('Total -'))])
+    expect(tree('Total\n===')).toEqual([paragraph(text('Total ==='))])
+  })
+
+  test('code may hold long runs of markers', () => {
+    for (const line of ['>'.repeat(50), ':'.repeat(50), `${'+ '.repeat(50)}a`, '> ```', '      - a']) {
+      expect(tree(`\`\`\`\n${line}\n${line}\n\`\`\``), line).toEqual([{ type: 'code', children: [text(`${line}\n${line}`)] }])
+    }
+  })
+
+  test('fenced code closes inside quotes and lists', () => {
+    expect(tree('> ```\n> a\n> ```\n\n- ~~~~\n  b\n  ~~~~')).toHaveLength(2)
+  })
+
   test('an image on its own line', () => {
     expect(tree('![A map](map.png)')).toEqual([{ type: 'image', settings: { file: 'map.png', alt: 'A map' } }])
   })
@@ -162,6 +178,11 @@ describe('problems', () => {
     ['element that belongs in another', ':::tab{title="x"}\n:::', [[1, 'Tab can only be used inside Tabs.']]],
     ['label instead of a title', ':::box[Title]\n:::', [[1, expect.stringMatching(/Square brackets/)]]],
     ['Markdown element written as a directive', ':::quote\n:::', [[1, expect.stringMatching(/Markdown/)]]],
+    ['code that is never closed', 'a\n\n```\nb\n\n## Rest', [[3, 'This code is never closed. Add ``` on its own line where it should end.']]],
+    ['a marker shown as code inside a box', ':::box\n```\n:::\n```\n:::', expect.arrayContaining([[2, expect.stringMatching(/^This code is never closed/)]])],
+    ['closing marker right after a table', '| a |\n| - |\n| b |\n:::', [[4, 'This ::: does not close anything.']]],
+    ['misspelled element right after a table', '| a |\n| - |\n:::box {title="x"}\nb\n:::', expect.arrayContaining([[3, expect.stringMatching(/^This box cannot be read/)]])],
+    ['a byte order mark before an unclosed element', '\ufeff:::box\nhi', [[1, 'This box is never closed. Add ::: on its own line where it should end.']]],
     ['link title', '[a](/b "c")', [[1, expect.stringMatching(/title/)]]],
   ])('%s', (_name, source, expected) => {
     expect(problems(source)).toEqual(expected)
@@ -194,6 +215,8 @@ describe('problems', () => {
       '>'.repeat(5000) + ' a', '> '.repeat(5000) + 'a', '- '.repeat(5000) + 'a', '1. '.repeat(5000) + 'a',
       Array.from({ length: 200 }, (_, i) => ' '.repeat(i * 2) + '- a').join('\n'),
       [...Array.from({ length: 300 }, (_, i) => ':'.repeat(303 - i) + 'box'), ...Array.from({ length: 300 }, (_, i) => ':'.repeat(i + 4))].join('\n'),
+      Array.from({ length: 990 }, (_, i) => `${'  '.repeat(i)}- a`).join('\n'),
+      Array.from({ length: 600 }, (_, i) => `${'   '.repeat(i)}1. a`).join('\n'),
       '*a **b '.repeat(500) + '** c*'.repeat(500),
       ':footnote['.repeat(500) + ']'.repeat(500),
     ]

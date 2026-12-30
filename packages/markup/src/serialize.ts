@@ -1,5 +1,5 @@
 import {
-  normalizeDocument, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type SettingValue, type TextNode,
+  LIMITS, normalizeDocument, TOO_LARGE, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type SettingValue, type TextNode,
 } from '@wikistead/document'
 import type { BlockContent, InlineCode, ListItem, PhrasingContent, Root, RootContent, TableRow } from 'mdast'
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive'
@@ -14,6 +14,14 @@ export function serializeMarkup(document: PageDocument, registry: ElementRegistr
   const writer = new Writer(registry)
   const root: Root = { type: 'root', children: children.map((node) => writer.block(node)) }
   return toMarkdown(root, options(registry))
+}
+
+/**
+ * Returns a problem when the page's markup would be too long for `parseMarkup`, or null. Escaping can make markup much
+ * longer than the page itself. Check this before saving a page, so that the code editor can always open it.
+ */
+export function checkMarkupSize(document: PageDocument, registry: ElementRegistry): string | null {
+  return serializeMarkup(document, registry).length > LIMITS.markupLength ? TOO_LARGE : null
 }
 
 function options(registry: ElementRegistry): Options {

@@ -7,7 +7,7 @@ import { styleClasses, StyleSheet } from './styles.ts'
 
 export interface RenderOptions {
   registry: ElementRegistry
-  /** Receives an address without its section, such as `/guide:first-steps`. */
+  /** Receives a decoded address without its section, such as `/guide:first-steps`. */
   pageExists(path: string): boolean
   resolveFile(name: string): { url: string; width: number; height: number } | null
 }
@@ -149,9 +149,13 @@ class Renderer {
   }
 
   private figure(settings: Settings): string {
+    const file = this.options.resolveFile(String(settings.file))
+    // Without a width setting the figure takes the width of its picture, so that a long caption cannot widen it.
+    const natural = !settings.width && file !== null
+    const classes = this.classes('ws-image', settings) + (natural ? ` ws-natural ${this.sheet.add(`width:${file.width}px`)}` : '')
     const caption = settings.caption ? tag('figcaption', {}, escapeHtml(String(settings.caption))) : ''
     const image = this.image(String(settings.file), String(settings.alt))
-    return tag('figure', { class: this.classes('ws-image', settings) }, image + caption)
+    return tag('figure', { class: classes }, image + caption)
   }
 
   private image(name: string, alt: string): string {
@@ -161,7 +165,7 @@ class Renderer {
   }
 
   private contents(depth: number): string {
-    const entries = [...this.headings.values()].filter((entry) => entry.level <= depth)
+    const entries = [...this.headings.values()].filter((entry) => entry.level <= depth && entry.text.trim() !== '')
     if (entries.length === 0) return ''
     return tag('nav', { class: 'ws-toc', 'aria-label': 'Contents' }, contentsList(entries))
   }
@@ -198,8 +202,16 @@ class Renderer {
     const hash = href.indexOf('#')
     const path = hash < 0 ? href : href.slice(0, hash)
     const section = hash < 0 ? '' : href.slice(hash + 1)
-    const missing = path !== '' && !this.options.pageExists(path)
-    return tag('a', { class: missing ? 'ws-missing' : undefined, href: section ? `${path}#s-${slugify(section)}` : path }, content)
+    const missing = path !== '' && !this.options.pageExists(decode(path))
+    return tag('a', { class: missing ? 'ws-missing' : undefined, href: section ? `${path}#${this.sectionId(decode(section), path === '')}` : path }, content)
+  }
+
+  /** Authors write heading text, but may also paste an address copied from the browser, which already has the prefix. */
+  private sectionId(section: string, onThisPage: boolean): string {
+    const id = `s-${slugify(section)}`
+    if (!section.startsWith('s-')) return id
+    const ids = [...this.headings.values()].map((entry) => entry.id)
+    return onThisPage && ids.includes(id) ? id : `s-${slugify(section.slice(2))}`
   }
 
   private note(node: ElementNode): string {
@@ -246,4 +258,13 @@ function contentsList(entries: HeadingEntry[]): string {
     index = end
   }
   return tag('ul', {}, items)
+}
+
+/** Undoes percent-encoding. Text that is not valid encoding is returned as it is. */
+function decode(value: string): string {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
+  }
 }

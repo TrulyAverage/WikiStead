@@ -2,7 +2,7 @@ import { coreRegistry, normalizeDocument, type ElementNode, type PageDocument, t
 import { arbitraryDocument } from '@wikistead/document/testing'
 import * as fc from 'fast-check'
 import { describe, expect, test } from 'vitest'
-import { parseMarkup, serializeMarkup } from '../src/index.ts'
+import { checkMarkupSize, parseMarkup, serializeMarkup } from '../src/index.ts'
 
 const RUNS = Number(process.env.RUNS ?? 2000)
 
@@ -78,6 +78,12 @@ describe('exact output', () => {
   })
 })
 
+test('checkMarkupSize refuses pages whose markup could not be read again', () => {
+  const image = (caption: string): ElementNode => ({ type: 'image', settings: { file: 'a.png', caption } })
+  expect(checkMarkupSize(page(image('a')), coreRegistry)).toBeNull()
+  expect(checkMarkupSize(page(...Array.from({ length: 900 }, () => image('"'.repeat(500)))), coreRegistry)).toBe('This page is too large.')
+})
+
 describe('round trip', () => {
   test.each<[string, ElementNode[]]>([
     ['bold text with spaces at the edges', [paragraph(text('x'), text(' a ', 'bold'), text('y'))]],
@@ -102,6 +108,9 @@ describe('round trip', () => {
       paragraph(text('a')),
       { type: 'list', children: [{ type: 'listItem', children: [{ type: 'list', children: [{ type: 'listItem' }] }] }] },
     ] }] }]],
+    ['code with long runs of markers, inside a box', [{ type: 'box', children: [
+      { type: 'code', children: [text(['>'.repeat(50), ':'.repeat(50), `${'+ '.repeat(50)}a`, '> ```', '```', ':::box'].join('\n'))] },
+    ] }]],
     ['addresses in angle brackets', [paragraph(text('<^a@b.example> <1@b.example> <https://a.example>'))]],
     ['an element marker after a no-break space', [paragraph(text('\u00a0:::box'))]],
     ['text ending like a footnote before a link', [paragraph(text('a:footnote'), link('x', '/y'))]],

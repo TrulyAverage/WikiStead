@@ -115,8 +115,7 @@
 /* Images */
 
 .ws-page img { display: block; max-width: 100%; height: auto; }
-.ws-image { width: fit-content; }
-.ws-image img { width: auto; }
+.ws-page .ws-image > img { width: 100%; }
 .ws-page figcaption { margin-top: 0.4rem; color: var(--ws-soft-ink); font-size: 0.9375rem; line-height: 1.45; }
 .ws-page .ws-missing-file { color: var(--ws-missing); }
 
@@ -168,7 +167,8 @@
 
 @media (max-width: 640px) {
   .ws-page .ws-phone-hide { display: none; }
-  .ws-page .ws-styled.ws-phone-stack { float: none; width: auto; margin-inline: 0; }
+  .ws-page .ws-phone-stack:not(.ws-natural) { width: auto; }
+  .ws-page .ws-infobox.ws-phone-stack { float: none; margin-inline: 0; }
   .ws-page .ws-columns.ws-phone-stack { flex-direction: column; }
   .ws-page .ws-columns.ws-phone-stack > .ws-column { flex: none; width: auto; }
 }

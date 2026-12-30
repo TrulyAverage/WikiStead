@@ -17,12 +17,15 @@ export function inlineNames(registry: ElementRegistry): string[] {
     .map((element) => element.type)
 }
 
-/** The Markdown dialect. Indented code and link definitions are off, because they surprise people who only typed text. */
+/**
+ * The Markdown dialect. Indented code, link definitions and underlined
+ * headings are off, because they surprise people who only typed text or meant a divider.
+ */
 export function syntaxExtensions(registry: ElementRegistry): Extension[] {
   return [
     { flow: directive().flow, text: inlineElementSyntax(inlineNames(registry)) },
     gfmTable(),
     gfmStrikethrough({ singleTilde: false }),
-    { disable: { null: ['codeIndented', 'definition'] } },
+    { disable: { null: ['codeIndented', 'definition', 'setextUnderline'] } },
   ]
 }
