@@ -1,0 +1,75 @@
+import { error, redirect, type RequestEvent } from '@sveltejs/kit'
+import {
+  type Actor, excerptOf, formatPageName, imagesOf, linksOf, type PageName, pageOfLink, parsePageName, Problem, type WikiView,
+} from '@wikistead/core'
+import { coreRegistry, type PageDocument } from '@wikistead/document'
+import { renderDocument } from '@wikistead/render'
+import { pagePath } from '#lib/page-path.ts'
+import { core } from './app.ts'
+import { currentWiki } from './place.ts'
+
+export interface Rendered {
+  html: string
+  css: string
+}
+
+/** Renders a page as this person sees it: links and images they may not see look as if they did not exist. */
+export async function render(actor: Actor | null, wikiId: string, document: PageDocument): Promise<Rendered> {
+  const [pages, images] = await Promise.all([
+    core.pages.existing(actor, wikiId, linksOf(document)), core.files.resolve(actor, wikiId, imagesOf(document)),
+  ])
+  return renderDocument(document, {
+    registry: coreRegistry,
+    pageExists(path) {
+      const page = pageOfLink(encodeURI(path))
+      return page ? pages.has(formatPageName(page)) : /^\/-\//.test(path)
+    },
+    resolveFile: (name) => images.get(name) ?? null,
+  })
+}
+
+/** Reads the address of a page from the address of a screen. Other spellings lead to the right one. */
+export function readAddress(event: Pick<RequestEvent, 'url' | 'params'>, pathOf: (page: PageName) => string): PageName {
+  const text = event.params.page ?? ''
+  const page = parsePageName(text)
+  if (!page) error(404, { message: 'This cannot be the address of a page.', code: 'no-address' })
+  const right = pathOf(page)
+  if (formatPageName(page) !== text || (right === '/' && event.url.pathname !== '/')) redirect(308, right + event.url.search)
+  return page
+}
+
+/** What the screen for reading a page shows. */
+export async function readPage(event: RequestEvent, address: PageName) {
+  const { actor } = event.locals
+  const { id } = await currentWiki(event)
+  const found = await core.pages.find(actor, id, address)
+  if (found.kind === 'redirect') redirect(302, pagePath(found.to))
+  if (found.kind === 'missing') {
+    error(404, { message: 'There is no page at this address yet.', code: 'no-page', details: { mayCreate: found.mayCreate, page: formatPageName(address) } })
+  }
+  const { document, ...page } = found.page
+  const body = await render(actor, id, document)
+  event.locals.pageCss = body.css || null
+  return { page, body, excerpt: excerptOf(document, 200) }
+}
+
+/** Finds the page a screen is about. Its former addresses work too. */
+export async function findPage(event: RequestEvent, tool: string) {
+  const address = readAddress(event, (page) => encodeURI(`/-/${tool}/${formatPageName(page)}`))
+  const { id } = await currentWiki(event)
+  const found = await core.pages.find(event.locals.actor, id, address)
+  if (found.kind === 'redirect') redirect(302, encodeURI(`/-/${tool}/${formatPageName(found.to)}`))
+  if (found.kind === 'missing') error(404, { message: 'There is no page at this address.', code: 'no-page', details: { mayCreate: found.mayCreate, page: formatPageName(address) } })
+  return found.page
+}
+
+/** The wiki around a page. Null if this person may read the page but not the wiki. */
+export async function openWiki(event: Pick<RequestEvent, 'locals'>): Promise<WikiView | null> {
+  const { id } = await currentWiki(event)
+  try {
+    return await core.wikis.open(event.locals.actor, id)
+  } catch (problem) {
+    if (problem instanceof Problem && problem.code === 'private') return null
+    throw problem
+  }
+}

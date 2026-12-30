@@ -127,7 +127,7 @@ test('an operator approves wikis and picks the front page', async ({ browser }) 
     await expect(operator.getByText('The front page is updated.')).toBeVisible()
     await visitor.goto(app.url)
     await visitor.getByRole('link', { name: 'slow-boat' }).click()
-    await expect(visitor.getByRole('heading', { name: 'slow-boat' })).toBeVisible()
+    await expect(visitor.getByRole('banner').getByRole('link', { name: 'slow-boat' })).toBeVisible()
   } finally {
     await app.close()
   }

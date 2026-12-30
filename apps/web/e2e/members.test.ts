@@ -40,7 +40,7 @@ test('a request, accepted, takes effect at once', async ({ app, person }) => {
   await guest.getByRole('button', { name: 'Save settings' }).click()
   await expect(guest.getByRole('alert')).toBeVisible()
   await owner.goto(app.wiki('requests'))
-  await expect(owner.getByRole('heading', { name: 'requests' })).toBeVisible()
+  await expect(owner.getByRole('banner').getByRole('link', { name: 'requests' })).toBeVisible()
 })
 
 test('an invitation makes someone without an account a member', async ({ app, person, page }) => {

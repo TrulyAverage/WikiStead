@@ -14,6 +14,7 @@ declare global {
     }
     interface PageData {
       wiki?: WikiView | null
+      page?: unknown
     }
     interface Error {
       code?: string

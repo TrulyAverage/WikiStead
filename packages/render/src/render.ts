@@ -203,7 +203,9 @@ class Renderer {
     const path = hash < 0 ? href : href.slice(0, hash)
     const section = hash < 0 ? '' : href.slice(hash + 1)
     const missing = path !== '' && !this.options.pageExists(decode(path))
-    return tag('a', { class: missing ? 'ws-missing' : undefined, href: section ? `${path}#${this.sectionId(decode(section), path === '')}` : path }, content)
+    const target = section ? `${path}#${this.sectionId(decode(section), path === '')}` : path
+    if (!missing) return tag('a', { href: target }, content)
+    return tag('a', { class: 'ws-missing', href: target }, `${content}<span class="ws-hidden"> (page does not exist yet)</span>`)
   }
 
   /** Authors write heading text, but may also paste an address copied from the browser, which already has the prefix. */

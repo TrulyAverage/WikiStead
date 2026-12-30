@@ -9,6 +9,8 @@
   let { data, children }: { data: LayoutData; children: Snippet } = $props()
 
   const wiki = $derived(page.data.wiki ?? null)
+  /** A page is open to this person although the wiki around it is not. */
+  const hidden = $derived(!wiki && page.data.page !== undefined)
   const onSite = $derived(data.place === 'site')
   const here = $derived(encodeURIComponent(page.url.pathname + page.url.search))
   const signIn = $derived(onSite ? `/-/sign-in${page.url.pathname === '/' && !data.singleWiki ? '' : `?next=${here}`}` : `/-/enter?to=${here}`)
@@ -20,9 +22,13 @@
   {#if wiki}
     <a class="lettering {wiki.lettering} name" href="/">{wiki.name}</a>
     <nav aria-label="Wiki">
+      <a href="/-/pages" aria-current={current('/-/pages')}>Pages</a>
+      <a href="/-/changes" aria-current={current('/-/changes')}>Recent changes</a>
       <a href="/-/members" aria-current={current('/-/members')}>Members</a>
       {#if wiki.can.manage}<a href="/-/settings" aria-current={current('/-/settings')}>Settings</a>{/if}
     </nav>
+  {:else if hidden}
+    <a class="name" href="/">{page.url.hostname}</a>
   {:else}
     <a class="logo" href={data.siteUrl}>WikiStead</a>
   {/if}

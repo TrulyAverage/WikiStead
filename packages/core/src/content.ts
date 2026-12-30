@@ -20,10 +20,11 @@ export function checkContent(input: Content): Content {
 
 export const checkSummary = (summary: string) => checkLine('summary', summary, { min: 0, max: 300 })
 
-function* walk(nodes: PageNode[]): Generator<PageNode> {
+function* walk(nodes: PageNode[], skip: string[] = []): Generator<PageNode> {
   for (const node of nodes) {
+    if (skip.includes(node.type)) continue
     yield node
-    if (!isText(node) && node.children) yield* walk(node.children)
+    if (!isText(node) && node.children) yield* walk(node.children, skip)
   }
 }
 
@@ -64,15 +65,19 @@ export function imagesOf(document: PageDocument): string[] {
   return [...found]
 }
 
+function plainText(document: PageDocument, length: number, skip: string[]): string {
+  let text = ''
+  for (const node of walk(document.children, skip)) {
+    if (isText(node)) text += node.text
+    else if (node.type === 'break' || coreRegistry.get(node.type)?.placement !== 'inline') text += ' '
+    if (text.length > length) break
+  }
+  return text.replace(/\s+/g, ' ').trim()
+}
+
 /** The first characters of a page's text, for link previews. Ends at a word if it has to be cut. */
 export function excerptOf(document: PageDocument, length: number): string {
-  let text = ''
-  for (const node of walk(document.children)) {
-    if (isText(node)) text += node.text
-    else if (coreRegistry.get(node.type)?.placement !== 'inline') text += ' '
-    if (text.length > length * 3) break
-  }
-  text = text.replace(/\s+/g, ' ').trim()
+  const text = plainText(document, length * 3, ['infobox', 'footnote']) || plainText(document, length * 3, [])
   if (text.length <= length) return text
   const cut = text.slice(0, length - 1).replace(/[\ud800-\udbff]$/, '')
   return `${cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut}…`

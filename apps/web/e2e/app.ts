@@ -7,6 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
 import { type Browser, type BrowserContext, expect, type Page, test as base } from '@playwright/test'
+import { type Actor, type Core, createCore, diskStore, parsePageName } from '@wikistead/core'
+import { coreRegistry } from '@wikistead/document'
+import { parseMarkup } from '@wikistead/markup'
 import { createTestDatabase } from '@wikistead/db/testing'
 import { SMTPServer } from 'smtp-server'
 
@@ -24,6 +27,11 @@ export interface App {
   /** Sends a request exactly as given, without following redirects. */
   send(url: string, options?: { method?: string; headers?: Record<string, string>; body?: string }): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }>
   operator(username: string): Promise<void>
+  /** Everything the server can do, for preparing what a test needs. */
+  core: Core
+  actor(username: string): Promise<Actor>
+  /** Creates a page or changes one, as someone. */
+  write(username: string, wiki: string, path: string, markup: string, more?: { title?: string; tags?: string[]; summary?: string }): Promise<string>
   sql: Awaited<ReturnType<typeof createTestDatabase>>['db']['$client']
   close(): Promise<void>
 }
@@ -59,7 +67,28 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
   const server = spawn('node', ['server.js'], { cwd: join(import.meta.dirname, '..'), env: environment, stdio: ['ignore', 'pipe', 'inherit'] })
   await started(server)
 
+  const core = createCore({
+    db: database.db, mailer: { send: async () => {} }, baseUrl: new URL(url), singleWiki: env.SINGLE_WIKI === 'true', wikiLimit: 20, approveWikis: false,
+    files: diskStore(files), uploadLimit: 10_000_000, wikiStorage: 1_000_000_000,
+  })
   const app: App = {
+    core,
+    async actor(username) {
+      await ensureAccount(app, username)
+      const [row] = await database.db.$client`select id, is_operator from accounts where username = ${username}`
+      return { accountId: row!.id, username, verified: true, operator: row!.is_operator }
+    },
+    async write(username, wiki, path, markup, { title = path, tags = [], summary = '' } = {}) {
+      const actor = await app.actor(username)
+      const { id: wikiId } = (await core.wikis.find(wiki))!
+      const result = parseMarkup(markup, coreRegistry)
+      if (!result.ok) throw new Error(result.problems[0]!.message)
+      const input = { title, tags, document: result.document, summary }
+      const found = await core.pages.find(actor, wikiId, parsePageName(path)!)
+      if (found.kind !== 'page') return (await core.pages.create(actor, wikiId, parsePageName(path)!, input)).id
+      await core.pages.save(actor, found.page.id, { ...input, base: found.page.revision })
+      return found.page.id
+    },
     url,
     wiki: (address) => `http://${address}.wikistead.localhost:${port}`,
     mails,
@@ -86,6 +115,7 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
     },
     async close() {
       server.kill()
+      await core.close()
       await once(server, 'exit')
       smtp.close()
       await database.close()

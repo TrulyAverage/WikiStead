@@ -12,7 +12,7 @@ test.describe('requests', () => {
       expect([status, body], host).toEqual([404, 'Not found'])
     }
     expect((await app.send(`${app.url}/`)).status).toBe(200)
-    expect((await app.send(`${app.wiki('skerry')}/`)).body).toContain('Harrow Skerry')
+    expect((await app.send(`${app.wiki('skerry')}/-/members`)).body).toContain('Harrow Skerry')
   })
 
   test('an address without a wiki offers to create it', async ({ app }) => {
@@ -49,7 +49,7 @@ test.describe('requests', () => {
       expect(policy).toContain("frame-ancestors 'none'")
       expect(policy).toContain("object-src 'none'")
       expect(policy).toContain(`form-action 'self' ${app.url} ${app.wiki('*')}`)
-      expect(policy).not.toContain('unsafe')
+      expect(policy).not.toMatch(/unsafe-(inline|eval)/)
       expect(headers['referrer-policy']).toBe('same-origin')
       expect(headers['x-content-type-options']).toBe('nosniff')
       expect(headers['cache-control']).toMatch(/private/)

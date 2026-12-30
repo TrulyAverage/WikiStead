@@ -43,7 +43,7 @@ async function walk(app: App, wiki: string, founder: Page, helper: Page, guest: 
   await type(founder, 'Name', 'Harrow Skerry')
   await press(founder, 'Create wiki')
   await founder.waitForURL(`${wiki}/`)
-  await expect(founder.getByRole('heading', { name: 'Harrow Skerry' })).toBeVisible()
+  await expect(founder.getByRole('banner').getByRole('link', { name: 'Harrow Skerry' })).toBeVisible()
 
   await press(founder, 'Members')
   await expect(founder.getByRole('heading', { name: 'Members' })).toBeVisible()

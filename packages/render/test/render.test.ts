@@ -74,7 +74,7 @@ describe('text', () => {
 describe('links', () => {
   test('existing, missing, external and mail links', () => {
     expect(html(paragraph(link('a', '/here')))).toBe('<p><a href="/here">a</a></p>')
-    expect(html(paragraph(link('a', '/gone#x')))).toBe('<p><a class="ws-missing" href="/gone#s-x">a</a></p>')
+    expect(html(paragraph(link('a', '/gone#x')))).toBe('<p><a class="ws-missing" href="/gone#s-x">a<span class="ws-hidden"> (page does not exist yet)</span></a></p>')
     expect(html(paragraph(link('a', 'https://a.example/?b&c')))).toBe('<p><a href="https://a.example/?b&amp;c" rel="nofollow ugc noopener">a</a></p>')
     expect(html(paragraph(link('a', 'mailto:a@b.example')))).toBe('<p><a href="mailto:a@b.example">a</a></p>')
   })

@@ -18,9 +18,13 @@ export function diskStore(folder: string): FileStore {
       const target = join(folder, path)
       await mkdir(dirname(target), { recursive: true })
       // Written under another name first, so that nobody ever reads half a file.
-      await using file = await open(`${target}.part`, 'w')
-      await file.writeFile(data)
-      await file.sync()
+      const file = await open(`${target}.part`, 'w')
+      try {
+        await file.writeFile(data)
+        await file.sync()
+      } finally {
+        await file.close()
+      }
       await rename(`${target}.part`, target)
     },
     async read(path) {
