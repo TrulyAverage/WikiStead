@@ -1,0 +1,17 @@
+{
+  "name": "@wikistead/render",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@wikistead/document": "workspace:*"
+  },
+  "devDependencies": {
+    "@wikistead/markup": "workspace:*",
+    "parse5": "^8.1.1"
+  }
+}
