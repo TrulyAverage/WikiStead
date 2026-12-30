@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@types/mdast": "^4.0.4",
     "@wikistead/document": "workspace:*",
     "mdast-util-directive": "^3.2.1",
     "mdast-util-from-markdown": "^2.1.0",
@@ -16,9 +17,7 @@
     "mdast-util-to-markdown": "^2.2.6",
     "micromark-extension-directive": "^4.0.0",
     "micromark-extension-gfm-strikethrough": "^2.1.0",
-    "micromark-extension-gfm-table": "^2.1.2"
-  },
-  "devDependencies": {
-    "@types/mdast": "^4.0.4"
+    "micromark-extension-gfm-table": "^2.1.2",
+    "micromark-util-types": "^2.0.3"
   }
 }

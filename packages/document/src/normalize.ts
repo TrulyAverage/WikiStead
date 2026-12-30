@@ -5,19 +5,81 @@ import {
 
 const MARK_ORDER = ['link', 'bold', 'italic', 'strike', 'code']
 
+/** Called whenever a new element is made from an existing one. Joined elements are reported once per source. */
+export type NormalizeTrace = (result: ElementNode, source: ElementNode) => void
+
 /**
  * Returns the one canonical form of a valid page. Two pages that look the same have the same canonical form,
  * which is what makes converting to text and back exact.
  */
-export function normalizeDocument(document: PageDocument, registry: ElementRegistry): PageDocument {
-  return { version: 1, children: normalizeChildren(document.children, registry, false) as ElementNode[] }
+export function normalizeDocument(
+  document: PageDocument, registry: ElementRegistry, trace: NormalizeTrace = () => {},
+): PageDocument {
+  const normalizer = new Normalizer(registry, trace)
+  return { version: 1, children: normalizer.children(document.children, false) as ElementNode[] }
 }
 
-function normalizeElement(node: ElementNode, registry: ElementRegistry): ElementNode {
-  const plain = registry.get(node.type)?.content === 'plain'
-  let children = normalizeChildren(node.children ?? [], registry, plain)
-  if (node.type === 'table') children = alignTable(children as ElementNode[])
-  return makeElement(node.type, normalizeSettings(node, registry), children)
+class Normalizer {
+  private readonly registry: ElementRegistry
+  private readonly trace: NormalizeTrace
+
+  constructor(registry: ElementRegistry, trace: NormalizeTrace) {
+    this.registry = registry
+    this.trace = trace
+  }
+
+  private element(node: ElementNode): ElementNode {
+    const plain = this.registry.get(node.type)?.content === 'plain'
+    let children = this.children(node.children ?? [], plain)
+    if (node.type === 'table') children = this.alignTable(children as ElementNode[])
+    const result = makeElement(node.type, normalizeSettings(node, this.registry), children)
+    this.trace(result, node)
+    return result
+  }
+
+  children(nodes: PageNode[], plain: boolean): PageNode[] {
+    const result: PageNode[] = []
+    for (const original of nodes) {
+      const node = isText(original) ? normalizeText(original, plain) : this.element(original)
+      if (isEmpty(node)) continue
+      const previous = result.at(-1)
+      const joined = previous && this.join(previous, node)
+      if (joined) result[result.length - 1] = joined
+      else result.push(node)
+    }
+    while (result[0]?.type === 'break') result.shift()
+    while (result.at(-1)?.type === 'break') result.pop()
+    return result
+  }
+
+  private join(first: PageNode, second: PageNode): PageNode | null {
+    if (isText(first) && isText(second)) {
+      return sameMarks(first.marks, second.marks) ? { ...first, text: first.text + second.text } : null
+    }
+    if (isText(first) || isText(second) || first.type !== 'list' || second.type !== 'list') return null
+    if (Boolean(first.settings?.ordered) !== Boolean(second.settings?.ordered)) return null
+    const result = { ...first, children: [...(first.children ?? []), ...(second.children ?? [])] }
+    this.trace(result, first)
+    this.trace(result, second)
+    return result
+  }
+
+  private alignTable(rows: ElementNode[]): ElementNode[] {
+    const width = Math.max(0, ...rows.map((row) => row.children?.length ?? 0))
+    const header = (rows[0]?.children ?? []) as ElementNode[]
+    return rows.map((row) => {
+      const cells = Array.from({ length: width }, (_, column) => {
+        const align = header[column]?.settings?.align
+        const source = row.children?.[column] as ElementNode | undefined
+        const cell = makeElement('tableCell', align === undefined ? {} : { align }, source?.children ?? [])
+        if (source) this.trace(cell, source)
+        return cell
+      })
+      const result = makeElement(row.type, {}, cells)
+      this.trace(result, row)
+      return result
+    })
+  }
 }
 
 function makeElement(type: string, settings: Settings, children: PageNode[]): ElementNode {
@@ -37,21 +99,6 @@ function normalizeSettings(node: ElementNode, registry: ElementRegistry): Settin
   return settings
 }
 
-function normalizeChildren(nodes: PageNode[], registry: ElementRegistry, plain: boolean): PageNode[] {
-  const result: PageNode[] = []
-  for (const original of nodes) {
-    const node = isText(original) ? normalizeText(original, plain) : normalizeElement(original, registry)
-    if (isEmpty(node)) continue
-    const previous = result.at(-1)
-    const joined = previous && join(previous, node)
-    if (joined) result[result.length - 1] = joined
-    else result.push(node)
-  }
-  while (result[0]?.type === 'break') result.shift()
-  while (result.at(-1)?.type === 'break') result.pop()
-  return result
-}
-
 function normalizeText(node: TextNode, plain: boolean): TextNode {
   const text = plain ? node.text : node.text.replace(/[\n\t]/g, ' ')
   if (!node.marks?.length) return { type: 'text', text }
@@ -64,31 +111,9 @@ function isEmpty(node: PageNode): boolean {
   return (node.type === 'paragraph' || node.type === 'footnote') && !node.children
 }
 
-function join(first: PageNode, second: PageNode): PageNode | null {
-  if (isText(first) && isText(second)) {
-    return sameMarks(first.marks, second.marks) ? { ...first, text: first.text + second.text } : null
-  }
-  if (isText(first) || isText(second) || first.type !== 'list' || second.type !== 'list') return null
-  if (Boolean(first.settings?.ordered) !== Boolean(second.settings?.ordered)) return null
-  return { ...first, children: [...(first.children ?? []), ...(second.children ?? [])] }
-}
-
 function sameMarks(first: Mark[] = [], second: Mark[] = []): boolean {
   return first.length === second.length && first.every((mark, index) => {
     const other = second[index]!
     return mark.type === other.type && (mark.type !== 'link' || mark.href === (other as typeof mark).href)
-  })
-}
-
-function alignTable(rows: ElementNode[]): ElementNode[] {
-  const width = Math.max(0, ...rows.map((row) => row.children?.length ?? 0))
-  const header = (rows[0]?.children ?? []) as ElementNode[]
-  return rows.map((row) => {
-    const cells = Array.from({ length: width }, (_, column) => {
-      const align = header[column]?.settings?.align
-      const cell = row.children?.[column] as ElementNode | undefined
-      return makeElement('tableCell', align === undefined ? {} : { align }, cell?.children ?? [])
-    })
-    return makeElement(row.type, {}, cells)
   })
 }
