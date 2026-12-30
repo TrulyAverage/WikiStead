@@ -86,7 +86,7 @@ export async function tally(times: number, run: (index: number) => Promise<unkno
 }
 
 /** A page with one paragraph for each text. */
-export const content = (texts: string | string[], more: Partial<Content> = {}): Content & { summary: string } => ({
+export const content = (texts: string | string[], more: Partial<Content & { summary: string }> = {}): Content & { summary: string } => ({
   title: 'Tides', tags: [], summary: '', ...more, document: { version: 1, children: [texts].flat().map(paragraph) },
 })
 export const paragraph = (text: string): ElementNode => ({ type: 'paragraph', children: [{ type: 'text', text }] })

@@ -3,6 +3,7 @@ import { and, isNull, lte } from 'drizzle-orm'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
 import { type Context, type CoreOptions, later } from './context.ts'
 import { createHeavy } from './heavy.ts'
+import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
 import { createOperator, frontPage } from './operator.ts'
 import { createPages } from './pages.ts'
@@ -17,6 +18,7 @@ export { formatPageName, type PageName, parseCategory, parsePageName, suggestPag
 export { type Found, type PageEntryInList, type PageInput, type PageRef, type PageView } from './pages.ts'
 export * from './permissions.ts'
 export { excerptOf, imagesOf, linksOf, pageOfLink } from './content.ts'
+export type { PageChange, RevisionView } from './history.ts'
 export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
@@ -37,14 +39,17 @@ export function createCore(options: CoreOptions) {
     },
   }
 
-  const heavy = createHeavy({ workers: 2, timeout: 3000, queue: 20 })
+  const saving = createHeavy({ workers: 2, timeout: 3000, queue: 20 })
+  // Anyone may compare versions. With its own thread, that can never keep people from saving.
+  const reading = createHeavy({ workers: 1, timeout: 3000, queue: 20 })
 
   return {
     accounts: createAccounts(context),
     sessions: createSessions(context),
     wikis: createWikis(context),
     members: createMembers(context),
-    pages: createPages(context, heavy),
+    pages: createPages(context, saving),
+    history: createHistory(context, reading),
     operator: createOperator(context),
     frontPage: () => frontPage(context),
 
@@ -66,6 +71,8 @@ export function createCore(options: CoreOptions) {
     },
 
     /** Stops the threads for slow work. */
-    close: () => heavy.close(),
+    async close(): Promise<void> {
+      await Promise.all([saving.close(), reading.close()])
+    },
   }
 }

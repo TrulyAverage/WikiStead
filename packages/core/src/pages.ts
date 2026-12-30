@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { type Queries, schema } from '@wikistead/db'
 import { coreRegistry } from '@wikistead/document'
 import { parseMarkup, type ParseResult, serializeMarkup } from '@wikistead/markup'
-import { and, asc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm'
+import { and, asc, count, eq, gt, isNull, type SQL, sql } from 'drizzle-orm'
 import { type Entry, enter, findEntry, pending, requireVerified } from './access.ts'
 import { checkContent, checkSummary } from './content.ts'
 import { type Actor, type Context, MINUTE } from './context.ts'
@@ -234,6 +234,21 @@ export function createPages(context: Context, heavy: Heavy) {
       const shown = rows.slice(0, LIST_SIZE)
       const last = shown.at(-1)
       return { pages: shown, next: rows.length > LIST_SIZE ? `${last!.category}:${last!.name}` : null }
+    },
+
+    /** Categories that contain a page someone may see. The empty name stands for pages without a category. */
+    async categories(actor: Actor | null, wikiId: string): Promise<{ name: string; pages: number }[]> {
+      const entry = await enter(db, actor, wikiId, 'view')
+      return db.select({ name: pages.category, pages: count() }).from(pages).leftJoin(categories, categoryOfPage)
+        .where(and(eq(pages.wikiId, wikiId), visiblePages(entry))).groupBy(pages.category).orderBy(asc(pages.category))
+    },
+
+    async tags(actor: Actor | null, wikiId: string): Promise<{ name: string; pages: number }[]> {
+      const entry = await enter(db, actor, wikiId, 'view')
+      const tag = sql<string>`unnest(${pageContents.tags})`
+      return db.select({ name: tag.as('tag'), pages: count() }).from(pages)
+        .innerJoin(pageContents, eq(pageContents.id, pages.contentId)).leftJoin(categories, categoryOfPage)
+        .where(and(eq(pages.wikiId, wikiId), visiblePages(entry))).groupBy(sql`tag`).orderBy(sql`tag`)
     },
   }
 
