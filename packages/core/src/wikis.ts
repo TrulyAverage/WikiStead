@@ -3,6 +3,7 @@ import { and, asc, count, eq, sql } from 'drizzle-orm'
 import { enter, hasRequested, notAllowed, requireActor, requireVerified, type WikiRow, writeLog } from './access.ts'
 import type { Actor, Context } from './context.ts'
 import { checkAddress, checkLine } from './names.ts'
+import { addStarterPages } from './pages.ts'
 import { type Action, ACTIONS, can, checkPermissions, type JoinPolicy, type MemberRole, type Permissions, PRESETS, type Role } from './permissions.ts'
 import { invalid, Problem } from './problem.ts'
 
@@ -82,6 +83,7 @@ export function createWikis(context: Context) {
         }).onConflictDoNothing({ target: wikis.address }).returning()
         if (!wiki) throw new Problem('address-taken', 'This address is taken. Choose another one.', { field: 'address' })
         await tx.insert(members).values({ wikiId: wiki.id, accountId, role: 'owner', joinedAt: context.now() })
+        await addStarterPages(context, tx, wiki.id, actor!)
         return refOf(wiki)
       })
     },

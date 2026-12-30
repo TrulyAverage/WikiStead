@@ -1,6 +1,9 @@
 import { createTestDatabase } from '@wikistead/db/testing'
+import { schema } from '@wikistead/db'
+import type { ElementNode } from '@wikistead/document'
+import { and, eq } from 'drizzle-orm'
 import { expect } from 'vitest'
-import { type Actor, type Core, type CoreOptions, createCore, type Mail } from '../src/index.ts'
+import { type Actor, type Content, type Core, type CoreOptions, createCore, type Mail, type MemberRole, type Overrides, parsePageName, type Role } from '../src/index.ts'
 
 export const PASSWORD = 'a quiet harbour'
 
@@ -62,6 +65,7 @@ export async function createWorld(options: Partial<CoreOptions> = {}): Promise<W
     },
     async close() {
       await core.settled()
+      await core.close()
       await database.close()
     },
   }
@@ -79,4 +83,38 @@ export async function tally(times: number, run: (index: number) => Promise<unkno
     counts[name] = (counts[name] ?? 0) + 1
   }
   return counts
+}
+
+/** A page with one paragraph for each text. */
+export const content = (texts: string | string[], more: Partial<Content> = {}): Content & { summary: string } => ({
+  title: 'Tides', tags: [], summary: '', ...more, document: { version: 1, children: [texts].flat().map(paragraph) },
+})
+export const paragraph = (text: string): ElementNode => ({ type: 'paragraph', children: [{ type: 'text', text }] })
+
+/** The texts of a page's paragraphs. */
+export const textsOf = ({ document }: Pick<Content, 'document'>) => document.children.map((element) => (element.children?.[0] as { text?: string })?.text ?? '')
+
+export const at = (path: string) => parsePageName(path)!
+
+/** Makes someone a member without going through a request. */
+export async function appoint(world: World, wikiId: string, actor: Actor, role: MemberRole): Promise<Actor> {
+  await world.db.insert(schema.members).values({ wikiId, accountId: actor.accountId, role })
+    .onConflictDoUpdate({ target: [schema.members.wikiId, schema.members.accountId], set: { role } })
+  return actor
+}
+
+/** One person for each role. The visitor is not signed in, and the user is no member. */
+export async function cast(world: World, wikiId: string): Promise<Record<Role, Actor | null>> {
+  const people: Partial<Record<Role, Actor | null>> = { visitor: null, user: await world.person('user1') }
+  for (const role of ['member', 'trusted', 'moderator', 'admin', 'owner'] as const) people[role] = await appoint(world, wikiId, await world.person(`${role}1`), role)
+  return people as Record<Role, Actor | null>
+}
+
+/** Sets overrides directly, without checking who may do it. */
+export async function override(world: World, wikiId: string, on: { page?: string; category?: string }, overrides: Overrides): Promise<void> {
+  if (on.page) await world.db.update(schema.pages).set({ overrides }).where(and(eq(schema.pages.wikiId, wikiId), eq(schema.pages.id, on.page)))
+  if (on.category) {
+    await world.db.insert(schema.categories).values({ wikiId, name: on.category, overrides })
+      .onConflictDoUpdate({ target: [schema.categories.wikiId, schema.categories.name], set: { overrides } })
+  }
 }

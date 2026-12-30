@@ -1,0 +1,79 @@
+import { coreRegistry, isText, normalizeDocument, type PageDocument, type PageNode, validateDocument } from '@wikistead/document'
+import { checkMarkupSize } from '@wikistead/markup'
+import { checkLine } from './names.ts'
+import { checkTags, formatPageName, type PageName, parsePageName } from './page-names.ts'
+import { Problem } from './problem.ts'
+import type { Content } from './versions.ts'
+
+/** Checks what someone wants to store and brings it into canonical form. */
+export function checkContent(input: Content): Content {
+  const title = checkLine('title', input.title, { min: 1, max: 200 })
+  const tags = checkTags(input.tags.join(','))
+  const result = validateDocument(input.document, coreRegistry)
+  if (!result.ok) throw new Problem('invalid', result.problems[0]!.message, { field: 'text', details: { problems: result.problems.slice(0, 100) } })
+  const document = normalizeDocument(result.document, coreRegistry)
+  // The code editor could not open a page whose markup is too long.
+  const tooLong = checkMarkupSize(document, coreRegistry)
+  if (tooLong) throw new Problem('invalid', tooLong, { field: 'text' })
+  return { title, tags, document }
+}
+
+export const checkSummary = (summary: string) => checkLine('summary', summary, { min: 0, max: 300 })
+
+function* walk(nodes: PageNode[]): Generator<PageNode> {
+  for (const node of nodes) {
+    yield node
+    if (!isText(node) && node.children) yield* walk(node.children)
+  }
+}
+
+/** Reads the address of a page out of a link such as `/guide:first-steps#part`. */
+export function pageOfLink(href: string): PageName | null {
+  if (!/^\/(?!\/|-\/)/.test(href)) return null
+  const path = href.slice(1).split(/[?#]/)[0]!
+  try {
+    return path === '' ? { category: '', name: 'home' } : parsePageName(decodeURIComponent(path))
+  } catch {
+    return null
+  }
+}
+
+/** The pages of this wiki a page links to. */
+export function linksOf(document: PageDocument): PageName[] {
+  const found = new Map<string, PageName>()
+  for (const node of walk(document.children)) {
+    if (!isText(node)) continue
+    for (const mark of node.marks ?? []) {
+      const page = mark.type === 'link' ? pageOfLink(mark.href) : null
+      if (page) found.set(formatPageName(page), page)
+    }
+  }
+  return [...found.values()]
+}
+
+/** The names of the images a page shows. */
+export function imagesOf(document: PageDocument): string[] {
+  const found = new Set<string>()
+  for (const node of walk(document.children)) {
+    if (isText(node)) continue
+    for (const [name, declaration] of Object.entries(coreRegistry.get(node.type)?.settings ?? {})) {
+      const value = declaration.kind === 'image' && node.settings?.[name]
+      if (typeof value === 'string' && value) found.add(value)
+    }
+  }
+  return [...found]
+}
+
+/** The first characters of a page's text, for link previews. Ends at a word if it has to be cut. */
+export function excerptOf(document: PageDocument, length: number): string {
+  let text = ''
+  for (const node of walk(document.children)) {
+    if (isText(node)) text += node.text
+    else if (coreRegistry.get(node.type)?.placement !== 'inline') text += ' '
+    if (text.length > length * 3) break
+  }
+  text = text.replace(/\s+/g, ' ').trim()
+  if (text.length <= length) return text
+  const cut = text.slice(0, length - 1).replace(/[\ud800-\udbff]$/, '')
+  return `${cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut}…`
+}

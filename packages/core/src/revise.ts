@@ -1,0 +1,78 @@
+import { randomUUID } from 'node:crypto'
+import { type Queries, schema } from '@wikistead/db'
+import { and, eq } from 'drizzle-orm'
+import type { Actor, Context } from './context.ts'
+import type { PageRow } from './page-access.ts'
+import type { PageName } from './page-names.ts'
+import { can } from './permissions.ts'
+import { countAttempt } from './rate-limits.ts'
+import type { Entry } from './access.ts'
+import type { Content } from './versions.ts'
+import { DAY, MINUTE } from './context.ts'
+
+const { accounts, pageContents, pages, revisions } = schema
+
+export type RevisionKind = typeof revisions.$inferSelect['kind']
+
+/** Someone's name next to what they wrote. */
+export interface Author {
+  name: string
+  deleted: boolean
+}
+export const authorColumns = { name: accounts.username }
+export const authorOf = (row: { name: string }): Author => ({ name: row.name, deleted: false })
+
+export type StoredContent = Content & { id: string; hidden: boolean }
+
+export async function readContent(queries: Queries, contentId: string): Promise<StoredContent> {
+  const [row] = await queries.select().from(pageContents).where(eq(pageContents.id, contentId))
+  return storedContent(row!)
+}
+
+export const storedContent = (row: typeof pageContents.$inferSelect): StoredContent =>
+  ({ id: row.id, title: row.title, tags: row.tags, document: row.document as Content['document'], hidden: row.hiddenAt !== null })
+
+export async function findRevision(queries: Queries, pageId: string, number: number) {
+  if (!Number.isInteger(number) || number < 1 || number > 2 ** 31 - 1) return null
+  const [row] = await queries.select({ revision: revisions, author: authorColumns, content: pageContents }).from(revisions)
+    .innerJoin(accounts, eq(accounts.id, revisions.authorId))
+    .innerJoin(pageContents, eq(pageContents.id, revisions.contentId))
+    .where(and(eq(revisions.pageId, pageId), eq(revisions.number, number)))
+  return row ? { ...row, content: storedContent(row.content) } : null
+}
+
+export async function addContent(queries: Queries, pageId: string, { title, tags, document }: Content, id: string = randomUUID()): Promise<string> {
+  await queries.insert(pageContents).values({ id, pageId, title, tags, document })
+  return id
+}
+
+/** Adds a revision and makes it the current one. The page has to be locked. */
+export async function revise(context: Context, queries: Queries, actor: Actor, page: PageRow, change: {
+  kind: RevisionKind; summary: string; contentId?: string; address?: PageName; restoredFrom?: number; deletedAt?: Date | null
+}): Promise<number> {
+  const { kind, summary, restoredFrom } = change
+  const { category, name } = change.address ?? page
+  const number = page.revision + 1
+  const contentId = change.contentId ?? page.contentId
+  const at = context.now()
+  await queries.update(pages).set({
+    category, name, contentId, revision: number, changedAt: at, deletedAt: change.deletedAt === undefined ? page.deletedAt : change.deletedAt,
+  }).where(eq(pages.id, page.id))
+  await queries.insert(revisions).values({
+    wikiId: page.wikiId, pageId: page.id, number, kind, contentId, category, name, authorId: actor.accountId, summary, restoredFrom, createdAt: at,
+  })
+  return number
+}
+
+const NEW_ACCOUNT = 3 * DAY
+
+/** Limits how fast someone can change a wiki. Accounts made in the last three days get less. */
+export async function countChange(
+  context: Context, actor: Actor, { wiki, role }: Pick<Entry, 'wiki' | 'role'>,
+  { kind, most, mostNew, period }: { kind: string; most: number; mostNew: number; period: number } = { kind: 'change', most: 60, mostNew: 15, period: 10 * MINUTE },
+): Promise<void> {
+  if (can(role, 'moderate', wiki.permissions)) return
+  const [account] = await context.db.select({ createdAt: accounts.createdAt }).from(accounts).where(eq(accounts.id, actor.accountId))
+  const isNew = !account || context.now().getTime() - account.createdAt.getTime() < NEW_ACCOUNT
+  await countAttempt(context, { key: `${kind}:${wiki.id}:${actor.accountId}`, count: isNew ? mostNew : most, period })
+}

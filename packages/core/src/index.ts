@@ -2,8 +2,10 @@ import { schema } from '@wikistead/db'
 import { and, isNull, lte } from 'drizzle-orm'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
 import { type Context, type CoreOptions, later } from './context.ts'
+import { createHeavy } from './heavy.ts'
 import { createMembers } from './members.ts'
 import { createOperator, frontPage } from './operator.ts'
+import { createPages } from './pages.ts'
 import { describe } from './problem.ts'
 import { createSessions } from './sessions.ts'
 import { createWikis } from './wikis.ts'
@@ -11,9 +13,14 @@ import { createWikis } from './wikis.ts'
 export type { Actor, CoreOptions, Mail } from './context.ts'
 export type { Invitation, JoinRequest, Member } from './members.ts'
 export { FRONT_PAGE_SIZE } from './operator.ts'
+export { formatPageName, type PageName, parseCategory, parsePageName, suggestPageName } from './page-names.ts'
+export { type Found, type PageEntryInList, type PageInput, type PageRef, type PageView } from './pages.ts'
 export * from './permissions.ts'
+export { excerptOf, imagesOf, linksOf, pageOfLink } from './content.ts'
 export { describe, Problem } from './problem.ts'
+export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
+export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
 export { type Lettering, LETTERINGS, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
 
 export type Core = ReturnType<typeof createCore>
@@ -30,11 +37,14 @@ export function createCore(options: CoreOptions) {
     },
   }
 
+  const heavy = createHeavy({ workers: 2, timeout: 3000, queue: 20 })
+
   return {
     accounts: createAccounts(context),
     sessions: createSessions(context),
     wikis: createWikis(context),
     members: createMembers(context),
+    pages: createPages(context, heavy),
     operator: createOperator(context),
     frontPage: () => frontPage(context),
 
@@ -54,5 +64,8 @@ export function createCore(options: CoreOptions) {
     async settled(): Promise<void> {
       while (pending.size > 0) await Promise.all(pending)
     },
+
+    /** Stops the threads for slow work. */
+    close: () => heavy.close(),
   }
 }
