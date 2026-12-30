@@ -1,0 +1,237 @@
+import { hash, verify } from '@node-rs/argon2'
+import { type Queries, schema } from '@wikistead/db'
+import { and, desc, eq, isNotNull, ne } from 'drizzle-orm'
+import { type Actor, type Context, DAY, HOUR, later, type Mail, MINUTE } from './context.ts'
+import { checkEmail, checkPassword, checkUsername } from './names.ts'
+import { invalid, Problem, violatedConstraint } from './problem.ts'
+import { countAttempt, forgetAttempt, networkOf } from './rate-limits.ts'
+import { createToken, hashToken } from './tokens.ts'
+
+const { accounts, accountTokens, sessions } = schema
+
+type Account = typeof accounts.$inferSelect
+type TokenKind = typeof accountTokens.$inferSelect['kind']
+
+const LIFETIME: Record<TokenKind, number> = { verify: DAY, change_email: DAY, reset: HOUR }
+/** An account that is never confirmed is removed after this time, which frees its username. */
+export const UNCONFIRMED_LIFETIME = 7 * DAY
+
+const linkExpired = () => new Problem('link-expired', 'This link has expired or was already used.')
+const emailTaken = () => new Problem('email-taken', 'This email address already belongs to another account.')
+
+export function createAccounts(context: Context) {
+  const { db } = context
+  /** Checked when an account does not exist, so that both cases take the same time. */
+  const placeholderHash = hashPassword(createToken())
+
+  async function find(accountId: string): Promise<Account> {
+    const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId))
+    if (!account) throw new Problem('signed-out', 'Sign in again to continue.')
+    return account
+  }
+
+  async function findConfirmed(email: string): Promise<Account | undefined> {
+    const [account] = await db.select().from(accounts).where(and(eq(accounts.email, email), isNotNull(accounts.emailVerifiedAt)))
+    return account
+  }
+
+  const link = (path: string, token: string) => new URL(`/-/${path}?token=${token}`, context.baseUrl).href
+
+  async function createLink(kind: TokenKind, account: Account, newEmail?: string): Promise<string> {
+    const token = createToken()
+    await db.transaction(async (tx) => {
+      await tx.delete(accountTokens).where(and(eq(accountTokens.accountId, account.id), eq(accountTokens.kind, kind)))
+      await tx.insert(accountTokens).values({
+        accountId: account.id, kind, newEmail, hash: hashToken(token), expiresAt: later(context, LIFETIME[kind]),
+      })
+    })
+    return link(kind === 'reset' ? 'reset' : 'verify', token)
+  }
+
+  /** Uses a link up. Every other link of the account stops working too, because the account has changed. */
+  async function useToken(tx: Queries, token: string, kinds: TokenKind[]) {
+    const [used] = await tx.delete(accountTokens).where(eq(accountTokens.hash, hashToken(token))).returning()
+    if (!used || !kinds.includes(used.kind) || used.expiresAt <= context.now()) throw linkExpired()
+    await tx.delete(accountTokens).where(eq(accountTokens.accountId, used.accountId))
+    return used
+  }
+
+  async function send(mail: Mail): Promise<void> {
+    try {
+      await context.mailer.send(mail)
+    } catch (error) {
+      console.error('Mail could not be sent:', error)
+      throw new Problem('mail-failed', 'The mail could not be sent. Try sending it again in a few minutes.')
+    }
+  }
+
+  const countMail = (email: string) => countAttempt(context, { key: `mail:${email}`, count: 3, period: HOUR })
+
+  /** Asks the owner of an address to confirm it, or tells them it is already in use. The sender is not told which. */
+  async function sendConfirmation(account: Account, email: string, kind: 'verify' | 'change_email'): Promise<void> {
+    const owner = await findConfirmed(email)
+    if (owner) {
+      return send({
+        to: email,
+        subject: 'You already have an account',
+        text: `Someone, perhaps you, tried to use this address for another WikiStead account.\n\n` +
+          `You already have an account with it. Your username is ${owner.username}. If you forgot your password, ask for a new one here:\n\n` +
+          `${new URL('/-/forgot', context.baseUrl).href}\n\nIf it was not you, you can ignore this mail. Nothing has changed.\n`,
+      })
+    }
+    const url = await createLink(kind, account, kind === 'change_email' ? email : undefined)
+    await send({
+      to: email,
+      subject: 'Confirm your email address',
+      text: `Open this link to confirm this address for the WikiStead account "${account.username}":\n\n${url}\n\n` +
+        `The link works for 24 hours. ${account.emailVerifiedAt ? '' : 'An account that is not confirmed within 7 days is removed. '}` +
+        `If you did not ask for this, ignore this mail and do not open the link.\n`,
+    })
+  }
+
+  async function confirmPassword(actor: Actor, password: string): Promise<Account> {
+    const account = await find(actor.accountId)
+    const key = `password:${account.id}`
+    await countAttempt(context, { key, count: 10, period: 15 * MINUTE })
+    if (!await matches(account.passwordHash, password)) throw new Problem('wrong-password', 'This is not your current password.', { field: 'current' })
+    await forgetAttempt(context, key)
+    return account
+  }
+
+  return {
+    async signUp(input: { username: string; email: string; password: string; ip: string }): Promise<{ accountId: string }> {
+      const username = checkUsername(input.username)
+      const email = checkEmail(input.email)
+      checkPassword(input.password, username, email)
+      await countAttempt(context, { key: `sign-up:${networkOf(input.ip)}`, count: 5, period: HOUR })
+      await countMail(email)
+      const passwordHash = await hashPassword(input.password)
+      const [account] = await db.insert(accounts).values({ username, email, passwordHash, createdAt: context.now() })
+        .onConflictDoNothing({ target: accounts.username }).returning()
+      if (!account) throw new Problem('username-taken', 'This username is taken. Choose another one.', { field: 'username' })
+      await sendConfirmation(account, email, 'verify')
+      return { accountId: account.id }
+    },
+
+    async resendVerification(actor: Actor): Promise<void> {
+      const account = await find(actor.accountId)
+      if (account.emailVerifiedAt) throw new Problem('already-verified', 'Your email address is already confirmed.')
+      await countMail(account.email)
+      await sendConfirmation(account, account.email, 'verify')
+    },
+
+    /** Uses a link that confirms the address of a new account or a changed address. */
+    async verifyEmail(token: string): Promise<{ accountId: string }> {
+      const changed = await db.transaction(async (tx) => {
+        const used = await useToken(tx, token, ['verify', 'change_email'])
+        const [before] = await tx.select().from(accounts).where(eq(accounts.id, used.accountId))
+        await tx.update(accounts)
+          .set({ emailVerifiedAt: context.now(), ...(used.newEmail ? { email: used.newEmail } : {}) })
+          .where(eq(accounts.id, used.accountId))
+        return { before: before!, newEmail: used.newEmail }
+      }).catch((error) => {
+        throw violatedConstraint(error) === 'accounts_confirmed_email' ? emailTaken() : error
+      })
+      const { before, newEmail } = changed
+      if (newEmail && before.emailVerifiedAt) {
+        context.background(send({
+          to: before.email,
+          subject: 'Your email address was changed',
+          text: `The email address of your WikiStead account "${before.username}" was changed to another one. ` +
+            `This address no longer works for signing in.\n\nIf it was not you, contact the people who run ${context.baseUrl.host}.\n`,
+        }))
+      }
+      return { accountId: before.id }
+    },
+
+    /** Checks a username or confirmed email address together with a password. Returns the account's id. */
+    async checkPassword(input: { login: string; password: string; ip: string }): Promise<string> {
+      const login = input.login.trim().toLowerCase().slice(0, 254)
+      const account = login.includes('@')
+        ? await findConfirmed(login)
+        : (await db.select().from(accounts).where(eq(accounts.username, login.replaceAll('\0', ''))))[0]
+      const network = networkOf(input.ip)
+      const pair = `sign-in:${account?.id ?? hashToken(login)}:${network}`
+      const all = `sign-in:${network}`
+      await countAttempt(context, { key: pair, count: 10, period: 15 * MINUTE })
+      await countAttempt(context, { key: all, count: 100, period: HOUR })
+      const correct = await matches(account?.passwordHash ?? await placeholderHash, input.password)
+      if (!account || !correct) {
+        throw new Problem('wrong-login', 'The username or password is not right. If you have not confirmed your email address yet, sign in with your username.')
+      }
+      await forgetAttempt(context, pair)
+      await forgetAttempt(context, all)
+      return account.id
+    },
+
+    /** Sends a link for a new password if the address has an account. Gives the same answer if it does not. */
+    async requestReset(input: { email: string; ip: string }): Promise<void> {
+      const email = checkEmail(input.email)
+      await countAttempt(context, { key: `reset:${networkOf(input.ip)}`, count: 10, period: HOUR })
+      await countMail(email)
+      // Not awaited, because the time this takes would reveal whether there is an account.
+      context.background((async () => {
+        const account = await findConfirmed(email) ??
+          (await db.select().from(accounts).where(eq(accounts.email, email)).orderBy(desc(accounts.createdAt)).limit(1))[0]
+        if (!account) return
+        const url = await createLink('reset', account)
+        await send({
+          to: email,
+          subject: 'Choose a new password',
+          text: `Open this link to choose a new password for the WikiStead account "${account.username}":\n\n${url}\n\n` +
+            `The link works for one hour. If you did not ask for this, you can ignore this mail. Your password stays the same.\n`,
+        })
+      })())
+    },
+
+    /** Sets a new password and signs the account out everywhere. Using the link also proves the address. */
+    async resetPassword(token: string, password: string): Promise<{ accountId: string }> {
+      const [pending] = await db.select({ username: accounts.username, email: accounts.email }).from(accountTokens)
+        .innerJoin(accounts, eq(accounts.id, accountTokens.accountId)).where(eq(accountTokens.hash, hashToken(token)))
+      if (!pending) throw linkExpired()
+      checkPassword(password, pending.username, pending.email)
+      const passwordHash = await hashPassword(password)
+      return db.transaction(async (tx) => {
+        const { accountId } = await useToken(tx, token, ['reset'])
+        await tx.update(accounts).set({ passwordHash, emailVerifiedAt: context.now() }).where(eq(accounts.id, accountId))
+        await tx.delete(sessions).where(eq(sessions.accountId, accountId))
+        return { accountId }
+      }).catch((error) => {
+        throw violatedConstraint(error) === 'accounts_confirmed_email' ? emailTaken() : error
+      })
+    },
+
+    /** Sets a new password and ends every session except the given one. */
+    async changePassword(actor: Actor, sessionId: string, current: string, next: string): Promise<void> {
+      const account = await confirmPassword(actor, current)
+      checkPassword(next, account.username, account.email)
+      const passwordHash = await hashPassword(next)
+      await db.transaction(async (tx) => {
+        await tx.update(accounts).set({ passwordHash }).where(eq(accounts.id, account.id))
+        await tx.delete(accountTokens).where(and(eq(accountTokens.accountId, account.id), eq(accountTokens.kind, 'reset')))
+        await tx.delete(sessions).where(and(eq(sessions.accountId, account.id), ne(sessions.id, sessionId)))
+      })
+    },
+
+    /** Asks the new address for confirmation. Nothing changes until then. */
+    async changeEmail(actor: Actor, password: string, newEmail: string): Promise<void> {
+      const email = checkEmail(newEmail)
+      const account = await confirmPassword(actor, password)
+      if (email === account.email && account.emailVerifiedAt) throw invalid('email', 'This already is your email address.')
+      await countMail(email)
+      await sendConfirmation(account, email, 'change_email')
+    },
+
+    async details(actor: Actor): Promise<{ username: string; email: string; verified: boolean }> {
+      const account = await find(actor.accountId)
+      return { username: account.username, email: account.email, verified: account.emailVerifiedAt !== null }
+    },
+  }
+}
+
+/** Two passes over 19 MiB, as OWASP recommends for Argon2id, which is the library's default variant. */
+const hashPassword = (password: string) =>
+  hash(password.normalize('NFKC'), { memoryCost: 19_456, timeCost: 2, parallelism: 1 })
+
+const matches = (passwordHash: string, password: string) =>
+  password.length > 200 ? Promise.resolve(false) : verify(passwordHash, password.normalize('NFKC'))

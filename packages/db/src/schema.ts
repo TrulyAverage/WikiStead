@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
-  type AnyPgColumn, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid,
+  type AnyPgColumn, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core'
 
 const id = () => uuid().primaryKey().defaultRandom()
@@ -15,12 +15,15 @@ export const memberRole = pgEnum('member_role', ['member', 'trusted', 'moderator
 export const accounts = pgTable('accounts', {
   id: id(),
   username: text().notNull().unique(),
-  email: text().notNull().unique(),
+  email: text().notNull(),
   passwordHash: text().notNull(),
   emailVerifiedAt: time(),
   isOperator: boolean().notNull().default(false),
   createdAt: createdAt(),
 }, (table) => [
+  // An address belongs to an account only once it is confirmed. Until then several accounts may claim it.
+  uniqueIndex('accounts_confirmed_email').on(table.email).where(sql`${table.emailVerifiedAt} is not null`),
+  index().on(table.email),
   check('accounts_username_lowercase', sql`${table.username} = lower(${table.username})`),
   check('accounts_email_lowercase', sql`${table.email} = lower(${table.email})`),
 ])

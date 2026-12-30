@@ -21,7 +21,6 @@ CREATE TABLE "accounts" (
 	"is_operator" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "accounts_username_unique" UNIQUE("username"),
-	CONSTRAINT "accounts_email_unique" UNIQUE("email"),
 	CONSTRAINT "accounts_username_lowercase" CHECK ("accounts"."username" = lower("accounts"."username")),
 	CONSTRAINT "accounts_email_lowercase" CHECK ("accounts"."email" = lower("accounts"."email"))
 );
@@ -126,6 +125,8 @@ ALTER TABLE "sessions" ADD CONSTRAINT "sessions_wiki_id_wikis_id_fk" FOREIGN KEY
 ALTER TABLE "wikis" ADD CONSTRAINT "wikis_created_by_accounts_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."accounts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "account_tokens_account_id_kind_index" ON "account_tokens" USING btree ("account_id","kind");--> statement-breakpoint
 CREATE INDEX "account_tokens_expires_at_index" ON "account_tokens" USING btree ("expires_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "accounts_confirmed_email" ON "accounts" USING btree ("email") WHERE "accounts"."email_verified_at" is not null;--> statement-breakpoint
+CREATE INDEX "accounts_email_index" ON "accounts" USING btree ("email");--> statement-breakpoint
 CREATE INDEX "handoffs_session_id_index" ON "handoffs" USING btree ("session_id");--> statement-breakpoint
 CREATE INDEX "handoffs_expires_at_index" ON "handoffs" USING btree ("expires_at");--> statement-breakpoint
 CREATE INDEX "invitations_wiki_id_index" ON "invitations" USING btree ("wiki_id");--> statement-breakpoint

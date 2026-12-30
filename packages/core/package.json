@@ -1,0 +1,17 @@
+{
+  "name": "@wikistead/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    ".": "./src/index.ts",
+    "./permissions": "./src/permissions.ts"
+  },
+  "dependencies": {
+    "@node-rs/argon2": "^2.2.2",
+    "@wikistead/db": "workspace:*",
+    "@wikistead/document": "workspace:*",
+    "drizzle-orm": "^0.45.4"
+  }
+}
