@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { checkHref } from './links.ts'
-import { checkSetting, PALETTE } from './settings.ts'
+import { checkSetting, hasForbiddenCharacters, PALETTE } from './settings.ts'
 import type {
   ElementDeclaration, ElementNode, ElementRegistry, Mark, PageDocument, PageNode, SettingDeclaration, SettingValue,
 } from './types.ts'
@@ -14,7 +14,11 @@ const TOKENS = [
   'العربية', '🎉', '👩‍👩‍👧', '\u00a0', '\u200b', '.', ',', '$', '^', '%', '/',
 ]
 
-const text = fc.array(fc.constantFrom(...TOKENS), { maxLength: 6 }).map((tokens) => tokens.join(''))
+const text = fc.oneof(
+  { weight: 4, arbitrary: fc.array(fc.constantFrom(...TOKENS), { maxLength: 6 }).map((tokens) => tokens.join('')) },
+  { weight: 1, arbitrary: fc.string({ unit: 'grapheme-ascii', maxLength: 12 }) },
+  { weight: 1, arbitrary: fc.string({ unit: 'binary', maxLength: 6 }).filter((value) => !hasForbiddenCharacters(value)) },
+)
 const inlineText = fc.oneof({ weight: 9, arbitrary: text }, { weight: 1, arbitrary: fc.tuple(text, text).map((t) => t.join('\n')) })
 const codeText = fc
   .array(fc.oneof(text, fc.constantFrom('\n', '\n\n', '\t', '    ', '```', '````\n', '~~~', '\n:::\n', '\n> ')), { maxLength: 5 })

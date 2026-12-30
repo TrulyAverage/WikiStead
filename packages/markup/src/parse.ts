@@ -3,9 +3,9 @@ import {
   type ElementDeclaration, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type Settings,
   type SettingValue,
 } from '@wikistead/document'
-import type { Nodes, Paragraph, PhrasingContent, RootContent } from 'mdast'
-import { directiveFromMarkdown, type ContainerDirective, type LeafDirective, type TextDirective } from 'mdast-util-directive'
-import { fromMarkdown } from 'mdast-util-from-markdown'
+import type { InlineCode, Nodes, Paragraph, PhrasingContent, RootContent } from 'mdast'
+import { directiveFromMarkdown, type ContainerDirective, type LeafDirective } from 'mdast-util-directive'
+import { fromMarkdown, type Extension as FromMarkdownExtension } from 'mdast-util-from-markdown'
 import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough'
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table'
 import { MARKDOWN_ELEMENTS, syntaxExtensions } from './syntax.ts'
@@ -40,7 +40,7 @@ export function parseMarkup(source: string, registry: ElementRegistry): ParseRes
 
   const root = fromMarkdown(lines.join('\n'), {
     extensions: syntaxExtensions(registry),
-    mdastExtensions: [directiveFromMarkdown(), gfmTableFromMarkdown(), gfmStrikethroughFromMarkdown()],
+    mdastExtensions: [directiveFromMarkdown(), gfmTableFromMarkdown(), gfmStrikethroughFromMarkdown(), tableCodeFromMarkdown],
   })
   const converter = new Converter(lines, registry)
   const draft: PageDocument = { version: 1, children: converter.blocks(root.children) }
@@ -64,6 +64,23 @@ export function parseMarkup(source: string, registry: ElementRegistry): ParseRes
   return { ok: true, document, positions: positionsOf(document, registry, places) }
 }
 
+/**
+ * Reads inline code in tables, where a pipe is written as `\|`. The usual rule cannot express code that itself
+ * contains a backslash before a pipe, so here each backslash before an escaped pipe is written twice.
+ */
+const tableCodeFromMarkdown: FromMarkdownExtension = {
+  exit: {
+    codeText(token) {
+      const value = this.resume()
+      const node = this.stack.at(-1) as InlineCode
+      node.value = this.data.inTable
+        ? value.replace(/(\\+)\|/g, (_, backslashes: string) => `${'\\'.repeat((backslashes.length - 1) / 2)}|`)
+        : value
+      this.exit(token)
+    },
+  },
+}
+
 function failure(...problems: MarkupProblem[]): ParseResult {
   const sorted = problems.toSorted((a, b) => a.line - b.line || a.column - b.column)
   const seen = new Set<string>()
@@ -81,7 +98,7 @@ function failure(...problems: MarkupProblem[]): ParseResult {
  * the one inside, so limiting the fence length limits their depth.
  */
 function isNestedTooDeeply(line: string): boolean {
-  if (/^[\s>]*:+/.exec(line)?.[0].replace(/[^:]/g, '').length! > MAXIMUM_LINE_NESTING) return true
+  if (/^[ \t>]*:+/.exec(line)?.[0].replace(/[^:]/g, '').length! > MAXIMUM_LINE_NESTING) return true
   if (/^\s*([-*])(?:\s*\1)*\s*$/.test(line)) return false
   const markers = /^(?:\s*(?:>|[-+*](?=\s)|\d{1,9}[.)](?=\s)))*/.exec(line)![0]
   return (markers.match(/>|[-+*]|\d+[.)]/g)?.length ?? 0) > MAXIMUM_LINE_NESTING
@@ -237,7 +254,7 @@ class Converter {
       case 'break':
         return [this.element(node, 'break')]
       case 'textDirective':
-        return [this.element(node, node.name, this.inlineSettings(node), this.inline(node.children))]
+        return [this.element(node, node.name, {}, this.inline(node.children))]
       case 'image':
         this.report(node, 'Images need their own line.')
         return []
@@ -247,12 +264,6 @@ class Converter {
       default:
         throw new Error(`Unexpected Markdown node "${node.type}".`)
     }
-  }
-
-  private inlineSettings(node: TextDirective): Settings {
-    const declaration = this.registry.get(node.name)
-    return Object.fromEntries(
-      Object.entries(node.attributes ?? {}).map(([name, value]) => [name, readSetting(declaration, name, value ?? '')]))
   }
 
   private text(source: Nodes, value: string, marks: Mark[]): PageNode {
@@ -276,7 +287,7 @@ class Converter {
     const { start, end } = node.position!
     const length = this.fenceLength(node)
     const lastLine = this.lines[end.line - 1]!.slice(0, end.column - 1)
-    if (end.line > start.line && new RegExp(`^[\\s>]*:{${length},}\\s*$`).test(lastLine)) return
+    if (end.line > start.line && new RegExp(`^[ \\t>]*:{${length},}[ \\t]*$`).test(lastLine)) return
     const outer = this.fences.at(-1)
     this.report(node, outer !== undefined && outer <= length
       ? `This ${node.name} is inside another element. Start and end the outer element with more colons (${':'.repeat(length + 1)}).`
@@ -289,7 +300,7 @@ class Converter {
     for (let line = start.line; line <= end.line; line++) {
       const full = this.lines[line - 1]!
       const content = line === start.line ? full.slice(start.column - 1) : full
-      const match = /^[\s>]*(?:(:{3,})\s*$|::+([A-Za-z][\w-]*)\s*(?:[[{].*)?$)/.exec(content)
+      const match = /^[ \t>]*(?:(:{3,})[ \t]*$|::+([A-Za-z][\w-]*)[ \t]*(?:[[{].*)?$)/.exec(content)
       if (!match) continue
       const column = full.indexOf('::') + 1
       const message = match[1]

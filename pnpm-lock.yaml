@@ -65,6 +65,10 @@ importers:
       micromark-util-types:
         specifier: ^2.0.3
         version: 2.0.3
+    devDependencies:
+      fast-check:
+        specifier: ^5.0.1
+        version: 5.0.1
 
   packages/render:
     dependencies:
