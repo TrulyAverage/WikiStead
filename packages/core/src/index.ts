@@ -4,6 +4,7 @@ import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
 import { type Context, type CoreOptions, later } from './context.ts'
 import { createMembers } from './members.ts'
 import { createOperator, frontPage } from './operator.ts'
+import { describe } from './problem.ts'
 import { createSessions } from './sessions.ts'
 import { createWikis } from './wikis.ts'
 
@@ -11,7 +12,7 @@ export type { Actor, CoreOptions, Mail } from './context.ts'
 export type { Invitation, JoinRequest, Member } from './members.ts'
 export { FRONT_PAGE_SIZE } from './operator.ts'
 export * from './permissions.ts'
-export { Problem } from './problem.ts'
+export { describe, Problem } from './problem.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
 export { type Lettering, LETTERINGS, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
 
@@ -24,7 +25,7 @@ export function createCore(options: CoreOptions) {
     now: () => new Date(),
     ...options,
     background(work) {
-      const tracked = work.catch((error) => console.error('Background work failed:', error)).finally(() => pending.delete(tracked))
+      const tracked = work.catch((error) => console.error('Background work failed:', describe(error))).finally(() => pending.delete(tracked))
       pending.add(tracked)
     },
   }

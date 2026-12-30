@@ -1,0 +1,38 @@
+{
+  "name": "@wikistead/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=../../.env server.js",
+    "check": "svelte-kit sync && svelte-check --fail-on-warnings",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@wikistead/core": "workspace:*",
+    "@wikistead/db": "workspace:*",
+    "nodemailer": "^11.4.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@fontsource-variable/archivo": "^5.2.0",
+    "@node-rs/argon2": "^2.2.2",
+    "@playwright/test": "^1.66.1",
+    "@sveltejs/adapter-node": "^6.0.8",
+    "@sveltejs/kit": "^3.7.0",
+    "@sveltejs/ts-content-mapper": "^0.2.2",
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/nodemailer": "^8.0.2",
+    "@types/smtp-server": "^3.5.13",
+    "smtp-server": "^3.13.0",
+    "svelte": "^5.64.0",
+    "svelte-check": "^4.8.2",
+    "vite": "^8.4.6"
+  }
+}

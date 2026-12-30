@@ -3,7 +3,7 @@ import { type Queries, schema } from '@wikistead/db'
 import { and, desc, eq, isNotNull, ne } from 'drizzle-orm'
 import { type Actor, type Context, DAY, HOUR, later, type Mail, MINUTE } from './context.ts'
 import { checkEmail, checkPassword, checkUsername } from './names.ts'
-import { invalid, Problem, violatedConstraint } from './problem.ts'
+import { describe, invalid, Problem, violatedConstraint } from './problem.ts'
 import { countAttempt, forgetAttempt, networkOf } from './rate-limits.ts'
 import { createToken, hashToken } from './tokens.ts'
 
@@ -60,7 +60,7 @@ export function createAccounts(context: Context) {
     try {
       await context.mailer.send(mail)
     } catch (error) {
-      console.error('Mail could not be sent:', error)
+      console.error('Mail could not be sent:', describe(error))
       throw new Problem('mail-failed', 'The mail could not be sent. Try sending it again in a few minutes.')
     }
   }
@@ -99,7 +99,7 @@ export function createAccounts(context: Context) {
   }
 
   return {
-    async signUp(input: { username: string; email: string; password: string; ip: string }): Promise<{ accountId: string }> {
+    async signUp(input: { username: string; email: string; password: string; ip: string }): Promise<{ accountId: string; mailed: boolean }> {
       const username = checkUsername(input.username)
       const email = checkEmail(input.email)
       checkPassword(input.password, username, email)
@@ -109,8 +109,12 @@ export function createAccounts(context: Context) {
       const [account] = await db.insert(accounts).values({ username, email, passwordHash, createdAt: context.now() })
         .onConflictDoNothing({ target: accounts.username }).returning()
       if (!account) throw new Problem('username-taken', 'This username is taken. Choose another one.', { field: 'username' })
-      await sendConfirmation(account, email, 'verify')
-      return { accountId: account.id }
+      // The account exists either way. The person can ask for the mail again.
+      const mailed = await sendConfirmation(account, email, 'verify').then(() => true, (error) => {
+        if (error instanceof Problem) return false
+        throw error
+      })
+      return { accountId: account.id, mailed }
     },
 
     async resendVerification(actor: Actor): Promise<void> {

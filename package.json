@@ -9,8 +9,11 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "dev": "pnpm --filter @wikistead/web dev",
+    "build": "pnpm --filter @wikistead/web build",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "test:browser": "pnpm build && pnpm --filter @wikistead/web test:browser",
+    "typecheck": "tsc --noEmit && pnpm --filter @wikistead/web check",
     "operator": "node packages/core/scripts/operator.ts",
     "preview": "node packages/render/scripts/preview.ts"
   },

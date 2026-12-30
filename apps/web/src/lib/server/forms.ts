@@ -1,0 +1,52 @@
+import { type ActionFailure, fail, isRedirect, type RequestEvent } from '@sveltejs/kit'
+import { Problem } from '@wikistead/core'
+
+/** What a form gets back. `values` are the answers to show again. */
+export interface FormResult {
+  /** Which form on the screen this is about. */
+  action: string
+  problem?: { code: string; message: string; field?: string; details: Record<string, unknown> }
+  values?: Record<string, string>
+  done?: Record<string, unknown>
+}
+
+export type Fields = (name: string) => string
+
+const STATUS: Record<string, number> = {
+  'signed-out': 401, 'not-allowed': 403, private: 403, unverified: 403, 'wiki-pending': 403, 'no-wiki': 404, 'too-many-attempts': 429,
+  'mail-failed': 502,
+}
+export const statusOf = (problem: Problem) => STATUS[problem.code] ?? 400
+
+/**
+ * Makes a form action. Problems go back to the form together with what was typed. Fields whose names contain
+ * "password" are never sent back.
+ */
+export function formAction<Event extends RequestEvent>(run: (event: Event, fields: Fields) => Promise<Record<string, unknown> | void>) {
+  return async (event: Event): Promise<FormResult | ActionFailure<FormResult>> => {
+    const action = [...event.url.searchParams.keys()].find((key) => key.startsWith('/'))?.slice(1) ?? 'default'
+    const data = await event.request.formData()
+    const fields: Fields = (name) => {
+      const value = data.get(name)
+      return typeof value === 'string' ? value : ''
+    }
+    try {
+      return { action, done: await run(event, fields) ?? {} }
+    } catch (error) {
+      if (isRedirect(error) || !(error instanceof Problem)) throw error
+      const values: Record<string, string> = {}
+      for (const [name, value] of data) if (typeof value === 'string' && !/password|current/i.test(name)) values[name] = value
+      const { code, message, field, details } = error
+      return fail(statusOf(error), { action, problem: { code, message, ...(field ? { field } : {}), details }, values })
+    }
+  }
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/** Reads an id from a form. Forms made by WikiStead always contain a valid one. */
+export function readId(fields: Fields, name: string): string {
+  const id = fields(name)
+  if (!UUID.test(id)) throw new Problem('invalid', 'This form is out of date. Reload the page and try again.')
+  return id
+}

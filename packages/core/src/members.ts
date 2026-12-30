@@ -3,8 +3,8 @@ import { and, asc, count, desc, eq, gt, lt, or, sql } from 'drizzle-orm'
 import { enter, findEntry, findRole, notAllowed, pending, requireVerified, writeLog } from './access.ts'
 import { type Actor, type Context, DAY, later } from './context.ts'
 import { checkEmail, checkLine } from './names.ts'
-import { can, canSetRole, type MemberRole, type Permissions } from './permissions.ts'
-import { invalid, Problem } from './problem.ts'
+import { can, canSetRole, type MemberRole, type Permissions, type Role } from './permissions.ts'
+import { describe, invalid, Problem } from './problem.ts'
 import { countAttempt } from './rate-limits.ts'
 import { createToken, hashToken } from './tokens.ts'
 
@@ -44,6 +44,21 @@ const invitationExpired = () => new Problem('link-expired', 'This invitation has
 export function createMembers(context: Context) {
   const { db } = context
 
+  const selectMembers = () => db
+    .select({ accountId: members.accountId, username: accounts.username, role: members.role, joinedAt: members.joinedAt })
+    .from(members)
+    .innerJoin(accounts, eq(accounts.id, members.accountId))
+
+  /** Adds what someone with the role `own` may do about a member. */
+  function withRights(row: Omit<Member, 'mayGive' | 'mayRemove'>, own: Role, wiki: { permissions: Permissions }): Member {
+    const manages = can(own, 'manage', wiki.permissions)
+    return {
+      ...row,
+      mayGive: manages ? MEMBER_ROLES.filter((next) => canSetRole(own, row.role, next)) : [],
+      mayRemove: manages && canSetRole(own, row.role, 'member'),
+    }
+  }
+
   /** Adds someone as a member unless they already are one. Settles an open request either way. */
   async function add(tx: Queries, wikiId: string, accountId: string): Promise<void> {
     await tx.insert(members).values({ wikiId, accountId, role: 'member', joinedAt: context.now() }).onConflictDoNothing()
@@ -79,14 +94,10 @@ export function createMembers(context: Context) {
     /** Lists members, highest role first. Pass `next` of one part as `after` to get the following one. */
     async list(actor: Actor | null, wikiId: string, page: { search?: string; after?: string }): Promise<{ members: Member[]; next: string | null }> {
       const { role, wiki } = await enter(db, actor, wikiId, 'view')
-      const manages = can(role, 'manage', wiki.permissions)
       const search = page.search?.trim().toLowerCase().replaceAll('\0', '')
       const [, afterRole, afterName] = /^([a-z]+)\.([a-z0-9-]+)$/.exec(page.after ?? '') ?? []
       const start = MEMBER_ROLES.find((role) => role === afterRole)
-      const rows = await db
-        .select({ accountId: members.accountId, username: accounts.username, role: members.role, joinedAt: members.joinedAt })
-        .from(members)
-        .innerJoin(accounts, eq(accounts.id, members.accountId))
+      const rows = await selectMembers()
         .where(and(
           eq(members.wikiId, wikiId),
           search ? sql`strpos(${accounts.username}, ${search}) > 0` : undefined,
@@ -97,13 +108,16 @@ export function createMembers(context: Context) {
       const shown = rows.slice(0, PAGE_SIZE)
       const last = shown.at(-1)
       return {
-        members: shown.map((row) => ({
-          ...row,
-          mayGive: manages ? MEMBER_ROLES.filter((next) => canSetRole(role, row.role, next)) : [],
-          mayRemove: manages && canSetRole(role, row.role, 'member'),
-        })),
+        members: shown.map((row) => withRights(row, role, wiki)),
         next: rows.length > PAGE_SIZE && last ? `${last.role}.${last.username}` : null,
       }
+    },
+
+    /** One member, as the list shows them. */
+    async find(actor: Actor | null, wikiId: string, accountId: string): Promise<Member | null> {
+      const { role, wiki } = await enter(db, actor, wikiId, 'view')
+      const [row] = await selectMembers().where(and(eq(members.wikiId, wikiId), eq(members.accountId, accountId)))
+      return row ? withRights(row, role, wiki) : null
     },
 
     async setRole(actor: Actor | null, wikiId: string, accountId: string, role: MemberRole): Promise<void> {
@@ -199,7 +213,7 @@ export function createMembers(context: Context) {
         text: `${actor!.username} invites you to join the wiki "${wiki.name}".\n\nOpen this link to accept:\n\n${url}\n\n` +
           `The link works once, for 7 days. If you do not want to join, you can ignore this mail.\n`,
       }).then(() => true, (error) => {
-        console.error('Mail could not be sent:', error)
+        console.error('Mail could not be sent:', describe(error))
         return false
       })
       return { url, mailed }

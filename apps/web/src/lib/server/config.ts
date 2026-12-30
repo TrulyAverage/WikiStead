@@ -1,0 +1,56 @@
+export interface Config {
+  baseUrl: URL
+  /** Whether people connect over https. */
+  secure: boolean
+  databaseUrl: string
+  smtpUrl: string
+  mailFrom: string
+  singleWiki: boolean
+  wikiLimit: number
+  approveWikis: boolean
+  /** Where people can get the source code, which the license requires. */
+  sourceUrl: string
+}
+
+/** Reads settings from environment variables. Throws one error that names everything wrong with them. */
+export function readConfig(env: Record<string, string | undefined>): Config {
+  const problems: string[] = []
+  const required = (name: string): string => {
+    const value = env[name]?.trim()
+    if (!value) problems.push(`${name} is missing.`)
+    return value ?? ''
+  }
+  const flag = (name: string): boolean => {
+    const value = env[name]?.trim() || 'false'
+    if (value !== 'true' && value !== 'false') problems.push(`${name} must be true or false.`)
+    return value === 'true'
+  }
+
+  const baseUrl = readBaseUrl(required('BASE_URL'), problems)
+  const wikiLimit = Number(env.WIKI_LIMIT?.trim() || 5)
+  const config: Config = {
+    baseUrl,
+    secure: baseUrl.protocol === 'https:',
+    databaseUrl: required('DATABASE_URL'),
+    smtpUrl: required('SMTP_URL'),
+    mailFrom: required('MAIL_FROM'),
+    singleWiki: flag('SINGLE_WIKI'),
+    wikiLimit,
+    approveWikis: flag('APPROVE_WIKIS'),
+    sourceUrl: env.SOURCE_URL?.trim() || 'https://github.com/TrulyAverage/WikiStead',
+  }
+  if (!Number.isInteger(wikiLimit) || wikiLimit < 0) problems.push('WIKI_LIMIT must be a whole number.')
+  if (!/^https?:\/\//.test(config.sourceUrl)) problems.push('SOURCE_URL must start with https://.')
+  if (problems.length > 0) throw new Error(`WikiStead cannot start with these settings:\n${problems.map((problem) => `- ${problem}`).join('\n')}`)
+  return config
+}
+
+function readBaseUrl(value: string, problems: string[]): URL {
+  const url = URL.canParse(value) ? new URL(value) : null
+  if (value && (!url || !/^https?:$/.test(url.protocol) || url.href !== `${url.origin}/`)) {
+    problems.push('BASE_URL must be an address without a path, such as https://wikistead.example.')
+  } else if (url?.protocol === 'http:' && url.hostname !== 'localhost' && !url.hostname.endsWith('.localhost')) {
+    problems.push('BASE_URL must start with https://, except for localhost. Without it, passwords could be read on the way.')
+  }
+  return url ?? new URL('https://invalid.invalid')
+}

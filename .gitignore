@@ -4,3 +4,6 @@ node_modules/
 .env
 /preview/
 /*.html
+.svelte-kit/
+/apps/web/build/
+test-results/

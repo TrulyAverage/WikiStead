@@ -1,0 +1,52 @@
+<script lang="ts">
+  import { page } from '$app/state'
+  import { submit } from '#lib/submit.ts'
+
+  const error = $derived(page.error)
+  const data = $derived(page.data)
+  const nowhere = $derived(data.place === 'nowhere')
+  const joinPolicy = $derived(error?.details?.joinPolicy)
+  const here = $derived(encodeURIComponent(page.url.pathname + page.url.search))
+  const title = $derived(
+    nowhere ? 'There is no wiki here yet'
+    : error?.code === 'private' ? 'This wiki is private'
+    : error?.code === 'wiki-pending' ? 'This wiki is waiting for approval'
+    : page.status === 404 ? 'There is nothing at this address'
+    : page.status >= 500 ? 'Something went wrong'
+    : 'This is not possible',
+  )
+</script>
+
+<svelte:head><title>{title}</title></svelte:head>
+
+<div class="screen stack">
+  <h1>{title}</h1>
+  {#if nowhere}
+    <p>The address <b>{data.address}</b> is free, as long as it follows the rules for addresses.</p>
+    <a class="button" href="{data.siteUrl}/-/create?address={data.address}">Create a wiki here</a>
+  {:else if error?.code === 'private'}
+    {#if error.details?.requested}
+      <p>You asked to join. You get access as soon as one of its moderators accepts.</p>
+    {:else if joinPolicy === 'invitation'}
+      <p>{data.person ? 'Ask one of its members for an invitation.' : 'Sign in, or ask one of its members for an invitation.'}</p>
+    {:else}
+      <p>{data.person ? 'You can ask to join it.' : 'Sign in to read it or to ask to join.'}</p>
+    {/if}
+    {#if !data.person}
+      <a class="button" href={data.place === 'wiki' ? `/-/enter?to=${here}` : `/-/sign-in?next=${here}`}>Sign in</a>
+    {:else if joinPolicy === 'request' && !error.details?.requested}
+      <a class="button" href="/-/join">Ask to join</a>
+    {:else if joinPolicy === 'automatic'}
+      <form method="post" action="/-/join" {@attach submit()}><button class="button">Join this wiki</button></form>
+    {/if}
+  {:else if error?.code === 'wiki-pending'}
+    <p>The people who run this installation check new wikis before they open. Come back later.</p>
+  {:else if page.status >= 500}
+    <p>This is a fault on our side. Try again in a moment.</p>
+    {#if error?.reference}<p>If it happens again, tell the people who run this installation. Reference: {error.reference}</p>{/if}
+    <a class="button" href="/">Go to the front page</a>
+  {:else}
+    {#if page.status !== 404}<p>{error?.message}</p>{/if}
+    <a class="button" href="/">Go to the front page</a>
+  {/if}
+</div>

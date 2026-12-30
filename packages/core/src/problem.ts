@@ -22,3 +22,14 @@ export function violatedConstraint(error: unknown): string | null {
   const cause = error instanceof Error ? (error.cause ?? error) : null
   return cause && typeof cause === 'object' && 'constraint_name' in cause ? String(cause.constraint_name) : null
 }
+
+/** Describes an error for the log. Values sent to the database are left out, because they can be personal. */
+export function describe(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  if ('query' in error && error.cause instanceof Error) {
+    const { code, constraint_name: constraint } = error.cause as { code?: string; constraint_name?: string }
+    const where = error.stack?.split('\n').filter((line) => line.startsWith('    at ')).join('\n') ?? ''
+    return `Query failed: ${error.query}\n${code ?? ''} ${constraint ?? ''} ${error.cause.message}\n${where}`
+  }
+  return error.stack ?? error.message
+}

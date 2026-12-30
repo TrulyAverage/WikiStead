@@ -6,7 +6,7 @@ if (existsSync('.env')) loadEnvFile('.env')
 
 export default defineConfig({
   test: {
-    include: ['packages/*/test/**/*.test.ts'],
+    include: ['{apps,packages}/*/test/**/*.test.ts'],
     testTimeout: 60_000,
   },
 })

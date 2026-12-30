@@ -81,8 +81,8 @@ describe('signing up', () => {
 
   test('still creates the account when mail fails', async () => {
     const broken = await createWorld({ mailer: { send: async () => { throw new Error('no route') } } })
-    await expect(broken.core.accounts.signUp(input('ana'))).rejects.toEqual(problem('mail-failed'))
-    expect((await broken.signIn('ana')).actor.username).toBe('ana')
+    expect(await broken.core.accounts.signUp(input('ana'))).toMatchObject({ mailed: false })
+    await expect(broken.core.accounts.resendVerification((await broken.signIn('ana')).actor)).rejects.toEqual(problem('mail-failed'))
     await broken.close()
   })
 })

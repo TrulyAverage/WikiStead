@@ -1,0 +1,35 @@
+import { type Core, createCore, describe } from '@wikistead/core'
+import { connect, migrate } from '@wikistead/db'
+import { createTransport } from 'nodemailer'
+import { type Config, readConfig } from './config.ts'
+
+const CLEAN_UP_EVERY = 10 * 60 * 1000
+
+export let config: Config
+export let core: Core
+
+/** Reads the settings, brings the database up to date and prepares everything requests need. */
+export async function start(env: Record<string, string | undefined>): Promise<void> {
+  config = readConfig(env)
+  const db = connect(config.databaseUrl)
+  await migrate(db)
+  const transport = createTransport(config.smtpUrl, { from: config.mailFrom })
+  core = createCore({
+    db,
+    mailer: { send: async (mail) => void await transport.sendMail(mail) },
+    baseUrl: config.baseUrl,
+    singleWiki: config.singleWiki,
+    wikiLimit: config.wikiLimit,
+    approveWikis: config.approveWikis,
+  })
+  setInterval(() => void core.cleanUp().catch((error) => console.error('Cleaning up failed:', describe(error))), CLEAN_UP_EVERY).unref()
+}
+
+/** Address of a wiki, or of a path on it. */
+export function wikiUrl(address: string, path = '/'): string {
+  if (config.singleWiki) return new URL(path, config.baseUrl).href
+  const { protocol, host } = config.baseUrl
+  return new URL(path, `${protocol}//${address}.${host}`).href
+}
+
+export const siteUrl = (path = '/') => new URL(path, config.baseUrl).href
