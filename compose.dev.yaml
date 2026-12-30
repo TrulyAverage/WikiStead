@@ -1,0 +1,18 @@
+# Services for working on WikiStead. Not meant for running it in public.
+services:
+  database:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: wikistead
+      POSTGRES_PASSWORD: wikistead
+      POSTGRES_DB: wikistead
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["database:/var/lib/postgresql"]
+
+  # Catches every mail. Read them at http://localhost:8025
+  mail:
+    image: axllent/mailpit
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+volumes:
+  database:
