@@ -14,6 +14,14 @@ pnpm test
 pnpm typecheck
 ```
 
+To see what a page looks like, turn the example into an HTML file and open it in a browser:
+
+```bash
+pnpm preview examples/tour.md tour.html
+```
+
+The example, `examples/tour.md`, uses every element and shows how each one is written.
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE)

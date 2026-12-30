@@ -21,9 +21,9 @@
   clear: both;
 }
 
-/* Text */
+/* Text. `:where` keeps these rules weak, so any single class below can override them. */
 
-.ws-page :is(p, ul, ol, blockquote, pre, figure, .ws-table) {
+.ws-page :where(p, ul, ol, blockquote, pre, figure, .ws-table) {
   margin: 0 0 1rem;
 }
 
@@ -68,7 +68,7 @@
 .ws-page > :first-child,
 .ws-page :is(.ws-box, .ws-infobox, .ws-column, .ws-tab, blockquote) > :first-child { margin-top: 0; }
 
-/* Shared style settings */
+/* Shared style settings. Generated rules use one class, so these must not use more than one. */
 
 .ws-styled {
   --ws-accent: var(--ws-neutral);
@@ -151,6 +151,7 @@
 .ws-page .ws-table { overflow-x: auto; }
 .ws-page table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .ws-page :is(th, td) { padding: 0.4rem 1.5rem 0.4rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ws-line); }
+.ws-page :is(th, td):last-child { padding-right: 0; }
 .ws-page th { font-weight: 650; border-bottom-color: var(--ws-ink); }
 .ws-page .ws-cell-center { text-align: center; }
 .ws-page .ws-cell-right { text-align: right; }
@@ -167,7 +168,7 @@
 
 @media (max-width: 640px) {
   .ws-page .ws-phone-hide { display: none; }
-  .ws-page .ws-phone-stack { float: none; width: auto; margin-inline: 0; }
+  .ws-page .ws-styled.ws-phone-stack { float: none; width: auto; margin-inline: 0; }
   .ws-page .ws-columns.ws-phone-stack { flex-direction: column; }
   .ws-page .ws-columns.ws-phone-stack > .ws-column { flex: none; width: auto; }
 }
