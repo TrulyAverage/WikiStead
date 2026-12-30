@@ -1,0 +1,76 @@
+import { schema } from '@wikistead/db'
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm'
+import { noWiki, requireOperator } from './access.ts'
+import type { Actor, Context } from './context.ts'
+import { invalid, Problem } from './problem.ts'
+import type { Lettering } from './wikis.ts'
+
+const { accounts, wikis } = schema
+
+export const FRONT_PAGE_SIZE = 10
+
+/** Tasks of the people who run an installation. They have no special rights on wikis they have not joined. */
+export function createOperator(context: Context) {
+  const { db } = context
+
+  return {
+    /** Makes someone an operator, or stops them being one. For the command line only: it does not check who is asking. */
+    async appoint(username: string, operator: boolean): Promise<void> {
+      const changed = await db.update(accounts).set({ isOperator: operator }).where(eq(accounts.username, username.trim().toLowerCase())).returning()
+      if (changed.length === 0) throw new Problem('no-account', `There is no account named "${username}".`)
+    },
+
+    async pending(actor: Actor | null): Promise<{ id: string; address: string; name: string; createdBy: string | null; createdAt: Date }[]> {
+      requireOperator(actor)
+      return db.select({ id: wikis.id, address: wikis.address, name: wikis.name, createdBy: accounts.username, createdAt: wikis.createdAt })
+        .from(wikis).leftJoin(accounts, eq(accounts.id, wikis.createdBy))
+        .where(eq(wikis.status, 'pending')).orderBy(asc(wikis.createdAt)).limit(100)
+    },
+
+    async approve(actor: Actor | null, wikiId: string): Promise<void> {
+      requireOperator(actor)
+      const changed = await db.update(wikis).set({ status: 'active' }).where(and(eq(wikis.id, wikiId), eq(wikis.status, 'pending'))).returning()
+      if (changed.length === 0) throw noWiki()
+    },
+
+    /** Deletes a wiki that was never approved, which frees its address. */
+    async decline(actor: Actor | null, wikiId: string): Promise<void> {
+      requireOperator(actor)
+      const deleted = await db.delete(wikis).where(and(eq(wikis.id, wikiId), eq(wikis.status, 'pending'))).returning()
+      if (deleted.length === 0) throw noWiki()
+    },
+
+    /** Addresses picked for the front page, including those that visitors cannot see at the moment. */
+    async frontPage(actor: Actor | null): Promise<string[]> {
+      requireOperator(actor)
+      return (await picked(context)).map((wiki) => wiki.address)
+    },
+
+    async setFrontPage(actor: Actor | null, addresses: string[]): Promise<void> {
+      requireOperator(actor)
+      const wanted = [...new Set(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean))]
+      if (wanted.length > FRONT_PAGE_SIZE) throw invalid('addresses', `Choose at most ${FRONT_PAGE_SIZE} wikis.`)
+      await db.transaction(async (tx) => {
+        const found = wanted.length === 0 ? [] : await tx.select({ address: wikis.address }).from(wikis)
+          .where(and(inArray(wikis.address, wanted), eq(wikis.status, 'active')))
+        const missing = wanted.filter((address) => !found.some((wiki) => wiki.address === address))
+        if (missing.length > 0) throw invalid('addresses', `There is no wiki at: ${missing.join(', ')}.`)
+        await tx.update(wikis).set({ frontPagePosition: null }).where(isNotNull(wikis.frontPagePosition))
+        for (const [position, address] of wanted.entries()) {
+          await tx.update(wikis).set({ frontPagePosition: position }).where(eq(wikis.address, address))
+        }
+      })
+    },
+  }
+}
+
+/** Wikis for the front page, in the operator's order. Leaves out those that visitors may not see. */
+export async function frontPage(context: Context): Promise<{ name: string; address: string; lettering: Lettering }[]> {
+  return (await picked(context))
+    .filter((wiki) => wiki.permissions.view === 'visitor' && wiki.status === 'active')
+    .slice(0, FRONT_PAGE_SIZE)
+    .map(({ name, address, lettering }) => ({ name, address, lettering: lettering as Lettering }))
+}
+
+const picked = (context: Context) =>
+  context.db.select().from(wikis).where(isNotNull(wikis.frontPagePosition)).orderBy(asc(wikis.frontPagePosition))

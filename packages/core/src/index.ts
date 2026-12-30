@@ -2,11 +2,18 @@ import { schema } from '@wikistead/db'
 import { and, isNull, lte } from 'drizzle-orm'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
 import { type Context, type CoreOptions, later } from './context.ts'
+import { createMembers } from './members.ts'
+import { createOperator, frontPage } from './operator.ts'
 import { createSessions } from './sessions.ts'
+import { createWikis } from './wikis.ts'
 
 export type { Actor, CoreOptions, Mail } from './context.ts'
+export type { Invitation, JoinRequest, Member } from './members.ts'
+export { FRONT_PAGE_SIZE } from './operator.ts'
+export * from './permissions.ts'
 export { Problem } from './problem.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
+export { type Lettering, LETTERINGS, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
 
 export type Core = ReturnType<typeof createCore>
 
@@ -25,6 +32,10 @@ export function createCore(options: CoreOptions) {
   return {
     accounts: createAccounts(context),
     sessions: createSessions(context),
+    wikis: createWikis(context),
+    members: createMembers(context),
+    operator: createOperator(context),
+    frontPage: () => frontPage(context),
 
     /** Deletes what has expired. Call this every few minutes. */
     async cleanUp(): Promise<void> {
