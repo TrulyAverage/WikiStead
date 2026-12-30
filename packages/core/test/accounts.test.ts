@@ -139,7 +139,7 @@ describe('checking a password', () => {
 
   test('refuses the eleventh attempt even with the right password', async () => {
     await world.person('ana')
-    for (let i = 0; i < 10; i++) await expect(check(i % 2 ? 'ana' : 'ana@example.org', 'wrong')).rejects.toEqual(problem('wrong-login'))
+    for (let i = 0; i < 10; i++) await expect(check(i % 2 ? 'ana' : ' ANA ', 'wrong')).rejects.toEqual(problem('wrong-login'))
     await expect(check('ana')).rejects.toEqual(problem('too-many-attempts'))
     await check('ana', PASSWORD, '192.0.2.77')
     world.pass({ minutes: 16 })

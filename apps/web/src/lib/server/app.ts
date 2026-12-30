@@ -1,3 +1,4 @@
+import type { EventEmitter } from 'node:events'
 import { type Core, createCore, describe } from '@wikistead/core'
 import { connect, migrate } from '@wikistead/db'
 import { createTransport } from 'nodemailer'
@@ -13,7 +14,9 @@ export async function start(env: Record<string, string | undefined>): Promise<vo
   config = readConfig(env)
   const db = connect(config.databaseUrl)
   await migrate(db)
-  const transport = createTransport(config.smtpUrl, { from: config.mailFrom })
+  const transport = createTransport(
+    { url: config.smtpUrl, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 }, { from: config.mailFrom },
+  )
   core = createCore({
     db,
     mailer: { send: async (mail) => void await transport.sendMail(mail) },
@@ -23,6 +26,8 @@ export async function start(env: Record<string, string | undefined>): Promise<vo
     approveWikis: config.approveWikis,
   })
   setInterval(() => void core.cleanUp().catch((error) => console.error('Cleaning up failed:', describe(error))), CLEAN_UP_EVERY).unref()
+  const events: EventEmitter = process
+  events.on('wikistead:stop', (exit: () => void) => void core.settled().then(exit))
 }
 
 /** Address of a wiki, or of a path on it. */

@@ -8,6 +8,8 @@ export interface Config {
   singleWiki: boolean
   wikiLimit: number
   approveWikis: boolean
+  /** Whether a proxy in front of the server reports the addresses of visitors. Read by server.js. */
+  behindProxy: boolean
   /** Where people can get the source code, which the license requires. */
   sourceUrl: string
 }
@@ -37,9 +39,14 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     singleWiki: flag('SINGLE_WIKI'),
     wikiLimit,
     approveWikis: flag('APPROVE_WIKIS'),
+    behindProxy: flag('BEHIND_PROXY'),
     sourceUrl: env.SOURCE_URL?.trim() || 'https://github.com/TrulyAverage/WikiStead',
   }
   if (!Number.isInteger(wikiLimit) || wikiLimit < 0) problems.push('WIKI_LIMIT must be a whole number.')
+  // A wrong guess would either give all visitors one shared limit or let anyone invent addresses to get around it.
+  if (config.secure && !env.BEHIND_PROXY?.trim()) {
+    problems.push('BEHIND_PROXY is missing. Set it to true if a proxy adds the address of visitors to X-Forwarded-For, otherwise to false.')
+  }
   if (!/^https?:\/\//.test(config.sourceUrl)) problems.push('SOURCE_URL must start with https://.')
   if (problems.length > 0) throw new Error(`WikiStead cannot start with these settings:\n${problems.map((problem) => `- ${problem}`).join('\n')}`)
   return config

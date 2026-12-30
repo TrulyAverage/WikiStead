@@ -28,8 +28,16 @@ export async function countAttempt(context: Context, { key, count, period }: Lim
     })
     .returning()
   if (row!.count <= count) return
-  const minutes = Math.max(1, Math.ceil((row!.resetsAt.getTime() - now.getTime()) / 60_000))
-  throw new Problem('too-many-attempts', `That was tried too often. Try again in ${minutes === 1 ? 'a minute' : `${minutes} minutes`}.`)
+  throw new Problem('too-many-attempts', `That was tried too often. Try again in ${wait(row!.resetsAt.getTime() - now.getTime())}.`)
+}
+
+/** Says how long to wait, rounded up, in the largest unit that fits more than once. */
+function wait(milliseconds: number): string {
+  const minutes = Math.max(1, Math.ceil(milliseconds / 60_000))
+  if (minutes === 1) return 'a minute'
+  if (minutes < 120) return `${minutes} minutes`
+  const hours = Math.ceil(minutes / 60)
+  return hours < 48 ? `${hours} hours` : `${Math.ceil(hours / 24)} days`
 }
 
 /** Takes an attempt back that turned out not to count. */

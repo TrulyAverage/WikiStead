@@ -25,7 +25,9 @@
     <p>The address <b>{data.address}</b> is free, as long as it follows the rules for addresses.</p>
     <a class="button" href="{data.siteUrl}/-/create?address={data.address}">Create a wiki here</a>
   {:else if error?.code === 'private'}
-    {#if error.details?.requested}
+    {#if error.details?.member}
+      <p>You are a member, but its admins changed who can read it. Your role does not let you read it any more.</p>
+    {:else if error.details?.requested}
       <p>You asked to join. You get access as soon as one of its moderators accepts.</p>
     {:else if joinPolicy === 'invitation'}
       <p>{data.person ? 'Ask one of its members for an invitation.' : 'Sign in, or ask one of its members for an invitation.'}</p>
@@ -34,6 +36,8 @@
     {/if}
     {#if !data.person}
       <a class="button" href={data.place === 'wiki' ? `/-/enter?to=${here}` : `/-/sign-in?next=${here}`}>Sign in</a>
+    {:else if error.details?.member}
+      <a class="button quiet" href="/-/leave">Leave this wiki</a>
     {:else if joinPolicy === 'request' && !error.details?.requested}
       <a class="button" href="/-/join">Ask to join</a>
     {:else if joinPolicy === 'automatic'}

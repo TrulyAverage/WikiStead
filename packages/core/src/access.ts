@@ -56,10 +56,11 @@ export async function findRole(queries: Queries, wikiId: string, accountId: stri
   return member?.role ?? null
 }
 
-export async function hasRequested(queries: Queries, wikiId: string, actor: Actor | null): Promise<boolean> {
-  if (!actor) return false
+/** Whether someone waits for an answer. A request no longer matters once the wiki lets people in another way. */
+export async function hasRequested(queries: Queries, wiki: { id: string; joinPolicy: string }, actor: Actor | null): Promise<boolean> {
+  if (!actor || wiki.joinPolicy !== 'request') return false
   const found = await queries.select({ wikiId: joinRequests.wikiId }).from(joinRequests)
-    .where(and(eq(joinRequests.wikiId, wikiId), eq(joinRequests.accountId, actor.accountId)))
+    .where(and(eq(joinRequests.wikiId, wiki.id), eq(joinRequests.accountId, actor.accountId)))
   return found.length > 0
 }
 
@@ -72,7 +73,7 @@ export async function enter(
   if (wiki.status === 'pending' && (!member || options.active)) throw pending()
   if (!can(role, 'view', wiki.permissions)) {
     throw new Problem('private', 'This wiki is private.', {
-      details: { joinPolicy: wiki.joinPolicy, requested: await hasRequested(queries, wikiId, actor) },
+      details: { joinPolicy: wiki.joinPolicy, member, requested: !member && await hasRequested(queries, wiki, actor) },
     })
   }
   if (!can(role, action, wiki.permissions)) {

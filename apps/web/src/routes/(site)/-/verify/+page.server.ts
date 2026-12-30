@@ -16,6 +16,7 @@ export const actions: Actions = {
     const next = saved ? safePath(saved) : '/-/account?confirmed'
     deleteCookie(cookies, 'next')
     if (locals.actor?.accountId === accountId) redirect(303, next)
+    if (locals.actor) return { other: true }
     redirect(303, `/-/sign-in?confirmed&next=${encodeURIComponent(next)}`)
   }),
 }

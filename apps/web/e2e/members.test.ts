@@ -172,3 +172,25 @@ test('members and settings work without JavaScript', async ({ app, person }) => 
   await page.getByRole('button', { name: /Cancel invitation/ }).click()
   await expect(page.getByRole('heading', { name: 'Open invitations' })).toBeHidden()
 })
+
+test('members shut out by a change of permissions are told and can leave', async ({ app, person }) => {
+  const owner = await person('walt')
+  await createWiki(owner, app, 'shut', { preset: 'Open' })
+  const member = await person('xeno')
+  await member.goto(`${app.wiki('shut')}/-/enter`)
+  await member.getByRole('button', { name: 'Join this wiki' }).click()
+  await expect(member.getByRole('button', { name: 'Leave this wiki' })).toBeVisible()
+  await owner.goto(`${app.wiki('shut')}/-/settings`)
+  for (const label of ['Create pages', 'Edit pages', 'Rename pages', 'Delete pages', 'Add images', 'Moderate', 'Read the wiki']) {
+    await owner.getByRole('combobox', { name: label }).selectOption('admin')
+  }
+  await owner.getByRole('button', { name: 'Save settings' }).click()
+  await expect(owner.getByText('Settings saved.')).toBeVisible()
+  await member.reload()
+  await expect(member.getByText('Your role does not let you read it')).toBeVisible()
+  await checkScreen(member, 'shut out')
+  await member.getByRole('link', { name: 'Leave this wiki' }).click()
+  await member.getByRole('button', { name: 'Leave wiki' }).click()
+  await member.waitForURL(`${app.wiki('shut')}/`)
+  await expect(member.getByRole('link', { name: 'Leave this wiki' })).toBeHidden()
+})

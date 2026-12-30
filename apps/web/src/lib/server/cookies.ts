@@ -8,6 +8,12 @@ const options = () => ({ path: '/', httpOnly: true, secure: config.secure, sameS
 export const readCookie = (cookies: Cookies, name: string) => cookies.get(nameOf(name))
 export const deleteCookie = (cookies: Cookies, name: string) => cookies.delete(nameOf(name), options())
 
+/**
+ * Keeps someone signed in. The server decides when a session ends, so the cookie simply lasts as long as browsers
+ * allow. If it ended with the session, using only wikis would end it on the main domain.
+ */
+export const setSession = (cookies: Cookies, key: string) => setCookie(cookies, 'session', key, new Date(Date.now() + 400 * 24 * 60 * 60 * 1000))
+
 export function setCookie(cookies: Cookies, name: string, value: string, expires: Date): void {
   cookies.set(nameOf(name), value, { ...options(), expires })
 }

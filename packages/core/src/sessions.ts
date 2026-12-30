@@ -84,7 +84,7 @@ export function createSessions(context: Context) {
     },
 
     async endOthers(actor: Actor, sessionId: string): Promise<void> {
-      await db.delete(sessions).where(and(eq(sessions.accountId, actor.accountId), ne(sessions.id, sessionId)))
+      await db.delete(sessions).where(otherSessions(actor.accountId, sessionId))
     },
 
     /**
@@ -95,7 +95,7 @@ export function createSessions(context: Context) {
       if (!TOKEN.test(input.state)) throw linkExpired()
       const [session] = await db.select().from(sessions).where(and(eq(sessions.id, input.sessionId), isNull(sessions.parentId)))
       if (!session) throw new Problem('signed-out', 'Sign in again to continue.')
-      const [wiki] = await db.select({ id: wikis.id }).from(wikis).where(eq(wikis.address, input.address))
+      const [wiki] = await db.select({ id: wikis.id }).from(wikis).where(eq(wikis.address, input.address.replaceAll('\0', '')))
       if (!wiki) throw new Problem('no-wiki', 'There is no wiki at this address.')
       const code = createToken()
       await db.insert(handoffs).values({
@@ -127,6 +127,10 @@ export function createSessions(context: Context) {
     },
   }
 }
+
+/** Every session of an account except a main one and those it started on wikis. */
+export const otherSessions = (accountId: string, sessionId: string) =>
+  and(eq(sessions.accountId, accountId), ne(sessions.id, sessionId), or(isNull(sessions.parentId), ne(sessions.parentId, sessionId)))
 
 /** Returns a path on the same host, or `/` for anything that could lead elsewhere. */
 export function safePath(path: string): string {

@@ -74,7 +74,7 @@ test.describe('requests', () => {
 })
 
 test('cookies are locked to one host when the installation uses https', async () => {
-  const app = await startApp({ BASE_URL: 'https://wiki.example' })
+  const app = await startApp({ BASE_URL: 'https://wiki.example', BEHIND_PROXY: 'false' })
   try {
     await ensureAccount(app, 'zoe')
     const { status, headers } = await app.send('http://wiki.example/-/sign-in', {
@@ -88,5 +88,32 @@ test('cookies are locked to one host when the installation uses https', async ()
     expect(cookie).not.toContain('Domain')
   } finally {
     await app.close()
+  }
+})
+
+test('behind a proxy, each visitor has limits of their own', async () => {
+  const app = await startApp({ BEHIND_PROXY: 'true' })
+  try {
+    const signIn = async (address: string) => (await app.send(`${app.url}/-/sign-in`, {
+      method: 'POST', body: 'login=nobody&password=wrong',
+      headers: { accept: 'text/html', origin: app.url, 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': `198.51.100.1, ${address}` },
+    })).status
+    for (let time = 0; time < 10; time++) expect(await signIn('203.0.113.1')).toBe(400)
+    expect(await signIn('203.0.113.1')).toBe(429)
+    expect(await signIn('203.0.113.2')).toBe(400)
+  } finally {
+    await app.close()
+  }
+})
+
+test('a reference is shown even when nothing can be looked up', async ({ app }) => {
+  await app.sql`alter table wikis rename to wikis_gone`
+  try {
+    const { status, body } = await app.send(app.wiki('skerry'))
+    expect(status).toBe(500)
+    expect(body).toMatch(/Reference: [0-9a-f]{8}/)
+    expect(body).not.toContain('wikis_gone')
+  } finally {
+    await app.sql`alter table wikis_gone rename to wikis`
   }
 })

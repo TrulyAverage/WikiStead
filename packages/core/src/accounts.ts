@@ -1,10 +1,11 @@
 import { hash, verify } from '@node-rs/argon2'
 import { type Queries, schema } from '@wikistead/db'
-import { and, desc, eq, isNotNull, ne } from 'drizzle-orm'
+import { and, desc, eq, isNotNull } from 'drizzle-orm'
 import { type Actor, type Context, DAY, HOUR, later, type Mail, MINUTE } from './context.ts'
 import { checkEmail, checkPassword, checkUsername } from './names.ts'
 import { describe, invalid, Problem, violatedConstraint } from './problem.ts'
 import { countAttempt, forgetAttempt, networkOf } from './rate-limits.ts'
+import { otherSessions } from './sessions.ts'
 import { createToken, hashToken } from './tokens.ts'
 
 const { accounts, accountTokens, sessions } = schema
@@ -16,6 +17,8 @@ const LIFETIME: Record<TokenKind, number> = { verify: DAY, change_email: DAY, re
 /** An account that is never confirmed is removed after this time, which frees its username. */
 export const UNCONFIRMED_LIFETIME = 7 * DAY
 
+const usernameTaken = () =>
+  new Problem('username-taken', 'This username is taken. Choose another one, or sign in if it is yours.', { field: 'username' })
 const linkExpired = () => new Problem('link-expired', 'This link has expired or was already used.')
 const emailTaken = () => new Problem('email-taken', 'This email address already belongs to another account.')
 
@@ -103,12 +106,16 @@ export function createAccounts(context: Context) {
       const username = checkUsername(input.username)
       const email = checkEmail(input.email)
       checkPassword(input.password, username, email)
-      await countAttempt(context, { key: `sign-up:${networkOf(input.ip)}`, count: 5, period: HOUR })
+      // Usernames are public, so trying them has a loose limit and does not count as signing up.
+      const network = networkOf(input.ip)
+      await countAttempt(context, { key: `username:${network}`, count: 60, period: HOUR })
+      if ((await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.username, username))).length > 0) throw usernameTaken()
+      await countAttempt(context, { key: `sign-up:${network}`, count: 5, period: HOUR })
       await countMail(email)
       const passwordHash = await hashPassword(input.password)
       const [account] = await db.insert(accounts).values({ username, email, passwordHash, createdAt: context.now() })
         .onConflictDoNothing({ target: accounts.username }).returning()
-      if (!account) throw new Problem('username-taken', 'This username is taken. Choose another one.', { field: 'username' })
+      if (!account) throw usernameTaken()
       // The account exists either way. The person can ask for the mail again.
       const mailed = await sendConfirmation(account, email, 'verify').then(() => true, (error) => {
         if (error instanceof Problem) return false
@@ -150,12 +157,13 @@ export function createAccounts(context: Context) {
 
     /** Checks a username or confirmed email address together with a password. Returns the account's id. */
     async checkPassword(input: { login: string; password: string; ip: string }): Promise<string> {
-      const login = input.login.trim().toLowerCase().slice(0, 254)
+      const login = input.login.replaceAll('\0', '').trim().toLowerCase().slice(0, 254)
       const account = login.includes('@')
         ? await findConfirmed(login)
-        : (await db.select().from(accounts).where(eq(accounts.username, login.replaceAll('\0', ''))))[0]
+        : (await db.select().from(accounts).where(eq(accounts.username, login)))[0]
       const network = networkOf(input.ip)
-      const pair = `sign-in:${account?.id ?? hashToken(login)}:${network}`
+      // By what was typed. Counting by account would reveal which address belongs to a username.
+      const pair = `sign-in:${hashToken(login)}:${network}`
       const all = `sign-in:${network}`
       await countAttempt(context, { key: pair, count: 10, period: 15 * MINUTE })
       await countAttempt(context, { key: all, count: 100, period: HOUR })
@@ -213,7 +221,7 @@ export function createAccounts(context: Context) {
       await db.transaction(async (tx) => {
         await tx.update(accounts).set({ passwordHash }).where(eq(accounts.id, account.id))
         await tx.delete(accountTokens).where(and(eq(accountTokens.accountId, account.id), eq(accountTokens.kind, 'reset')))
-        await tx.delete(sessions).where(and(eq(sessions.accountId, account.id), ne(sessions.id, sessionId)))
+        await tx.delete(sessions).where(otherSessions(account.id, sessionId))
       })
     },
 

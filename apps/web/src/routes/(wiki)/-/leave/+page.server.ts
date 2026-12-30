@@ -5,10 +5,12 @@ import { currentWiki, requireActor } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad } from './$types'
 
 export const load: PageServerLoad = async (event) => {
-  requireActor(event)
-  const { wiki } = await event.parent()
-  if (!wiki?.member) redirect(303, '/')
-  return { wiki }
+  const actor = requireActor(event)
+  const { address } = await currentWiki(event)
+  // Not from the layout, which has nothing about a wiki that this person's role may not read.
+  const membership = (await core.wikis.mine(actor)).find((wiki) => wiki.address === address)
+  if (!membership) redirect(303, '/')
+  return { membership }
 }
 
 export const actions: Actions = {

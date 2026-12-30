@@ -103,16 +103,22 @@ export function createWikis(context: Context) {
       const { name, description, lettering, joinPolicy } = settingsOf(wiki)
       return {
         ...refOf(wiki), name, description, lettering, joinPolicy, role, member,
-        requested: !member && await hasRequested(db, wikiId, actor),
+        requested: !member && await hasRequested(db, wiki, actor),
         can: Object.fromEntries(ACTIONS.map((action) => [action, can(role, action, wiki.permissions)])) as Record<Action, boolean>,
       }
     },
 
+    /** The wikis someone belongs to. Where their role may not read the wiki, its address stands in for its name. */
     async mine(actor: Actor | null): Promise<{ address: string; name: string; role: MemberRole; status: WikiRef['status'] }[]> {
-      return db.select({ address: wikis.address, name: wikis.name, role: members.role, status: wikis.status }).from(members)
+      const rows = await db.select({
+        address: wikis.address, name: wikis.name, role: members.role, status: wikis.status, permissions: wikis.permissions,
+      }).from(members)
         .innerJoin(wikis, eq(wikis.id, members.wikiId))
         .where(eq(members.accountId, requireActor(actor).accountId))
-        .orderBy(sql`lower(${wikis.name})`, asc(wikis.address))
+        .orderBy(asc(wikis.address))
+      return rows
+        .map(({ permissions, ...wiki }) => ({ ...wiki, name: can(wiki.role, 'view', permissions as Permissions) ? wiki.name : wiki.address }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'en'))
     },
 
     async settings(actor: Actor | null, wikiId: string): Promise<WikiSettings> {

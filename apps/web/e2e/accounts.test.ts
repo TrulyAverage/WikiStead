@@ -188,3 +188,33 @@ test('account screens are accessible and fit small phones', async ({ page, app }
     await checkScreen(page, path)
   }
 })
+
+test('signing in on a wiki after a long wait leads on', async ({ page, app, person }) => {
+  await createWiki(await person('lars'), app, 'slow')
+  await ensureAccount(app, 'mona')
+  await page.goto(`${app.wiki('slow')}/-/enter?to=/-/members`)
+  await page.context().clearCookies()
+  await signInHere(page, 'mona')
+  await expect(page.getByRole('heading', { name: 'Signing in took too long' })).toBeVisible()
+  await checkScreen(page, 'signing in took too long')
+  await page.getByRole('main').getByRole('link', { name: 'Sign in' }).click()
+  await expect(page.getByRole('banner').getByRole('link', { name: 'mona' })).toBeVisible()
+  await expect(page).toHaveURL(`${app.wiki('slow')}/`)
+})
+
+test('the session cookie outlives the session, which the server ends', async ({ page, app }) => {
+  await ensureAccount(app, 'nils')
+  await signIn(page, app, 'nils')
+  const [cookie] = await page.context().cookies(app.url)
+  expect(cookie!.expires - Date.now() / 1000).toBeGreaterThan(300 * 24 * 60 * 60)
+})
+
+test('confirming one account while signed in to another says so', async ({ app, person, browser }) => {
+  const page = await person('otto')
+  const other = await (await browser.newContext()).newPage()
+  await signUp(other, app, 'petra')
+  await page.goto(await app.link('petra@example.org'))
+  await page.getByRole('button', { name: 'Confirm address' }).click()
+  await expect(page.getByText('You are signed in to another account')).toBeVisible()
+  await checkScreen(page, 'confirmed another account')
+})

@@ -6,6 +6,9 @@ const PROTOCOL_HEADER = 'x-wikistead-protocol'
 process.env.PROTOCOL_HEADER = PROTOCOL_HEADER
 delete process.env.ORIGIN
 delete process.env.HOST_HEADER
+// The proxy adds the address it sees at the end. Anything before that comes from the visitor and could be made up.
+process.env.ADDRESS_HEADER = process.env.BEHIND_PROXY?.trim() === 'true' ? 'x-forwarded-for' : ''
+process.env.XFF_DEPTH = '1'
 
 const { handler } = await import('./build/handler.js')
 const protocol = new URL(process.env.BASE_URL).protocol.slice(0, -1)
@@ -24,8 +27,10 @@ server.listen(port, host, () => console.log(`WikiStead is listening on ${host}:$
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => {
-    server.close(() => process.exit(0))
+    const exit = () => process.exit(0)
+    // The app may still be sending mails.
+    server.close(() => process.emit('wikistead:stop', exit) || exit())
     server.closeIdleConnections()
-    setTimeout(() => process.exit(0), 5000).unref()
+    setTimeout(exit, 10_000).unref()
   })
 }

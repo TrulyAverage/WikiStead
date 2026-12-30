@@ -11,8 +11,8 @@ export const load: LayoutServerLoad = async (event) => {
   try {
     return { wiki: await core.wikis.open(actor, (await currentWiki(event)).id) }
   } catch (problem) {
-    // People can ask to join a wiki they cannot read yet. The screen for that shows nothing about it.
-    if (problem instanceof Problem && problem.code === 'private' && event.route.id === '/(wiki)/-/join') return { wiki: null }
+    // People can ask to join a wiki they cannot read, or leave it. The screens for that show nothing about it.
+    if (problem instanceof Problem && problem.code === 'private' && /\/(join|leave)$/.test(event.route.id ?? '')) return { wiki: null }
     throw problem
   }
 }

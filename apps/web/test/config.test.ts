@@ -3,6 +3,7 @@ import { readConfig } from '../src/lib/server/config.ts'
 
 const valid = {
   BASE_URL: 'https://wikistead.example', DATABASE_URL: 'postgres://localhost/x', SMTP_URL: 'smtp://localhost', MAIL_FROM: 'WikiStead <wiki@wikistead.example>',
+  BEHIND_PROXY: 'true',
 }
 
 test('reads settings and fills in the defaults', () => {
@@ -22,4 +23,10 @@ test('allows plain http only on this machine', () => {
   for (const url of ['http://wikistead.example', 'http://localhost.example', 'http://127.0.0.1', 'ftp://localhost', 'https://wikistead.example/wiki', 'https://a:b@wikistead.example']) {
     expect(() => readConfig({ ...valid, BASE_URL: url }), url).toThrow(/BASE_URL/)
   }
+})
+
+test('asks how the server is reached when people connect over https', () => {
+  const { BEHIND_PROXY, ...unclear } = valid
+  expect(() => readConfig(unclear)).toThrow(/BEHIND_PROXY/)
+  expect(() => readConfig({ ...unclear, BASE_URL: 'http://localhost' })).not.toThrow()
 })

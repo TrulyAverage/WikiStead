@@ -58,7 +58,7 @@ describe('joining', () => {
     for (const actor of [null, bob]) {
       for (const attempt of [() => world.core.wikis.open(actor, wiki), () => world.core.members.list(actor, wiki, {})]) {
         const error = await attempt().catch((error) => error)
-        expect(error).toEqual(problem('private', { details: { joinPolicy: 'invitation', requested: false } }))
+        expect(error).toEqual(problem('private', { details: { joinPolicy: 'invitation', member: false, requested: false } }))
         expect(JSON.stringify([error, error.message])).not.toMatch(/Harrow|owner-ana/)
       }
     }

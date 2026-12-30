@@ -48,7 +48,7 @@ export function createOperator(context: Context) {
 
     async setFrontPage(actor: Actor | null, addresses: string[]): Promise<void> {
       requireOperator(actor)
-      const wanted = [...new Set(addresses.map((address) => address.trim().toLowerCase()).filter(Boolean))]
+      const wanted = [...new Set(addresses.map((address) => address.replaceAll('\0', '').trim().toLowerCase()).filter(Boolean))]
       if (wanted.length > FRONT_PAGE_SIZE) throw invalid('addresses', `Choose at most ${FRONT_PAGE_SIZE} wikis.`)
       await db.transaction(async (tx) => {
         const found = wanted.length === 0 ? [] : await tx.select({ address: wikis.address }).from(wikis)

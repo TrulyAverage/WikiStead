@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { describe, Problem } from '@wikistead/core'
 import { config, core, start } from '#lib/server/app.ts'
-import { deleteCookie, readCookie, setCookie } from '#lib/server/cookies.ts'
+import { deleteCookie, readCookie, setSession } from '#lib/server/cookies.ts'
 import { statusOf } from '#lib/server/forms.ts'
 import { belongs, findPlace } from '#lib/server/place.ts'
 
@@ -32,7 +32,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     if (session) {
       event.locals.actor = session.actor
       event.locals.sessionId = session.sessionId
-      if (session.renewed) setCookie(event.cookies, 'session', key, session.expiresAt)
+      if (session.renewed) setSession(event.cookies, key)
     } else {
       deleteCookie(event.cookies, 'session')
     }
@@ -60,5 +60,5 @@ export const handleError: HandleServerError = ({ error, kind }) => {
   if (kind !== 'unknown') return
   const reference = randomBytes(4).toString('hex')
   console.error(`Reference ${reference}:`, describe(error))
-  return { status: 500, message: 'Something went wrong on our side.', reference }
+  return { status: 500, message: `Something went wrong on our side. Reference: ${reference}`, reference }
 }

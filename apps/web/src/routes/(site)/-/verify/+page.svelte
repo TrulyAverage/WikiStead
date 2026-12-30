@@ -12,7 +12,10 @@
   <form class="narrow stack" method="post" {@attach submit()}>
     <h1>Confirm your email address</h1>
     <Problem result={form} />
-    {#if form?.problem}
+    {#if form?.done}
+      <p>The address is confirmed. You are signed in to another account, {data.person?.username}. Sign out to use the new one.</p>
+      <a class="button" href="/">Go to the front page</a>
+    {:else if form?.problem}
       <p>{data.person ? 'You can have a new link sent from your account.' : 'Sign in to have a new link sent.'}</p>
       <a class="button" href="/-/account">Go to your account</a>
     {:else}

@@ -163,9 +163,13 @@ export function createMembers(context: Context) {
       if (wiki.joinPolicy === 'request') {
         const text = checkLine('message', message.replace(/\s+/g, ' '), { min: 0, max: 500 })
         await countAttempt(context, { key: `join:${wikiId}:${accountId}`, count: 3, period: 7 * DAY })
-        await db.insert(joinRequests).values({ wikiId, accountId, message: text, createdAt: context.now() })
-          .onConflictDoUpdate({ target: [joinRequests.wikiId, joinRequests.accountId], set: { message: text } })
-        return 'requested'
+        return db.transaction(async (tx) => {
+          // Someone may have accepted an earlier request since.
+          if ((await findEntry(tx, actor, wikiId, { lock: true })).member) return 'joined'
+          await tx.insert(joinRequests).values({ wikiId, accountId, message: text, createdAt: context.now() })
+            .onConflictDoUpdate({ target: [joinRequests.wikiId, joinRequests.accountId], set: { message: text } })
+          return 'requested'
+        })
       }
       await db.transaction((tx) => add(tx, wikiId, accountId))
       return 'joined'
@@ -227,8 +231,11 @@ export function createMembers(context: Context) {
     },
 
     async cancelInvitation(actor: Actor | null, wikiId: string, id: string): Promise<void> {
-      await enter(db, actor, wikiId, 'moderate')
-      await db.delete(invitations).where(and(eq(invitations.wikiId, wikiId), eq(invitations.id, id)))
+      await db.transaction(async (tx) => {
+        await enter(tx, actor, wikiId, 'moderate', { lock: true })
+        const deleted = await tx.delete(invitations).where(and(eq(invitations.wikiId, wikiId), eq(invitations.id, id))).returning()
+        if (deleted.length > 0) await writeLog(tx, { wikiId, actor: actor!, action: 'invitation-cancelled', targetId: deleted[0]!.invitedBy, at: context.now() })
+      })
     },
 
     /** What an invitation is for. Whoever has the link may know the wiki's name. */
