@@ -114,6 +114,76 @@ export const moderationLog = pgTable('moderation_log', {
   createdAt: createdAt(),
 }, (table) => [index().on(table.wikiId, table.createdAt)])
 
+export const revisionKind = pgEnum('revision_kind', ['create', 'edit', 'restore', 'rename', 'delete', 'undelete'])
+
+export const pages = pgTable('pages', {
+  id: id(),
+  wikiId: wikiId(),
+  /** Empty for pages without a category. */
+  category: text().notNull(),
+  name: text().notNull(),
+  /** The current content. No foreign key, because each table would then need a row in the other one first. */
+  contentId: uuid().notNull(),
+  /** Number of the newest revision. */
+  revision: integer().notNull(),
+  overrides: jsonb().$type<Record<string, string>>().notNull().default({}),
+  deletedAt: time(),
+  createdAt: createdAt(),
+  changedAt: createdAt(),
+}, (table) => [
+  uniqueIndex('pages_address').on(table.wikiId, table.category, table.name).where(sql`${table.deletedAt} is null`),
+])
+
+const pageId = () => uuid().notNull().references(() => pages.id, { onDelete: 'cascade' })
+
+/** What a page said at some time. Revisions that do not change it, such as renames, share it with the one before. */
+export const pageContents = pgTable('page_contents', {
+  id: id(),
+  pageId: pageId(),
+  title: text().notNull(),
+  tags: text().array().notNull(),
+  document: jsonb().$type<{ version: number; children: unknown[] }>().notNull(),
+  /** Set when a moderator hid it. This covers title and tags as well. */
+  hiddenAt: time(),
+}, (table) => [index().on(table.pageId), index().using('gin', table.tags)])
+
+export const revisions = pgTable('revisions', {
+  id: id(),
+  wikiId: wikiId(),
+  pageId: pageId(),
+  number: integer().notNull(),
+  kind: revisionKind().notNull(),
+  contentId: uuid().notNull().references(() => pageContents.id, { onDelete: 'cascade' }),
+  /** The page's address from this revision on. */
+  category: text().notNull(),
+  name: text().notNull(),
+  authorId: uuid().notNull().references(() => accounts.id),
+  summary: text().notNull(),
+  summaryHiddenAt: time(),
+  restoredFrom: integer(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex('revisions_number').on(table.pageId, table.number),
+  index().on(table.wikiId, table.createdAt, table.id),
+  index().on(table.contentId),
+  index().on(table.authorId),
+])
+
+/** Former addresses that lead to a page. */
+export const redirects = pgTable('redirects', {
+  wikiId: wikiId(),
+  category: text().notNull(),
+  name: text().notNull(),
+  pageId: pageId(),
+}, (table) => [primaryKey({ columns: [table.wikiId, table.category, table.name] }), index().on(table.pageId)])
+
+/** Categories with their own permissions. Any other category exists only as part of addresses. */
+export const categories = pgTable('categories', {
+  wikiId: wikiId(),
+  name: text().notNull(),
+  overrides: jsonb().$type<Record<string, string>>().notNull(),
+}, (table) => [primaryKey({ columns: [table.wikiId, table.name] })])
+
 export const rateLimits = pgTable('rate_limits', {
   key: text().primaryKey(),
   count: integer().notNull(),
