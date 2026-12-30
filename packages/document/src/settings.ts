@@ -4,8 +4,12 @@ export const PALETTE: readonly string[] = [
   'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray',
 ]
 
-/** Control characters, including the line and paragraph separators. */
-export const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
+const FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff]/
+
+/** Finds control characters, separators and broken emoji halves, which cannot be stored or displayed reliably. */
+export function hasForbiddenCharacters(value: string): boolean {
+  return FORBIDDEN_CHARACTERS.test(value) || !value.isWellFormed()
+}
 
 const LENGTH = /^(\d{1,4}(?:\.\d{1,3})?)(%|rem|px)$/
 const LENGTH_MAXIMUM: Record<string, number> = { '%': 100, rem: 100, px: 2000 }
@@ -21,7 +25,7 @@ export function checkSetting(declaration: SettingDeclaration, value: unknown): s
       if (value.length > declaration.maxLength) {
         return `${label} can have at most ${declaration.maxLength} characters.`
       }
-      if (CONTROL_CHARACTERS.test(value)) return `${label} must be a single line of text.`
+      if (hasForbiddenCharacters(value)) return `${label} must be a single line of text.`
       return null
     case 'number':
       if (!Number.isInteger(value) || Number(value) < declaration.min || Number(value) > declaration.max) {
@@ -45,7 +49,7 @@ export function checkSetting(declaration: SettingDeclaration, value: unknown): s
       if (typeof value !== 'string') return `${label} must be a file name.`
       if (declaration.required && value.trim() === '') return `${label} is required.`
       if (value.length > IMAGE_NAME_LENGTH) return `${label} can have at most ${IMAGE_NAME_LENGTH} characters.`
-      if (/[/\\]/.test(value) || CONTROL_CHARACTERS.test(value)) {
+      if (/[/\\]/.test(value) || hasForbiddenCharacters(value)) {
         return `${label} must be a file name without slashes.`
       }
       return null
