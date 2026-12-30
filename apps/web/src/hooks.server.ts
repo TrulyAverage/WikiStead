@@ -12,7 +12,7 @@ export const init: ServerInit = () => start(process.env)
 const FILE_PATH = /^\/-\/files\/[0-9a-f]{8}-[0-9a-f-]{27}\//
 const plain = (status: number, text: string) => new Response(text, { status, headers: { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' } })
 
-const LIMITS: [RegExp, () => number][] = [[/\/-\/(edit|preview|check)/, () => 5_000_000], [/\/-\/(upload|files)/, () => config.uploadLimit + 1_000_000]]
+const LIMITS: [RegExp, () => number][] = [[/\/-\/edit/, () => 5_000_000], [/\/-\/(upload|files)/, () => config.uploadLimit + 1_000_000]]
 
 /** Refuses requests that are larger than any form on that screen. */
 function refuseSize(request: Request, routeId: string | null): Response | null {
@@ -70,7 +70,6 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   event.locals.place = place
   event.locals.pageCss = null
-  event.locals.styleNonce = null
   event.locals.actor = null
   event.locals.sessionId = null
   // Screens show this error themselves. Anything else must not run at all.
@@ -94,7 +93,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   const policy = headers.get('content-security-policy')
   if (policy) {
     const { protocol, host, origin } = config.baseUrl
-    const styles = [...(css() ? [`'sha256-${createHash('sha256').update(css()).digest('base64')}'`] : []), ...(event.locals.styleNonce ? [`'nonce-${event.locals.styleNonce}'`] : [])]
+    const styles = css() ? [`'sha256-${createHash('sha256').update(css()).digest('base64')}'`] : []
     // Signing in and joining lead from a form on one of the installation's hosts to another.
     let extended = allow(policy, 'form-action', [origin, ...(config.singleWiki ? [] : [`${protocol}//*.${host}`])])
     extended = allow(extended, 'style-src', styles)

@@ -1,0 +1,113 @@
+import type { RequestEvent } from '@sveltejs/kit'
+import { type Author, checkTags, type Content, type MergePart, Problem } from '@wikistead/core'
+import { coreRegistry, type ElementNode, type PageDocument, validateDocument } from '@wikistead/document'
+import { serializeMarkup } from '@wikistead/markup'
+import { core } from './app.ts'
+import type { Fields } from './forms.ts'
+import { render, type Rendered } from './pages.ts'
+import { currentWiki } from './place.ts'
+
+/** Everything the form for a page contains. */
+export interface Draft {
+  pageId: string
+  /** The revision the person started from. */
+  base: string
+  address: string
+  title: string
+  text: string
+  tags: string
+  summary: string
+}
+
+export interface ConflictView {
+  by: Author
+  revision: number
+  title: string | { mine: string; theirs: string }
+  tags: string
+  css: string
+  /** `source` is what the form sends back, so that nothing has to be kept on the server. */
+  parts: ({ source: string } & ({ kind: 'settled' } | { kind: 'conflict'; mine: string; theirs: string }))[]
+}
+
+const NAMES = ['pageId', 'base', 'address', 'title', 'text', 'tags', 'summary'] as const
+
+export const readDraft = (field: Fields) => Object.fromEntries(NAMES.map((name) => [name, field(name)])) as unknown as Draft
+
+export async function readInput(event: RequestEvent, { title, text, tags, summary }: Draft): Promise<Content & { summary: string }> {
+  const result = await core.pages.parse(event.locals.actor, text)
+  if (!result.ok) {
+    const count = result.problems.length
+    throw new Problem('markup', `The text has ${count === 1 ? 'a mistake' : `${count} mistakes`}. Nothing is saved yet.`, { field: 'text', details: { problems: result.problems.slice(0, 50) } })
+  }
+  return { title, tags: checkTags(tags), document: result.document, summary }
+}
+
+/** Counts images that people who cannot see them would know nothing about. */
+export function missingDescriptions(document: PageDocument): number {
+  let count = 0
+  const look = (nodes: ElementNode[]) => {
+    for (const { type, settings, children } of nodes) {
+      if (type === 'image' && !settings?.alt) count++
+      if (children) look(children as ElementNode[])
+    }
+  }
+  look(document.children)
+  return count
+}
+
+const documentOf = (children: ElementNode[]): PageDocument => ({ version: 1, children })
+
+/** Prepares the choices after two people changed the same part. */
+export async function showConflict(event: RequestEvent, details: Record<string, unknown>): Promise<ConflictView> {
+  const { parts, title, tags, revision, by } = details as { parts: MergePart[]; title: ConflictView['title']; tags: string[]; revision: number; by: Author }
+  const { id } = await currentWiki(event)
+  const sides = parts.flatMap((part) => (part.kind === 'conflict' ? [part.mine, part.theirs] : []))
+  // Rendered as one page, so that they share one set of rules. Every side then gets its own piece of it.
+  const rendered = await renderPieces(event, id, sides)
+  let next = 0
+  return {
+    by, revision, title, tags: tags.join(', '), css: rendered.css,
+    parts: parts.map((part) => part.kind === 'settled'
+      ? { kind: 'settled', source: JSON.stringify(part.elements) }
+      : { kind: 'conflict', source: JSON.stringify([part.mine, part.theirs]), mine: rendered.pieces[next++]!, theirs: rendered.pieces[next++]! }),
+  }
+}
+
+async function renderPieces(event: RequestEvent, wikiId: string, pieces: ElementNode[][]): Promise<{ css: string; pieces: string[] }> {
+  const results: Rendered[] = []
+  for (const piece of pieces) results.push(await render(event.locals.actor, wikiId, documentOf(piece)))
+  // Rules are numbered for each page, so every piece gets a name of its own.
+  return {
+    pieces: results.map(({ html }, index) => html.replace(/ class="[^"]*"/g, (names) => names.replace(/\bws-v(\d+)/g, `ws-v${index}-$1`)).replace(/ (id|href)="(#?)([srn]-)/g, ` $1="$2p${index}-$3`)),
+    css: results.map(({ css }, index) => css.replace(/\.ws-v(\d+)/g, `.ws-v${index}-$1`)).join(''),
+  }
+}
+
+/** Puts the parts together the way the person chose. */
+export function resolveConflict(field: Fields): { text: string; title: string } {
+  const outdated = () => new Problem('invalid', 'This form is out of date. Reload the page and try again.')
+  const elements: ElementNode[] = []
+  for (let index = 0; field(`part-${index}`); index++) {
+    let part: unknown
+    try {
+      part = JSON.parse(field(`part-${index}`))
+    } catch {
+      throw outdated()
+    }
+    if (!Array.isArray(part)) throw outdated()
+    if (!Array.isArray(part[0]) && !Array.isArray(part[1])) {
+      elements.push(...part)
+      continue
+    }
+    const [mine, theirs] = part as [ElementNode[], ElementNode[]]
+    const choice = field(`choice-${index}`)
+    if (!['mine', 'theirs', 'both'].includes(choice)) throw new Problem('invalid', 'Choose a version for every difference.', { field: `choice-${index}` })
+    if (choice !== 'theirs') elements.push(...mine)
+    if (choice !== 'mine') elements.push(...theirs)
+  }
+  const checked = validateDocument(documentOf(elements), coreRegistry)
+  if (!checked.ok) throw outdated()
+  const title = field('title-choice') === 'theirs' ? field('title-theirs') : field('title')
+  return { text: serializeMarkup(checked.document, coreRegistry), title }
+}
+

@@ -50,7 +50,16 @@ export async function readPage(event: RequestEvent, address: PageName) {
   const { document, ...page } = found.page
   const body = await render(actor, id, document)
   event.locals.pageCss = body.css || null
-  return { page, body, excerpt: excerptOf(document, 200) }
+  return { page, body, excerpt: excerptOf(document, 200), merged: await readMerge(event, page.id) }
+}
+
+/** Who else changed the page while someone wrote. Known from the address that saving leads to. */
+async function readMerge(event: RequestEvent, pageId: string): Promise<{ names: string[]; from: number; to: number } | null> {
+  const [, base, to] = /^(\d{1,8})-(\d{1,8})$/.exec(event.url.searchParams.get('merged') ?? '')?.map(Number) ?? []
+  if (!base || !to || !event.locals.actor) return null
+  const { revisions } = await core.history.list(event.locals.actor, pageId, to)
+  const others = revisions.filter(({ number }) => number > base)
+  return others.length > 0 ? { names: [...new Set(others.map(({ author }) => author.name))], from: to - 1, to } : null
 }
 
 /** Finds the page a screen is about. Its former addresses work too. */

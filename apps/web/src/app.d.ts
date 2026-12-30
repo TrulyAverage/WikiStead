@@ -8,8 +8,6 @@ declare global {
       sessionId: string | null
       /** Rules of the wiki page on this screen, for a style element. */
       pageCss: string | null
-      /** Lets the code editor add its styles. */
-      styleNonce: string | null
       actor: Actor | null
     }
     interface PageData {

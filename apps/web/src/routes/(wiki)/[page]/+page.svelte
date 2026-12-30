@@ -5,4 +5,4 @@
   let { data }: PageProps = $props()
 </script>
 
-<PageScreen page={data.page} body={data.body} excerpt={data.excerpt} wiki={data.wiki} />
+<PageScreen page={data.page} body={data.body} excerpt={data.excerpt} merged={data.merged} wiki={data.wiki} />

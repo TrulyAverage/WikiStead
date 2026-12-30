@@ -8,6 +8,7 @@
     page: Omit<PageView, 'document'>
     body: { html: string; css: string }
     excerpt: string
+    merged?: { names: string[]; from: number; to: number } | null
     wiki: WikiView | null
     signIn: string
     signedIn: boolean

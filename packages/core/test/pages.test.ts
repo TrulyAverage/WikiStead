@@ -94,13 +94,13 @@ describe('saving', () => {
 
   test('makes a new revision', async () => {
     const { id } = await create('tides', texts)
-    expect(await save(id, 1, ['1', 'two'])).toEqual({ revision: 2, merged: false, changed: true })
+    expect(await save(id, 1, ['1', 'two'])).toMatchObject({ page: { id }, revision: 2, merged: false, changed: true })
     expect(textsOf(await read('tides'))).toEqual(['1', 'two'])
   })
 
   test('without a change makes none', async () => {
     const { id } = await create('tides', texts)
-    expect(await save(id, 1, texts)).toEqual({ revision: 1, merged: false, changed: false })
+    expect(await save(id, 1, texts)).toMatchObject({ page: { id }, revision: 1, merged: false, changed: false })
     const results = await Promise.all([save(id, 1, 'new'), save(id, 1, 'new')])
     expect(results.map(({ changed }) => changed).sort()).toEqual([false, true])
     expect(await read('tides')).toMatchObject({ revision: 2 })

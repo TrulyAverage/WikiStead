@@ -166,7 +166,7 @@ export function createPages(context: Context, heavy: Heavy) {
     },
 
     /** Saves a page. `base` is the revision the person started from. Changes made by others since then are kept. */
-    async save(actor: Actor | null, pageId: string, input: PageInput & { base: number }): Promise<{ revision: number; merged: boolean; changed: boolean }> {
+    async save(actor: Actor | null, pageId: string, input: PageInput & { base: number }): Promise<{ page: PageRef; revision: number; merged: boolean; changed: boolean }> {
       const entry = await enterPage(db, actor, pageId, 'edit')
       const person = requireVerified(actor)
       const mine = checkContent(input)
@@ -183,9 +183,9 @@ export function createPages(context: Context, heavy: Heavy) {
         const saved = await db.transaction(async (tx) => {
           const { page: locked } = await enterPage(tx, actor, pageId, 'edit', { lock: true })
           if (locked.revision !== page.revision) return null
-          if (same(result.content, current)) return { revision: page.revision, merged: false, changed: false }
+          if (same(result.content, current)) return { page: refOf(locked), revision: page.revision, merged: false, changed: false }
           const contentId = await addContent(tx, pageId, result.content)
-          return { revision: await revise(context, tx, person, locked, { kind: 'edit', summary, contentId }), merged: result.merged, changed: true }
+          return { page: refOf(locked), revision: await revise(context, tx, person, locked, { kind: 'edit', summary, contentId }), merged: result.merged, changed: true }
         })
         if (saved) return saved
       }

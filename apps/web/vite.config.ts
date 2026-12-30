@@ -16,7 +16,19 @@ const outside: Plugin = {
   resolveId: (id, _, { ssr }: { ssr?: boolean }) => (ssr && /^@wikistead\/(core|db|document|markup|render)$/.test(id) ? { id, external: true } : null),
 }
 
+/** Workers have no document, so they need the version of this package that works without one. */
+const inWorkers: Plugin = {
+  name: 'wikistead-in-workers',
+  enforce: 'pre',
+  async resolveId(id, importer) {
+    if (id !== 'decode-named-character-reference') return null
+    const found = await this.resolve(id, importer, { skipSelf: true })
+    return found && { ...found, id: found.id.replace('index.dom.js', 'index.js') }
+  },
+}
+
 export default defineConfig({
+  worker: { format: 'es', plugins: () => [inWorkers] },
   plugins: [
     outside,
     sveltekit({
