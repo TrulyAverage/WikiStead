@@ -1,0 +1,131 @@
+import { coreRegistry, type ElementNode, isText, type PageNode, type SettingValue } from '@wikistead/document'
+import { diffArrays, diffWordsWithSpace } from 'diff'
+import { type Comparison, type ComparisonRow, type Content, fingerprint, type SettingChange } from './versions.ts'
+
+/** One element of a page without the elements inside it. */
+interface Line {
+  key: string
+  label: string
+  type: string
+  settings: Record<string, SettingValue>
+  text: string
+  links: string[]
+  /** Everything about the text except its words and link addresses. */
+  format: string
+}
+
+/** Lists what changed from one version of a page to another. Both have to be in canonical form. */
+export function compareContents(before: Content, after: Content): Comparison {
+  const first = flatten(before.document.children, 0)
+  const second = flatten(after.document.children, 0)
+  const rows: ComparisonRow[] = []
+  let [i, j] = [0, 0]
+  let removed: Line[] = []
+  let added: Line[] = []
+  const flush = () => {
+    rows.push(...pair(removed, added))
+    removed = []
+    added = []
+  }
+  for (const change of diffArrays(first.map((line) => line.key), second.map((line) => line.key))) {
+    const { length } = change.value
+    if (change.removed) removed.push(...first.slice(i, i += length))
+    else if (change.added) added.push(...second.slice(j, j += length))
+    else {
+      flush()
+      rows.push({ kind: 'same', count: length })
+      i += length
+      j += length
+    }
+  }
+  flush()
+  return {
+    title: before.title === after.title ? null : { before: before.title, after: after.title },
+    tags: { added: after.tags.filter((tag) => !before.tags.includes(tag)), removed: before.tags.filter((tag) => !after.tags.includes(tag)) },
+    rows,
+  }
+}
+
+function flatten(elements: ElementNode[], depth: number, parent?: string): Line[] {
+  return elements.flatMap((element, index) => {
+    const { type, settings = {}, children = [] } = element
+    const { label, content } = coreRegistry.get(type)!
+    // A list item says nothing by itself, so its first paragraph stands for it.
+    if (type === 'listItem' && children[0]?.type === 'paragraph') return flatten(children as ElementNode[], depth, label)
+    const own = content === 'inline' || content === 'plain' || type === 'tableRow'
+    const line = {
+      label: index === 0 && parent ? parent : label, type, settings, ...(own ? read(children) : { text: '', links: [], format: '' }),
+    }
+    const key = fingerprint({ depth, ...line })
+    return [{ key, ...line }, ...(own ? [] : flatten(children as ElementNode[], depth + 1))]
+  })
+}
+
+function read(nodes: PageNode[]): Pick<Line, 'text' | 'links' | 'format'> {
+  const links: string[] = []
+  const format: unknown[] = []
+  const visit = (nodes: PageNode[]): string => nodes.map((node, index) => {
+    if (isText(node)) {
+      const marks = (node.marks ?? []).filter((mark) => mark.type !== 'link' || void links.push(mark.href)).map((mark) => mark.type)
+      if (marks.length > 0) format.push([node.text, marks])
+      return node.text
+    }
+    if (node.type === 'break') return '\n'
+    const inner = visit(node.children ?? [])
+    format.push([node.type, node.settings ?? {}, node.type === 'tableCell' ? '' : inner])
+    return node.type === 'tableCell' ? `${index > 0 ? ' | ' : ''}${inner}` : ` [${inner}]`
+  }).join('')
+  const text = visit(nodes)
+  return { text, links, format: fingerprint(format) }
+}
+
+/** Shows elements of the same type that took each other's place as one change. */
+function pair(removed: Line[], added: Line[]): ComparisonRow[] {
+  const rows: ComparisonRow[] = []
+  let next = 0
+  for (const line of removed) {
+    let row: ComparisonRow | null = null
+    for (let index = next; index < added.length && !row; index++) {
+      if (added[index]!.type !== line.type) continue
+      row = change(line, added[index]!)
+      if (!row) break
+      rows.push(...added.slice(next, index).map((other) => single('added', other)))
+      next = index + 1
+    }
+    rows.push(row ?? single('removed', line))
+  }
+  return [...rows, ...added.slice(next).map((line) => single('added', line))]
+}
+
+const show = (value: SettingValue): string => (typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value))
+
+function single(kind: 'added' | 'removed', { type, label, settings, text, links }: Line): ComparisonRow {
+  const { settings: declarations } = coreRegistry.get(type)!
+  return {
+    kind, label, text, settings: [
+      ...Object.entries(declarations).filter(([name]) => settings[name] !== undefined).map(([name, { label }]) => ({ label, value: show(settings[name]!) })),
+      ...links.map((value) => ({ label: 'Link', value })),
+    ],
+  }
+}
+
+function change(before: Line, after: Line): ComparisonRow | null {
+  const words = before.text || after.text
+    ? diffWordsWithSpace(before.text, after.text).map(({ value, added, removed }) => ({ kind: added ? 'added' as const : removed ? 'removed' as const : 'same' as const, text: value }))
+    : []
+  // Two texts without a word in common are not one text that changed.
+  if (before.text && after.text && !words.some(({ kind, text }) => kind === 'same' && /[\p{L}\p{N}]/u.test(text))) return null
+  const settings: SettingChange[] = []
+  for (const [name, declaration] of Object.entries(coreRegistry.get(before.type)!.settings)) {
+    const [old, now] = [before.settings[name] ?? declaration.default, after.settings[name] ?? declaration.default]
+    if (old !== now) settings.push({ label: declaration.label, before: show(old), after: show(now) })
+  }
+  if (fingerprint(before.links) !== fingerprint(after.links)) {
+    const gone = before.links.filter((link) => !after.links.includes(link))
+    const fresh = after.links.filter((link) => !before.links.includes(link))
+    for (let index = 0; index < Math.max(gone.length, fresh.length); index++) {
+      settings.push({ label: 'Link', before: gone[index] ?? '', after: fresh[index] ?? '' })
+    }
+  }
+  return { kind: 'changed', label: after.label, settings, words, formatting: before.format !== after.format && before.text === after.text }
+}
