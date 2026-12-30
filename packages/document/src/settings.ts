@@ -4,7 +4,7 @@ export const PALETTE: readonly string[] = [
   'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray',
 ]
 
-const FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff]/
+const FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff\p{Noncharacter_Code_Point}]/u
 
 /** Finds control characters, separators and broken emoji halves, which cannot be stored or displayed reliably. */
 export function hasForbiddenCharacters(value: string): boolean {

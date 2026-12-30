@@ -79,6 +79,9 @@ importers:
       '@wikistead/markup':
         specifier: workspace:*
         version: link:../markup
+      fast-check:
+        specifier: ^5.0.1
+        version: 5.0.1
       parse5:
         specifier: ^8.1.1
         version: 8.1.1

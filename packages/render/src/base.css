@@ -1,0 +1,173 @@
+/* The neutral look of wiki pages. Themes build on these classes and custom properties. */
+
+.ws-page {
+  --ws-ink: #1e2225;
+  --ws-soft-ink: #575e64;
+  --ws-paper: #fff;
+  --ws-line: #cfd4d8;
+  --ws-link: #0b5394;
+  --ws-missing: #a3341f;
+  --ws-neutral: #7b858d;
+
+  color: var(--ws-ink);
+  background: var(--ws-paper);
+  font: 1.0625rem/1.6 system-ui, sans-serif;
+  overflow-wrap: break-word;
+}
+
+.ws-page::after {
+  content: '';
+  display: block;
+  clear: both;
+}
+
+/* Text */
+
+.ws-page :is(p, ul, ol, blockquote, pre, figure, .ws-table) {
+  margin: 0 0 1rem;
+}
+
+.ws-page :is(h2, h3, h4, h5, h6) {
+  margin: 2rem 0 0.5rem;
+  font-weight: 650;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.ws-page h2 { font-size: 1.75rem; }
+.ws-page h3 { font-size: 1.375rem; }
+.ws-page h4 { font-size: 1.125rem; }
+.ws-page :is(h5, h6) { font-size: 1rem; }
+.ws-page h6 { color: var(--ws-soft-ink); }
+
+.ws-page :is(ul, ol) { padding-left: 1.5rem; }
+.ws-page li > p { margin-bottom: 0.25rem; }
+.ws-page li > :is(ul, ol) { margin-bottom: 0.25rem; }
+
+.ws-page blockquote {
+  padding-inline: 2rem;
+  color: var(--ws-soft-ink);
+}
+
+.ws-page hr {
+  margin: 2rem 0;
+  border: 0;
+  border-top: 1px solid var(--ws-line);
+}
+
+.ws-page a { color: var(--ws-link); text-underline-offset: 0.15em; }
+.ws-page a.ws-missing { color: var(--ws-missing); text-decoration-style: dashed; }
+.ws-page :focus-visible { outline: 3px solid var(--ws-link); outline-offset: 2px; }
+
+.ws-page code { font: 0.9em/1.5 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; }
+.ws-page :not(pre) > code { padding: 0.1em 0.3em; background: #eef0f2; border-radius: 3px; }
+.ws-code { padding: 0.75rem 1rem; overflow-x: auto; background: #eef0f2; border-radius: 4px; tab-size: 4; }
+
+/* The first and last things in a container must not add to its padding. */
+.ws-page :is(.ws-box, .ws-infobox, .ws-column, .ws-tab, .ws-collapsible, blockquote, li, td) > :last-child { margin-bottom: 0; }
+.ws-page > :first-child,
+.ws-page :is(.ws-box, .ws-infobox, .ws-column, .ws-tab, blockquote) > :first-child { margin-top: 0; }
+
+/* Shared style settings */
+
+.ws-styled {
+  --ws-accent: var(--ws-neutral);
+  --ws-gap: 1rem;
+  box-sizing: border-box;
+  max-width: 100%;
+  margin: 0 0 1.5rem;
+}
+
+.ws-color-red { --ws-accent: #b3372e; }
+.ws-color-orange { --ws-accent: #c2620f; }
+.ws-color-yellow { --ws-accent: #b98a00; }
+.ws-color-green { --ws-accent: #3c7d3a; }
+.ws-color-teal { --ws-accent: #13767a; }
+.ws-color-blue { --ws-accent: #2763a8; }
+.ws-color-purple { --ws-accent: #7446a0; }
+.ws-color-pink { --ws-accent: #b43d78; }
+.ws-color-gray { --ws-accent: #6a737a; }
+
+.ws-spacing-none { --ws-gap: 0; }
+.ws-spacing-small { --ws-gap: 0.5rem; }
+.ws-spacing-large { --ws-gap: 2rem; }
+
+.ws-border-thin { border: 1px solid var(--ws-accent); }
+.ws-border-thick { border: 4px solid var(--ws-accent); }
+
+.ws-align-center { margin-inline: auto; }
+.ws-align-right { margin-left: auto; }
+
+/* The accent is mixed into the paper color, so text keeps its contrast with any accent. */
+.ws-page :is(.ws-box, .ws-infobox, .ws-collapsible, .ws-tinted) {
+  background: color-mix(in srgb, var(--ws-accent) 9%, var(--ws-paper));
+}
+
+.ws-page :is(.ws-box, .ws-infobox, .ws-collapsible, .ws-tinted, .ws-border-thin, .ws-border-thick) {
+  padding: var(--ws-gap);
+}
+
+/* Boxes start beside a floating info box instead of running underneath it. */
+.ws-page :is(.ws-box, .ws-tabs, .ws-collapsible, .ws-gallery, .ws-code, .ws-table) { display: flow-root; }
+
+.ws-page .ws-title { margin-bottom: 0.5rem; font-size: 1.125rem; font-weight: 650; line-height: 1.3; }
+
+/* Images */
+
+.ws-page img { display: block; max-width: 100%; height: auto; }
+.ws-image { width: fit-content; }
+.ws-image img { width: auto; }
+.ws-page figcaption { margin-top: 0.4rem; color: var(--ws-soft-ink); font-size: 0.9375rem; line-height: 1.45; }
+.ws-page .ws-missing-file { color: var(--ws-missing); }
+
+.ws-page .ws-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
+  gap: var(--ws-gap);
+  align-items: start;
+}
+
+.ws-gallery > .ws-image { width: auto; margin: 0; }
+
+/* Layout */
+
+.ws-infobox { width: 20rem; font-size: 0.9375rem; }
+.ws-infobox.ws-align-right { float: right; margin: 0 0 1rem 1.5rem; }
+.ws-infobox.ws-align-left { float: left; margin: 0 1.5rem 1rem 0; }
+.ws-page .ws-infobox > img { width: 100%; margin-bottom: 0.75rem; }
+.ws-page .ws-infobox > p { margin-bottom: 0.4rem; }
+
+.ws-columns { display: flex; gap: var(--ws-gap); }
+.ws-column { flex: 1 1 0; min-width: 0; }
+.ws-column.ws-fixed { flex: 0 1 auto; }
+
+.ws-tab + .ws-tab { margin-top: 1.5rem; }
+
+.ws-collapsible > summary { font-weight: 650; cursor: pointer; }
+.ws-collapsible[open] > summary { margin-bottom: 0.75rem; }
+
+/* Tables */
+
+.ws-page .ws-table { overflow-x: auto; }
+.ws-page table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ws-page :is(th, td) { padding: 0.4rem 1.5rem 0.4rem 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--ws-line); }
+.ws-page th { font-weight: 650; border-bottom-color: var(--ws-ink); }
+.ws-page .ws-cell-center { text-align: center; }
+.ws-page .ws-cell-right { text-align: right; }
+
+/* Contents and footnotes */
+
+.ws-toc { margin: 0 0 1.5rem; }
+.ws-page .ws-toc ul { margin: 0; padding: 0; list-style: none; }
+.ws-page .ws-toc ul ul { padding-left: 1.25rem; }
+
+.ws-note { font-size: 0.75em; line-height: 0; }
+.ws-note a { padding-inline: 0.15em; }
+.ws-notes { clear: both; margin-top: 2.5rem; padding-top: 1rem; font-size: 0.9375rem; border-top: 1px solid var(--ws-line); }
+
+@media (max-width: 640px) {
+  .ws-page .ws-phone-hide { display: none; }
+  .ws-page .ws-phone-stack { float: none; width: auto; margin-inline: 0; }
+  .ws-page .ws-columns.ws-phone-stack { flex-direction: column; }
+  .ws-page .ws-columns.ws-phone-stack > .ws-column { flex: none; width: auto; }
+}

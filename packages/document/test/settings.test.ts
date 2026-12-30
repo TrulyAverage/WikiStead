@@ -24,7 +24,7 @@ describe('checkSetting', () => {
   test('text refuses line breaks, control characters and excess length', () => {
     const title: SettingDeclaration = { label: 'Title', kind: 'text', default: '', maxLength: 5 }
     accepts(title, ['', 'abcde', 'é"<>&'])
-    refuses(title, ['abcdef', 'a\nb', 'a\tb', 'a\u0000', 'a\u2028b', 5])
+    refuses(title, ['abcdef', 'a\nb', 'a\tb', 'a\u0000', 'a\u2028b', 'a\uffff', 5])
   })
 
   test('required text and images cannot be blank', () => {
