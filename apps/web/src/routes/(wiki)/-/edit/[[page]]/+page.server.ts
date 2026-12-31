@@ -4,20 +4,20 @@ import { pagePath, toolPath } from '#lib/page-path.ts'
 import { core } from '#lib/server/app.ts'
 import { type Draft, missingDescriptions, readDraft, readInput, resolveConflict, showConflict } from '#lib/server/editing.ts'
 import { type Fields, formAction, readId } from '#lib/server/forms.ts'
-import { readAddress, render } from '#lib/server/pages.ts'
+import { openWiki, readAddress, render } from '#lib/server/pages.ts'
 import { currentWiki, requireActor, signInPath } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
 export const load: PageServerLoad = async (event) => {
   const signIn = signInPath(event)
   // The form shows what was sent. Whatever happened to the page or the session since, that text must stay on the screen.
-  if (event.request.method === 'POST') return { signIn, draft: null, existing: event.params.page !== undefined }
+  if (event.request.method === 'POST') return { signIn, draft: null, mayUpload: false }
   const actor = requireActor(event)
   const empty: Draft = { pageId: '', base: '', address: '', title: '', text: '', tags: '', summary: '' }
   if (event.params.page === undefined) {
     const wiki = await core.wikis.open(actor, (await currentWiki(event)).id)
     if (!wiki.can.create) error(403, { message: 'You may not create pages on this wiki.', code: 'not-allowed' })
-    return { signIn, draft: empty, existing: false }
+    return { signIn, draft: empty, mayUpload: wiki.can.upload }
   }
 
   const address = readAddress(event, (page) => toolPath('edit', page))
@@ -26,14 +26,14 @@ export const load: PageServerLoad = async (event) => {
   if (found.kind === 'missing') {
     if (!found.mayCreate) error(404, { message: 'There is no page at this address yet.', code: 'no-page', details: { mayCreate: false, page: formatPageName(address) } })
     const words = address.name.replaceAll('-', ' ')
-    return { signIn, draft: { ...empty, address: formatPageName(address), title: words.charAt(0).toUpperCase() + words.slice(1) }, existing: false }
+    return { signIn, draft: { ...empty, address: formatPageName(address), title: words.charAt(0).toUpperCase() + words.slice(1) }, mayUpload: (await openWiki(event))?.can.upload ?? false }
   }
   const { page } = found
   if (!page.can.edit) error(403, { message: 'You may not edit this page.', code: 'not-allowed' })
   const text = await core.pages.markup(actor, page.id)
   // Someone may have saved between the two reads. An older base only means that both versions are merged.
   const draft = { ...empty, pageId: page.id, base: String(page.revision), address: formatPageName(address), title: page.title, text, tags: page.tags.join(', ') }
-  return { signIn, draft, existing: true }
+  return { signIn, draft, mayUpload: page.can.upload }
 }
 
 const save = async (event: RequestEvent, field: Fields) => {

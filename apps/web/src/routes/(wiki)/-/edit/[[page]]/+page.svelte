@@ -4,6 +4,7 @@
   import { onMount, tick, untrack } from 'svelte'
   import { beforeNavigate } from '$app/navigation'
   import Conflict from '#lib/edit/Conflict.svelte'
+  import Images from '#lib/edit/Images.svelte'
   import { type Kept, draftsOf } from '#lib/edit/drafts.ts'
   import type { Editor } from '#lib/edit/editor.ts'
   import Problems from '#lib/edit/Problems.svelte'
@@ -33,6 +34,9 @@
 
   let editor: Editor | null = $state.raw(null)
   let elements: typeof ELEMENTS = $state.raw([])
+  let images: ReturnType<typeof Images> | null = $state.raw(null)
+  /** Images added to a page that does not exist yet belong to the whole wiki. */
+  const uploadPath = $derived(`/-/upload${existing ? `?page=${encodeURIComponent(draft.address)}` : ''}`)
   let found: MarkupProblem[] | null = $state(null)
   const problems = $derived(found ?? (result?.problem?.code === 'markup' ? result.problem.details.problems as MarkupProblem[] : []))
   let lost: string | null = $state(null)
@@ -71,6 +75,7 @@
       })
       const created = createEditor(element, {
         text: untrack(() => draft.text), label: 'Text', describedBy: 'Press Tab to leave the text.',
+        image: (file) => images?.open(file),
         changed: () => {
           edited()
           checker.check(created.text())
@@ -190,11 +195,14 @@
 
     <div>
       {#if editor}<p class="label" id="text-label">Text</p>{:else}<label class="label" for="text">Text</label>{/if}
-      {#if editor}<Toolbar {editor} {elements} />{/if}
+      {#if editor}<Toolbar {editor} {elements} image={() => images?.open()} />{/if}
       <div class="code" {@attach host}></div>
       <textarea class="input" id="text" name="text" rows="20" hidden={editor !== null} aria-invalid={problems.length > 0 ? 'true' : undefined} bind:value={draft.text}></textarea>
       <Problems {problems} goTo={editor ? ({ line, column }) => editor!.goTo(line, column) : undefined} />
-      <p class="help">Pages are written in Markdown. <a href="/guide" target="_blank">How to write here</a></p>
+      <p class="help">
+        Pages are written in Markdown. <a href="/guide" target="_blank">How to write here</a>
+        {#if !editor && data.mayUpload}<a href={uploadPath} target="_blank">Add an image</a>{/if}
+      </p>
     </div>
 
     <div class="top">
@@ -206,6 +214,7 @@
       <button class="button quiet" formaction="?/preview" formnovalidate>Preview</button>
     </div>
   </form>
+  {#if editor}<Images bind:this={images} {editor} mayUpload={data.mayUpload} action={uploadPath} {existing} />{/if}
 </div>
 
 <style>

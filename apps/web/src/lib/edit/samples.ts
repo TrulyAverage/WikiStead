@@ -19,6 +19,10 @@ function sample({ type, content, settings: declared }: ElementDeclaration, numbe
   return { type, ...(Object.keys(settings).length > 0 ? { settings } : {}), ...(children ? { children } : {}) }
 }
 
+/** The text that shows an image on a page. */
+export const imageMarkup = (file: string, alt: string) =>
+  serializeMarkup({ version: 1, children: [{ type: 'image', settings: { file, ...(alt ? { alt } : {}) } }] }, coreRegistry).trim()
+
 /** Elements with a button of their own in the toolbar. */
 const ELSEWHERE = ['paragraph', 'heading', 'list', 'image', 'break']
 

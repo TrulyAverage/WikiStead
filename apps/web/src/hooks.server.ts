@@ -12,15 +12,20 @@ export const init: ServerInit = () => start(process.env)
 const FILE_PATH = /^\/-\/files\/[0-9a-f]{8}-[0-9a-f-]{27}\//
 const plain = (status: number, text: string) => new Response(text, { status, headers: { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' } })
 
-const LIMITS: [RegExp, () => number][] = [[/\/-\/edit/, () => 5_000_000], [/\/-\/(upload|files)/, () => config.uploadLimit + 1_000_000]]
+/** The largest request for some screens, and the largest file. */
+const LIMITS: [RegExp, () => { most: number; file?: number }][] = [
+  [/\/-\/edit/, () => ({ most: 5_000_000 })],
+  [/\/-\/(upload|files)/, () => ({ most: config.uploadLimit + 1_000_000, file: config.uploadLimit })],
+]
 
 /** Refuses requests that are larger than any form on that screen. */
 function refuseSize(request: Request, routeId: string | null): Response | null {
   const length = request.headers.get('content-length')
   if (length === null) return request.headers.has('transfer-encoding') ? plain(411, 'This request does not say how large it is.') : null
-  const limit = LIMITS.find(([route]) => route.test(routeId ?? ''))?.[1]() ?? 64_000
-  if (Number(length) <= limit) return null
-  const message = `This is too large. The limit is ${limit >= 1_000_000 ? `${Math.floor(limit / 1_000_000)} MB` : `${limit / 1000} KB`}.`
+  const limit = LIMITS.find(([route]) => route.test(routeId ?? ''))?.[1]() ?? { most: 64_000 }
+  if (Number(length) <= limit.most) return null
+  const shown = limit.file ?? limit.most
+  const message = `This is too large. The limit is ${shown >= 1_000_000 ? `${Math.floor(shown / 1_000_000)} MB` : `${shown / 1000} KB`}.`
   if (!request.headers.has('x-sveltekit-action')) return plain(413, message)
   // The form shows this like any other problem. The array is how the framework writes values.
   const data = JSON.stringify([{ action: 1, problem: 2 }, 'default', { code: 3, message: 4, details: 5 }, 'too-large', message, {}])

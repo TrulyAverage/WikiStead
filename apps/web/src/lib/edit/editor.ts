@@ -52,16 +52,23 @@ export interface Editor {
   wrap(before: string, after: string, placeholder: string): void
   /** Adds something at the start of each selected line. */
   prefix(mark: string): void
-  /** Adds paragraphs or elements below the current line. */
-  insertBlock(markup: string): void
+  /** Adds paragraphs or elements below the current line. `quiet` leaves the cursor and the focus where they are. */
+  insertBlock(markup: string, options?: { quiet?: boolean }): void
   insert(text: string): void
   focus(): void
   destroy(): void
 }
 
 /** Starts the code editor. It lives in a shadow root, where it may add its styles under the security policy. */
-export function createEditor(host: HTMLElement, options: { text: string; label: string; describedBy: string; changed(): void }): Editor {
+export function createEditor(host: HTMLElement, options: { text: string; label: string; describedBy: string; changed(): void; image(file: File): void }): Editor {
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
+  /** Takes over if someone pastes or drops an image. Text that comes along, as from a spreadsheet, wins. */
+  const takeImage = (data: DataTransfer | null) => {
+    const image = [...data?.files ?? []].find(({ type }) => type.startsWith('image/'))
+    if (!image || data!.types.includes('text/plain')) return false
+    options.image(image)
+    return true
+  }
   const state = (text: string) => EditorState.create({
     doc: text,
     extensions: [
@@ -70,6 +77,16 @@ export function createEditor(host: HTMLElement, options: { text: string; label: 
       // Tab is left alone, so that people who use the keyboard can get out again.
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
       EditorView.contentAttributes.of({ 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
+      EditorView.domEventHandlers({
+        paste: (event) => takeImage(event.clipboardData),
+        drop(event, view) {
+          const anchor = view.posAtCoords({ x: event.clientX, y: event.clientY })
+          if (!takeImage(event.dataTransfer)) return false
+          event.preventDefault()
+          if (anchor !== null) view.dispatch({ selection: { anchor } })
+          return true
+        },
+      }),
       EditorView.updateListener.of((update) => { if (update.docChanged) options.changed() }),
     ],
   })
@@ -107,13 +124,14 @@ export function createEditor(host: HTMLElement, options: { text: string; label: 
       const lines = doc.sliceString(from, to).split('\n').map((line) => mark + line).join('\n')
       replace(from, to, lines, from + lines.length)
     },
-    insertBlock(markup) {
+    insertBlock(markup, { quiet = false } = {}) {
       const { doc, selection: { main } } = view.state
       const line = doc.lineAt(main.to)
       const next = line.number < doc.lines ? doc.line(line.number + 1).text : ''
       const above = line.text.trim() ? '\n\n' : line.number > 1 && doc.line(line.number - 1).text.trim() ? '\n' : ''
       const insert = `${above}${markup}\n${next.trim() ? '\n' : ''}`
-      replace(line.to, line.to, insert, line.to + above.length + markup.length)
+      if (quiet) view.dispatch({ changes: { from: line.to, insert }, userEvent: 'input' })
+      else replace(line.to, line.to, insert, line.to + above.length + markup.length)
     },
     insert(text) {
       const { from, to } = view.state.selection.main

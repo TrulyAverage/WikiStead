@@ -56,7 +56,7 @@
                 </p>
               </div>
             {:else}
-              <p><a class="what" href="/-/files/view/{encodeURIComponent(change.file.name)}">{change.file.name}</a> {FILE_EVENTS[change.kind]} by {change.author.name}</p>
+              <p><a class="what" href={change.file.deleted ? '/-/files?deleted' : `/-/files/view/${encodeURIComponent(change.file.name)}`}>{change.file.name}</a> {FILE_EVENTS[change.kind]} by {change.author.name}</p>
             {/if}
           </li>
         {/each}

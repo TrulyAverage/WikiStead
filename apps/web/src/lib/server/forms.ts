@@ -23,7 +23,7 @@ export const statusOf = (problem: Problem) => STATUS[problem.code] ?? 400
  * Makes a form action. Problems go back to the form together with what was typed. Fields whose names contain
  * "password" are never sent back.
  */
-export function formAction<Event extends RequestEvent>(run: (event: Event, fields: Fields) => Promise<Record<string, unknown> | void>) {
+export function formAction<Event extends RequestEvent>(run: (event: Event, fields: Fields, data: FormData) => Promise<Record<string, unknown> | void>) {
   return async (event: Event): Promise<FormResult | ActionFailure<FormResult>> => {
     const action = [...event.url.searchParams.keys()].find((key) => key.startsWith('/'))?.slice(1) ?? 'default'
     const data = await event.request.formData()
@@ -32,7 +32,7 @@ export function formAction<Event extends RequestEvent>(run: (event: Event, field
       return typeof value === 'string' ? value : ''
     }
     try {
-      return { action, done: await run(event, fields) ?? {} }
+      return { action, done: await run(event, fields, data) ?? {} }
     } catch (error) {
       if (isRedirect(error) || !(error instanceof Problem)) throw error
       const values: Record<string, string> = {}

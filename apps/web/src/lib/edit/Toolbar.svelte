@@ -3,7 +3,7 @@
   import type { Editor } from './editor.ts'
   import type { ELEMENTS } from './samples.ts'
 
-  let { editor, elements }: { editor: Editor; elements: typeof ELEMENTS } = $props()
+  let { editor, elements, image }: { editor: Editor; elements: typeof ELEMENTS; image(): void } = $props()
 
   const buttons: { label: string; use(): void }[] = [
     { label: 'Bold', use: () => editor.wrap('**', '**', 'bold text') },
@@ -11,6 +11,7 @@
     { label: 'Link', use: () => editor.wrap('[', '](/page)', 'text of the link') },
     { label: 'Heading', use: () => editor.prefix('## ') },
     { label: 'List', use: () => editor.prefix('- ') },
+    { label: 'Image', use: () => image() },
   ]
 </script>
 
