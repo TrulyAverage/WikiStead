@@ -234,6 +234,7 @@
         {:else}<label class="label" for="text">Text</label>{/if}
       </div>
       <p class="note" role="status">{writing.note}</p>
+      <p class="hidden" role="status" aria-label="What moved">{writing.said}</p>
       <div inert={writing.busy}>
         {#if writing.mode === 'code'}<Toolbar editor={writing.code!} elements={writing.elements} image={() => images?.open()} />{/if}
         <div class={{ sides: writing.mode === 'visual' }}>

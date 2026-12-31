@@ -7,8 +7,9 @@ import type { Node, Schema } from 'prosemirror-model'
 import { type Command, EditorState, NodeSelection, Plugin, Selection, TextSelection, type Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
 import { Assets, type Ask } from './assets.ts'
-import { elementsAround } from './commands.ts'
+import { currentElement, describeMove, elementsAround, moveElement } from './commands.ts'
 import { type FromEditor, fromEditor, toEditor } from './convert.ts'
+import { handle } from './handle.ts'
 import { addBelow, KEYS, textIn } from './keys.ts'
 import { createSchema, settingsIn } from './schema.ts'
 import { keepShape } from './shape.ts'
@@ -45,6 +46,8 @@ export interface VisualOptions {
   note(): void
   /** Someone wants to add or change a link. */
   link(): void
+  /** Tells people who cannot see the page what happened. */
+  say(text: string): void
   /** The list that `/` opens has to be shown, changed or closed. */
   menu(menu: InsertMenu | null): void
   /** They want an image or gallery and have to choose the image. */
@@ -68,6 +71,8 @@ export interface VisualEditor {
    */
   runQuietly(command: Command, name?: number): boolean
   can(command: Command): boolean
+  /** Moves the current element, or the one at a position, and says where it went. */
+  move(direction: 'up' | 'down', position?: number): void
   readonly view: EditorView
   /** Pictures and links the page refers to. */
   readonly assets: Assets
@@ -155,6 +160,15 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
     return true
   }
 
+  const move = (direction: 'up' | 'down', at?: number): Command => (state, dispatch) => {
+    const position = at ?? currentElement(state)
+    if (position === null) return false
+    return moveElement(direction, position)(state, dispatch && ((tr) => {
+      dispatch(tr)
+      options.say(describeMove(state, view.state, position))
+    }))
+  }
+
   const view = new EditorView({ mount: host.appendChild(document.createElement('div')) }, {
     state: EditorState.create({
       doc: withTrailing(toEditor(options.document, schema)),
@@ -164,7 +178,9 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
           options.link()
           return true
         },
-      }), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor()],
+        'Alt-Shift-ArrowUp': move('up'),
+        'Alt-Shift-ArrowDown': move('down'),
+      }), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor(), handle((before, after, position) => options.say(describeMove(before, after, position)))],
     }),
     ...views(assets, live),
     attributes: { class: 'ws-page editing', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true' },
@@ -207,6 +223,11 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       return false
     },
     handleDOMEvents: {
+      dragstart(_, event) {
+        // Selected text can be dragged. Elements have their handle, which knows where they fit.
+        if (event.target instanceof Element) event.preventDefault()
+        return event.target instanceof Element
+      },
       mousedown(view, event) {
         // A line is too thin for the library to notice that it was meant.
         if (!(event.target instanceof HTMLHRElement)) return false
@@ -266,6 +287,9 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       return done
     },
     runQuietly: (command, name) => command(view.state, (tr) => view.dispatch(name === undefined ? tr : tr.setMeta('composition', name)), view),
+    move(direction, position) {
+      editor.run(move(direction, position))
+    },
     can: (command) => command(view.state),
     focus: () => view.focus(),
     destroy() {

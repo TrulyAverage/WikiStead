@@ -21,6 +21,7 @@
     ['Shift Enter', 'New line in a paragraph'],
     [`${mod} Enter`, 'Paragraph below the element'],
     [`${mod} Shift Enter`, 'Paragraph above the element'],
+    [`${alt} Shift Up or Down`, 'Move the element'],
     ['Escape', 'Select the element around the cursor'],
     [`${mod} Z`, 'Undo'],
     [`${mod} Shift Z`, 'Redo'],

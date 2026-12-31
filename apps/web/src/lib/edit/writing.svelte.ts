@@ -41,6 +41,8 @@ export class Writing {
   /** Grows with every change in the visual editor, for buttons that depend on it. */
   version = $state.raw(0)
   menu: InsertMenu | null = $state.raw(null)
+  /** What happened, for people who cannot see it. */
+  said = $state.raw('')
   code: Editor | null = $state.raw(null)
   visual: VisualEditor | null = $state.raw(null)
   elements: typeof ELEMENTS = $state.raw([])
@@ -214,6 +216,7 @@ export class Writing {
         lookUp, image: this.options.image, title: this.options.title, pick: this.options.pick, note: this.options.note, link: this.options.link,
         menu: (menu) => { this.menu = menu },
         changed: () => this.edited('visual'),
+        say: (text) => { this.said = text },
         selected: (elements, chosen) => {
           this.selected = elements
           this.chosen = chosen

@@ -22,7 +22,7 @@ export function elementsAround({ selection }: EditorState): Around[] {
 }
 
 /** What moving, copying and removing apply to if nothing is named: a list item or table row instead of the text in it. */
-function currentElement(state: EditorState): number | null {
+export function currentElement(state: EditorState): number | null {
   const around = elementsAround(state)
   const last = around.at(-1)
   if (!last) return null
@@ -280,6 +280,43 @@ export const moveElement = (direction: 'up' | 'down', at?: number): Command => (
   if (selection.from >= position && selection.to <= position + node.nodeSize) follow(tr, selection, position, target)
   else tr.setSelection(NodeSelection.create(tr.doc, target))
   return finish(tr, dispatch)
+}
+
+/** Moves the element at one position to another position between elements. */
+export const moveElementTo = (from: number, to: number): Command => (state, dispatch) => {
+  const node = state.doc.nodeAt(from)
+  if (!node || node.isInline || (to >= from && to <= from + node.nodeSize)) return false
+  const $to = state.doc.resolve(to)
+  if (!$to.parent.canReplaceWith($to.index(), $to.index(), node.type) || $to.textOffset > 0) return false
+  const { tr } = state
+  tr.insert(to, node)
+  removeAt(tr, tr.mapping.map(from))
+  tr.setSelection(NodeSelection.create(tr.doc, tr.mapping.slice(1).map(to)))
+  return finish(tr, dispatch)
+}
+
+/** Says where the element that was at a position went, for people who cannot see it. Empty if it did not move. */
+export function describeMove(before: EditorState, after: EditorState, position: number): string {
+  const node = before.doc.nodeAt(position)
+  let found = -1
+  after.doc.descendants((other, at) => {
+    // The same content can stand in two places, but only one of them has the selection.
+    if (other === node && at <= after.selection.from && after.selection.to <= at + other.nodeSize) found = at
+    return found < 0
+  })
+  if (!node || found < 0) return ''
+  const [$from, $to] = [before.doc.resolve(position), after.doc.resolve(found)]
+  const name = (node: Node) => declarationOf(node.type.schema, node.type.name).label
+  const what = `${name(node)} moved`
+  const { parent } = $to
+  // The last paragraph is only a place to go on writing.
+  const last = parent.lastChild!
+  const spare = $to.depth === 0 && last !== node && last.type.name === 'paragraph' && last.content.size === 0 ? 1 : 0
+  const place = `now ${$to.index() + 1} of ${parent.childCount - spare}`
+  const sameParent = $from.depth === $to.depth && Array.from({ length: $from.depth }, (_, depth) => $from.index(depth)).every((index, depth) => index === $to.index(depth))
+  if (sameParent) return $from.index() === $to.index() ? '' : `${what} ${$to.index() < $from.index() ? 'up' : 'down'}, ${place}`
+  if ($to.depth < $from.depth) return `${what} out of ${name($from.parent)}`
+  return `${what} into ${name(parent)}, ${place}`
 }
 
 /** Deletes a node. Its parent keeps an empty paragraph if nothing else is left. */

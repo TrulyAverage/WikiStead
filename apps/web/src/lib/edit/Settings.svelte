@@ -116,8 +116,8 @@
     <div class="actions" role="group" aria-label="Change {current.label.toLowerCase()}">
       {#if part}<button type="button" class="button quiet" onclick={addPart}>Add {part.label.toLowerCase()}</button>{/if}
       {#if mayMove}
-        <button type="button" class="button quiet" disabled={!can(moveElement('up', current.position))} onclick={() => visual.run(moveElement('up', current.position))}>Move up</button>
-        <button type="button" class="button quiet" disabled={!can(moveElement('down', current.position))} onclick={() => visual.run(moveElement('down', current.position))}>Move down</button>
+        <button type="button" class="button quiet" disabled={!can(moveElement('up', current.position))} onclick={() => visual.move('up', current.position)}>Move up</button>
+        <button type="button" class="button quiet" disabled={!can(moveElement('down', current.position))} onclick={() => visual.move('down', current.position)}>Move down</button>
         <button type="button" class="button quiet" disabled={!can(duplicateElementAt(current.position))} onclick={() => visual.run(duplicateElementAt(current.position))}>Duplicate</button>
         <button type="button" class="button quiet" onclick={() => visual.run(removeElementAt(current.position))}>Remove</button>
       {:else if current.type === 'footnote'}
