@@ -34,7 +34,7 @@ export interface RevisionView {
 
 export interface PageChange extends RevisionView {
   on: 'page'
-  page: PageEntryInList
+  page: PageEntryInList & { deleted: boolean }
 }
 
 export interface FileChange {
@@ -151,7 +151,7 @@ export function createHistory(context: Context, heavy: Heavy) {
     async changes(actor: Actor | null, wikiId: string, filter: { person?: string; category?: string; before?: string }): Promise<{ changes: Change[]; next: string | null }> {
       const entry = await enter(db, actor, wikiId, 'view')
       const rows = await db.select({
-        ...columns, page: { id: pages.id, category: pages.category, name: pages.name }, contentId: pages.contentId,
+        ...columns, page: { id: pages.id, category: pages.category, name: pages.name }, contentId: pages.contentId, deletedAt: pages.deletedAt,
       }).from(revisions)
         .innerJoin(accounts, eq(accounts.id, revisions.authorId))
         .innerJoin(pageContents, eq(pageContents.id, revisions.contentId))
@@ -178,7 +178,7 @@ export function createHistory(context: Context, heavy: Heavy) {
       const last = part.at(-1)
       return {
         changes: part.map((change) => ('row' in change
-          ? { on: 'page', ...show(change.row, moderates), page: { ...change.row.page, title: titles.get(change.row.contentId)! } }
+          ? { on: 'page', ...show(change.row, moderates), page: { ...change.row.page, title: titles.get(change.row.contentId)!, deleted: change.row.deletedAt !== null } }
           : change.event)),
         next: all.length > PART ? cursorOf(last!.at, last!.id) : null,
       }

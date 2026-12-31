@@ -94,6 +94,7 @@
     </div>
 
     <h3>Who may do what</h3>
+    <p>A category or a page can have rules of its own. <a href="/-/access">Permissions of categories</a></p>
     <div class="permissions">
       {#each data.actions as { action, roles } (action)}
         <div class="permission">

@@ -112,3 +112,6 @@ th:last-child, td:last-child { padding-right: 0; }
 .lettering.bookish { font-family: Georgia, 'Noto Serif', 'Liberation Serif', serif; font-weight: 700; }
 .lettering.slanted { font-family: Georgia, 'Noto Serif', 'Liberation Serif', serif; font-style: italic; }
 .lettering.typewriter { font-family: ui-monospace, Menlo, Consolas, 'Liberation Mono', monospace; font-weight: 600; }
+
+.check { display: flex; gap: 10px; align-items: center; padding: 6px 0; cursor: pointer; }
+.check input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--red); }

@@ -126,6 +126,15 @@ describe('recent changes', () => {
     expect(await names({ person: 'nobody' })).toEqual([])
   })
 
+  test('tell which pages are deleted', async () => {
+    const id = await write('tides', ['1'])
+    await write('sea', ['1'])
+    await world.core.pages.delete(ana, id, '')
+    const { changes } = await history.changes(ana, wikiId, {})
+    const deleted = changes.flatMap((change) => (change.on === 'page' && change.page.deleted ? [change.page.id] : []))
+    expect(deleted).toEqual([id, id])
+  })
+
   test('are listed once each while new ones come in', async () => {
     const id = await write('tides', Array.from({ length: 118 }, (_, index) => `v${index + 1}`))
     const seen: number[] = []

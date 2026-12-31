@@ -192,7 +192,11 @@ export function createPages(context: Context, heavy: Heavy) {
       throw new Problem('busy', 'Other people are saving this page right now. Try again in a moment.')
     },
 
-    async rename(actor: Actor | null, pageId: string, input: { to: PageName; keepRedirect: boolean; summary: string }): Promise<void> {
+    /**
+     * Gives a page another address. If its new category lets other people read it, the change is refused until `viewers`
+     * names the role that reading needs from then on.
+     */
+    async rename(actor: Actor | null, pageId: string, input: { to: PageName; keepRedirect: boolean; summary: string; viewers?: Role }): Promise<void> {
       const summary = checkSummary(input.summary)
       const { page: before, ...entry } = await enterPage(db, actor, pageId, 'rename')
       const person = requireVerified(actor)
@@ -202,7 +206,7 @@ export function createPages(context: Context, heavy: Heavy) {
         const entry = await enterPage(tx, actor, pageId, 'rename', { lock: true })
         const { page } = entry
         if (sameAddress(page, input.to)) return
-        if (page.category !== input.to.category) await mayCreate(tx, actor, entry, input.to)
+        if (page.category !== input.to.category) await mayMove(tx, actor, entry, input.to, input.viewers)
         await revise(context, tx, person, page, { kind: 'rename', summary, address: input.to })
         await claimAddress(tx, entry, input.to, pageId)
         if (!input.keepRedirect) return
@@ -244,14 +248,15 @@ export function createPages(context: Context, heavy: Heavy) {
     },
 
     /** A deleted page, for the screens that bring it back or remove it. */
-    async findDeleted(actor: Actor | null, pageId: string): Promise<PageEntryInList & { revisions: number; mayRemove: boolean }> {
+    async findDeleted(actor: Actor | null, pageId: string): Promise<PageEntryInList & { revisions: number; images: number; mayRemove: boolean }> {
       const { page, role } = await enterPage(db, actor, pageId, 'delete', { deleted: true })
       if (!page.deletedAt) throw noPage()
-      return { ...refOf(page), title: (await readContent(db, page.contentId)).title, revisions: page.revision, mayRemove: role === 'owner' }
+      const [images] = await db.select({ number: count() }).from(files).where(eq(files.pageId, pageId))
+      return { ...refOf(page), title: (await readContent(db, page.contentId)).title, revisions: page.revision, images: images!.number, mayRemove: role === 'owner' }
     },
 
-    /** Brings a deleted page back, at another address if its own was taken. */
-    async undelete(actor: Actor | null, pageId: string, to?: PageName): Promise<PageRef> {
+    /** Brings a deleted page back, at another address if its own was taken. `viewers` is the same as for renaming. */
+    async undelete(actor: Actor | null, pageId: string, to?: PageName, viewers?: Role): Promise<PageRef> {
       const entry = await enterPage(db, actor, pageId, 'delete', { deleted: true })
       const person = requireVerified(actor)
       const address = to ?? entry.page
@@ -261,7 +266,7 @@ export function createPages(context: Context, heavy: Heavy) {
         const entry = await enterPage(tx, actor, pageId, 'delete', { lock: true, deleted: true })
         const { page } = entry
         if (!page.deletedAt) return refOf(page)
-        if (page.category !== address.category) await mayCreate(tx, actor, entry, address)
+        if (page.category !== address.category) await mayMove(tx, actor, entry, address, viewers)
         await revise(context, tx, person, page, { kind: 'undelete', summary: '', address, deletedAt: null })
         await claimAddress(tx, entry, address, pageId)
         return { id: pageId, category: address.category, name: address.name }
@@ -385,6 +390,15 @@ export function createPages(context: Context, heavy: Heavy) {
 
   async function mayCreate(queries: Queries, actor: Actor | null, { role, wiki }: Entry, { category }: PageName): Promise<void> {
     if (!can(role, 'create', wiki.permissions, await categoryOverrides(queries, wiki.id, category))) refuse(actor)
+  }
+
+  async function mayMove(queries: Queries, actor: Actor | null, entry: PageEntry, to: PageName, viewers?: Role): Promise<void> {
+    await mayCreate(queries, actor, entry, to)
+    const { page, wiki, category } = entry
+    const readers = (rules: Overrides) => page.overrides.view ?? rules.view ?? wiki.permissions.view
+    const [before, after] = [readers(category), readers(await categoryOverrides(queries, wiki.id, to.category))]
+    if (before === after || viewers === after) return
+    throw new Problem('viewers-change', 'Other people can read the page in this category. Check that this is what you want.', { field: 'viewers', details: { before, after } })
   }
 
   /** Runs a change that gives a page an address. If another page has it, the problem says so. */

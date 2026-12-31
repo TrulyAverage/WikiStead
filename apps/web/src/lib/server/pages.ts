@@ -4,9 +4,9 @@ import {
 } from '@wikistead/core'
 import { coreRegistry, type PageDocument } from '@wikistead/document'
 import { renderDocument } from '@wikistead/render'
-import { pagePath } from '#lib/page-path.ts'
+import { pagePath, toolPath } from '#lib/page-path.ts'
 import { core } from './app.ts'
-import { currentWiki } from './place.ts'
+import { currentWiki, requireActor } from './place.ts'
 
 export interface Rendered {
   html: string
@@ -62,14 +62,22 @@ async function readMerge(event: RequestEvent, pageId: string): Promise<{ names: 
   return others.length > 0 ? { names: [...new Set(others.map(({ author }) => author.name))], from: to - 1, to } : null
 }
 
-/** Finds the page a screen is about. Its former addresses work too. */
-export async function findPage(event: RequestEvent, tool: string) {
-  const address = readAddress(event, (page) => encodeURI(`/-/${tool}/${formatPageName(page)}`))
+/** Finds the page a screen is about. Its former addresses work too. `rest` is what follows the page in the address. */
+export async function findPage(event: RequestEvent, tool: string, rest = '') {
+  const address = readAddress(event, (page) => toolPath(tool, page, rest))
   const { id } = await currentWiki(event)
   const found = await core.pages.find(event.locals.actor, id, address)
-  if (found.kind === 'redirect') redirect(302, encodeURI(`/-/${tool}/${formatPageName(found.to)}`))
+  if (found.kind === 'redirect') redirect(302, toolPath(tool, found.to, rest) + event.url.search)
   if (found.kind === 'missing') error(404, { message: 'There is no page at this address.', code: 'no-page', details: { mayCreate: found.mayCreate, page: formatPageName(address) } })
   return found.page
+}
+
+/** The same for a tool that only some people may use. Visitors are sent to sign in first. */
+export async function findPageFor(event: RequestEvent, tool: string, action: 'rename' | 'delete' | 'manage') {
+  requireActor(event)
+  const { document: _, ...page } = await findPage(event, tool)
+  if (!page.can[action]) error(403, { message: 'You may not do this.', code: 'not-allowed' })
+  return page
 }
 
 /** The wiki around a page. Null if this person may read the page but not the wiki. */

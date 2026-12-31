@@ -1,7 +1,7 @@
 import { schema } from '@wikistead/db'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import type { Actor, Core } from '../src/index.ts'
+import type { Actor, Core, Role } from '../src/index.ts'
 import { appoint, at, content, createWorld, override, problem, tally, type World } from './setup.ts'
 
 let world: World
@@ -38,6 +38,27 @@ describe('renaming', () => {
       ['rename', 'ocean'], ['rename', 'sea'], ['rename', 'sea'], ['create', 'tides'],
     ])
     expect(await pages.existing(null, wikiId, [at('tides'), at('ocean')])).toEqual(new Set(['tides', 'ocean']))
+  })
+
+  test('into a category that other people may read has to be confirmed', async () => {
+    await override(world, wikiId, { category: 'staff' }, { view: 'admin' })
+    const id = await create('staff:plans')
+    const move = (to: string, viewers?: Role) => pages.rename(ana, id, { to: at(to), keepRedirect: false, summary: '', viewers })
+    const refused = { code: 'viewers-change', details: { before: 'admin', after: 'visitor' } }
+    await expect(move('plans')).rejects.toMatchObject(refused)
+    await expect(move('plans', 'member')).rejects.toMatchObject(refused)
+    expect(await find('staff:plans')).toMatchObject({ page: { id } })
+    await move('plans', 'visitor')
+    expect(await find('plans', null)).toMatchObject({ page: { id } })
+
+    await pages.delete(ana, id, '')
+    await expect(pages.undelete(ana, id, at('staff:plans'))).rejects.toMatchObject({ code: 'viewers-change' })
+    await pages.undelete(ana, id, at('staff:plans'), 'admin')
+
+    // Rules of its own stay with the page.
+    await override(world, wikiId, { page: id }, { view: 'admin' })
+    await move('plans')
+    expect(await find('plans', bea)).toMatchObject({ kind: 'missing' })
   })
 
   test('back to an old address removes that one', async () => {
@@ -93,7 +114,7 @@ describe('renaming', () => {
   test('into a hidden category hides history and old address', async () => {
     const id = await create('tides')
     await override(world, wikiId, { category: 'staff' }, { view: 'moderator' })
-    await rename(ana, id, 'staff:tides')
+    await pages.rename(ana, id, { to: at('staff:tides'), keepRedirect: true, summary: '', viewers: 'moderator' })
     expect(await find('tides', bea)).toEqual({ kind: 'missing', mayCreate: true })
     expect(await pages.existing(bea, wikiId, [at('tides')])).toEqual(new Set())
     await expect(world.core.history.list(bea, id)).rejects.toEqual(problem('no-page'))

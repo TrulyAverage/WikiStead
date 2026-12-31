@@ -21,6 +21,7 @@
     <a class="button quiet" href="/-/tags">Tags</a>
     <a class="button quiet" href="/-/files">Images</a>
     {#if data.wiki?.can.delete}<a class="button quiet" href="/-/deleted">Deleted pages</a>{/if}
+    {#if data.category && data.wiki?.can.manage}<a class="button quiet" href="/-/access?category={encodeURIComponent(data.category)}">Permissions</a>{/if}
   </div>
   {#if data.categories.length > 1 || data.category !== undefined}
     <nav aria-label="Categories">
