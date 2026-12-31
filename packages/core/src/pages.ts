@@ -4,13 +4,13 @@ import { type Queries, schema } from '@wikistead/db'
 import { coreRegistry } from '@wikistead/document'
 import { parseMarkup, type ParseResult, serializeMarkup } from '@wikistead/markup'
 import { and, asc, count, desc, eq, gt, isNotNull, isNull, type SQL, sql } from 'drizzle-orm'
-import { type Entry, enter, findEntry, pending, requireVerified, writeLog } from './access.ts'
+import { type Entry, enter, findEntry, holdPerson, isOpen, refuse, requireOpen, requireVerified, writeLog } from './access.ts'
 import { checkContent, checkSummary } from './content.ts'
 import { type Actor, type Context, MINUTE } from './context.ts'
 import { discardFiles } from './file-removal.ts'
 import type { Heavy } from './heavy.ts'
 import {
-  categoryOfPage, categoryOverrides, enterPage, makeEntry, noPage, type PageEntry, type PageRow, pagesOpenFor, refuse, visiblePages,
+  categoryOfPage, categoryOverrides, enterPage, makeEntry, noPage, type PageEntry, type PageRow, pagesOpenFor, visiblePages,
 } from './page-access.ts'
 import { formatPageName, type PageName, parseCategory } from './page-names.ts'
 import { can, checkOverrides, type Overrides, type Permissions, type Role, ROLES } from './permissions.ts'
@@ -135,7 +135,7 @@ export function createPages(context: Context, heavy: Heavy) {
     /** What someone finds at an address. */
     async find(actor: Actor | null, wikiId: string, address: PageName): Promise<Found> {
       const entry = await findEntry(db, actor, wikiId)
-      if (entry.wiki.status === 'pending' && !entry.member) throw pending()
+      requireOpen(entry)
       const found = await pageAt(db, entry, address)
       if (found?.may('view')) return { kind: 'page', page: await view(found) }
       const old = found ? null : await redirectAt(db, entry, address)
@@ -147,15 +147,16 @@ export function createPages(context: Context, heavy: Heavy) {
 
     async create(actor: Actor | null, wikiId: string, address: PageName, input: PageInput): Promise<PageRef> {
       const entry = await findEntry(db, actor, wikiId)
-      if (entry.wiki.status === 'pending' && !entry.member) throw pending()
+      requireOpen(entry)
       await mayCreate(db, actor, entry, address)
       const person = requireVerified(actor)
       const content = checkContent(input)
       const summary = checkSummary(input.summary)
       await countChange(context, person, entry)
 
-      return db.transaction(async (tx) => {
+      return changeAs(person, wikiId, async (tx) => {
         const entry = await findEntry(tx, actor, wikiId)
+        requireOpen(entry)
         await mayCreate(tx, actor, entry, address)
         const page = await insertPage(context, tx, wikiId, address, person, content, summary)
         if (page) {
@@ -187,7 +188,7 @@ export function createPages(context: Context, heavy: Heavy) {
         const { page } = await enterPage(db, actor, pageId, 'edit')
         const current = await readContent(db, page.contentId)
         const result = await combine(page, base.content, mine, current)
-        const saved = await db.transaction(async (tx) => {
+        const saved = await changeAs(person, entry.wiki.id, async (tx) => {
           const { page: locked } = await enterPage(tx, actor, pageId, 'edit', { lock: true })
           if (locked.revision !== page.revision) return null
           if (same(result.content, current)) return { page: refOf(locked), revision: page.revision, merged: false, changed: false }
@@ -209,7 +210,7 @@ export function createPages(context: Context, heavy: Heavy) {
       const person = requireVerified(actor)
       if (sameAddress(before, input.to)) return
       await countChange(context, person, entry)
-      await takeAddress(actor, before.wikiId, input.to, async (tx) => {
+      await takeAddress(person, before.wikiId, input.to, async (tx) => {
         const entry = await enterPage(tx, actor, pageId, 'rename', { lock: true })
         const { page } = entry
         if (sameAddress(page, input.to)) return
@@ -230,7 +231,10 @@ export function createPages(context: Context, heavy: Heavy) {
 
     async removeOldAddress(actor: Actor | null, pageId: string, address: PageName): Promise<void> {
       const { wiki } = await enterPage(db, actor, pageId, 'rename')
-      await db.delete(redirects).where(and(redirectIs(wiki.id, address), eq(redirects.pageId, pageId)))
+      await changeAs(requireVerified(actor), wiki.id, async (tx) => {
+        await enterPage(tx, actor, pageId, 'rename')
+        await tx.delete(redirects).where(and(redirectIs(wiki.id, address), eq(redirects.pageId, pageId)))
+      })
     },
 
     async delete(actor: Actor | null, pageId: string, reason: string): Promise<void> {
@@ -238,7 +242,7 @@ export function createPages(context: Context, heavy: Heavy) {
       const entry = await enterPage(db, actor, pageId, 'delete')
       const person = requireVerified(actor)
       await countChange(context, person, entry)
-      await db.transaction(async (tx) => {
+      await changeAs(person, entry.wiki.id, async (tx) => {
         const { page } = await enterPage(tx, actor, pageId, 'delete', { lock: true })
         await revise(context, tx, person, page, { kind: 'delete', summary, deletedAt: context.now() })
       })
@@ -269,7 +273,7 @@ export function createPages(context: Context, heavy: Heavy) {
       const address = to ?? entry.page
       if (!entry.page.deletedAt) return refOf(entry.page)
       await countChange(context, person, entry)
-      return takeAddress(actor, entry.wiki.id, address, async (tx) => {
+      return takeAddress(person, entry.wiki.id, address, async (tx) => {
         const entry = await enterPage(tx, actor, pageId, 'delete', { lock: true, deleted: true })
         const { page } = entry
         if (!page.deletedAt) return refOf(page)
@@ -283,8 +287,8 @@ export function createPages(context: Context, heavy: Heavy) {
     /** Removes a deleted page with its whole history and its images. Nothing brings it back. */
     async removeForever(actor: Actor | null, pageId: string): Promise<void> {
       await db.transaction(async (tx) => {
-        const { page, role } = await enterPage(tx, actor, pageId, 'view', { lock: true, deleted: true })
-        if (role !== 'owner') refuse(actor)
+        const { page, ...entry } = await enterPage(tx, actor, pageId, 'view', { lock: true, deleted: true })
+        if (entry.role !== 'owner') refuse(actor, entry)
         if (!page.deletedAt) throw new Problem('not-deleted', 'Only deleted pages can be removed forever.')
         const { title } = await readContent(tx, page.contentId)
         await discardFiles(context, tx, eq(files.pageId, pageId))
@@ -335,7 +339,7 @@ export function createPages(context: Context, heavy: Heavy) {
     async existing(actor: Actor | null, wikiId: string, addresses: PageName[]): Promise<Set<string>> {
       if (addresses.length === 0) return new Set()
       const entry = await findEntry(db, actor, wikiId)
-      if (entry.wiki.status === 'pending' && !entry.member) return new Set()
+      if (!isOpen(entry)) return new Set()
       const wanted = sql`(select * from jsonb_to_recordset(${JSON.stringify(addresses)}::text::jsonb) as wanted(category text, name text))`
       const open = visiblePages(entry)
       const [direct, former] = await Promise.all([
@@ -411,8 +415,9 @@ export function createPages(context: Context, heavy: Heavy) {
     },
   }
 
-  async function mayCreate(queries: Queries, actor: Actor | null, { role, wiki }: Entry, { category }: PageName): Promise<void> {
-    if (!can(role, 'create', wiki.permissions, await categoryOverrides(queries, wiki.id, category))) refuse(actor)
+  async function mayCreate(queries: Queries, actor: Actor | null, entry: Entry, { category }: PageName): Promise<void> {
+    const { role, wiki } = entry
+    if (!can(role, 'create', wiki.permissions, await categoryOverrides(queries, wiki.id, category))) refuse(actor, entry)
   }
 
   async function mayMove(queries: Queries, actor: Actor | null, entry: PageEntry, to: PageName, viewers?: Role): Promise<void> {
@@ -424,10 +429,18 @@ export function createPages(context: Context, heavy: Heavy) {
     throw new Problem('viewers-change', 'Other people can read the page in this category. Check that this is what you want.', { field: 'viewers', details: { before, after } })
   }
 
+  /** Runs a change that cannot overlap with someone blocking the person or reverting their work. */
+  function changeAs<Result>({ accountId }: Actor, wikiId: string, change: (tx: Queries) => Promise<Result>): Promise<Result> {
+    return db.transaction(async (tx) => {
+      await holdPerson(tx, wikiId, accountId, 'change')
+      return change(tx)
+    })
+  }
+
   /** Runs a change that gives a page an address. If another page has it, the problem says so. */
-  async function takeAddress<Result>(actor: Actor | null, wikiId: string, address: PageName, change: (tx: Queries) => Promise<Result>): Promise<Result> {
+  async function takeAddress<Result>(actor: Actor, wikiId: string, address: PageName, change: (tx: Queries) => Promise<Result>): Promise<Result> {
     try {
-      return await db.transaction(change)
+      return await changeAs(actor, wikiId, change)
     } catch (error) {
       if (violatedConstraint(error) !== 'pages_address') throw error
       const other = await pageAt(db, await findEntry(db, actor, wikiId), address)

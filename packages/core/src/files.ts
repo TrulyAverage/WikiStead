@@ -2,12 +2,12 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import type { Readable } from 'node:stream'
 import { type Queries, schema } from '@wikistead/db'
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql, sum } from 'drizzle-orm'
-import { type Entry, enter, findEntry, pending, requireVerified } from './access.ts'
+import { type Entry, enter, findEntry, holdPerson, refuse, requireOpen, requireVerified } from './access.ts'
 import { type Actor, type Context, HOUR, later, MINUTE } from './context.ts'
 import { copyPath } from './file-removal.ts'
 import { cleanImage } from './images.ts'
 import { checkLine } from './names.ts'
-import { categoryOfPage, enterPage, pagesOpenFor, refuse } from './page-access.ts'
+import { categoryOfPage, enterPage, pagesOpenFor } from './page-access.ts'
 import { type PageName, suggestPageName } from './page-names.ts'
 import { can, type Overrides, type Permissions, type Role } from './permissions.ts'
 import { Problem, violatedConstraint } from './problem.ts'
@@ -175,7 +175,7 @@ export function createFiles(context: Context) {
   /** The person's role, even if they may read only single pages of the wiki. */
   async function enterAny(queries: Queries, actor: Actor | null, wikiId: string): Promise<Entry> {
     const entry = await findEntry(queries, actor, wikiId)
-    if (entry.wiki.status === 'pending' && !entry.member) throw pending()
+    requireOpen(entry)
     return entry
   }
 
@@ -223,6 +223,7 @@ export function createFiles(context: Context) {
         await store.write(path, image.data)
         if (image.copy) await store.write(copyPath(path), image.copy.data)
         const id = await db.transaction(async (tx) => {
+          await holdPerson(tx, wikiId, person.accountId, 'change')
           const entry = await permitted(tx)
           // Locked, so that several uploads at once cannot get past the limit.
           await tx.select({ id: wikis.id }).from(wikis).where(eq(wikis.id, wikiId)).for('no key update')
@@ -234,7 +235,7 @@ export function createFiles(context: Context) {
           if (existing && !input.replace) throw await fileExists(tx, entry, person, name)
           if (existing) {
             const problem = await fileExists(tx, entry, person, name)
-            if (!problem.details.mayReplace) refuse(actor)
+            if (!problem.details.mayReplace) refuse(actor, entry)
           }
           const number = (existing?.version ?? 0) + 1
           const at = context.now()
@@ -335,7 +336,7 @@ export function createFiles(context: Context) {
         .innerJoin(files, eq(files.id, fileVersions.fileId)).innerJoin(wikis, eq(wikis.id, files.wikiId))
         .leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
         .where(eq(fileVersions.id, id))
-      if (!row || (copy && !row.version.pageWidth)) return null
+      if (!row || row.wiki.status === 'suspended' || (copy && !row.version.pageWidth)) return null
       const open = row.wiki.status === 'active' && !row.file.deletedAt && may('visitor', 'view', row.wiki.permissions as Permissions, row)
       if (!open && !await signed(path, query)) return null
       try {
@@ -360,13 +361,14 @@ export function createFiles(context: Context) {
 
   async function changeFile(actor: Actor | null, fileId: string, change: (tx: Queries, person: Actor, row: Joined) => Promise<void>): Promise<void> {
     const { entry, row, mayChange } = await enterFile(db, actor, fileId)
-    if (!mayChange) refuse(actor)
+    if (!mayChange) refuse(actor, entry)
     const person = requireVerified(actor)
     await countChange(context, person, entry)
     try {
       await db.transaction(async (tx) => {
-        const { row, mayChange } = await enterFile(tx, actor, fileId, { lock: true })
-        if (!mayChange) refuse(actor)
+        await holdPerson(tx, entry.wiki.id, person.accountId, 'change')
+        const { entry: now, row, mayChange } = await enterFile(tx, actor, fileId, { lock: true })
+        if (!mayChange) refuse(actor, now)
         await change(tx, person, row)
       })
     } catch (error) {

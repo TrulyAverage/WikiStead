@@ -2,7 +2,8 @@ import { schema } from '@wikistead/db'
 import { and, isNull, lte } from 'drizzle-orm'
 import { requireVerified } from './access.ts'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
-import { type Actor, type Context, type CoreOptions, later } from './context.ts'
+import { createBlocks } from './blocks.ts'
+import { type Actor, type Context, type CoreOptions, DAY, later } from './context.ts'
 import { removeDiscarded } from './file-removal.ts'
 import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
@@ -16,6 +17,8 @@ import { countAttempt } from './rate-limits.ts'
 import { createSessions } from './sessions.ts'
 import { createWikis } from './wikis.ts'
 
+export type { Block } from './access.ts'
+export type { BlockedPerson, BlockInput } from './blocks.ts'
 export type { Actor, CoreOptions, Mail } from './context.ts'
 export type { Invitation, JoinRequest, Member } from './members.ts'
 export { FRONT_PAGE_SIZE } from './operator.ts'
@@ -63,6 +66,7 @@ export function createCore(options: CoreOptions) {
     sessions: createSessions(context),
     wikis: createWikis(context),
     members: createMembers(context),
+    blocks: createBlocks(context),
     pages,
     history: createHistory(context, reading),
     files,
@@ -79,7 +83,7 @@ export function createCore(options: CoreOptions) {
 
     /** Deletes what has expired. Call this every few minutes. */
     async cleanUp(): Promise<void> {
-      const { accounts, accountTokens, handoffs, invitations, rateLimits, sessions } = schema
+      const { accounts, accountTokens, blocks, handoffs, invitations, rateLimits, sessions } = schema
       const now = context.now()
       await context.db.delete(rateLimits).where(lte(rateLimits.resetsAt, now))
       await context.db.delete(accountTokens).where(lte(accountTokens.expiresAt, now))
@@ -87,6 +91,7 @@ export function createCore(options: CoreOptions) {
       await context.db.delete(invitations).where(lte(invitations.expiresAt, now))
       await context.db.delete(sessions).where(lte(sessions.expiresAt, now))
       await context.db.delete(accounts).where(and(isNull(accounts.emailVerifiedAt), isNull(accounts.deletedAt), lte(accounts.createdAt, later(context, -UNCONFIRMED_LIFETIME))))
+      await context.db.delete(blocks).where(lte(blocks.expiresAt, later(context, -DAY)))
       await removeDiscarded(context)
     },
 

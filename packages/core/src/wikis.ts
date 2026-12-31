@@ -1,13 +1,13 @@
 import { schema } from '@wikistead/db'
 import { and, asc, count, eq, sql } from 'drizzle-orm'
-import { enter, hasRequested, notAllowed, requireActor, requireVerified, signedOut, type WikiRow, writeLog } from './access.ts'
+import { type Block, blockIsOn, enter, hasRequested, notAllowed, requireActor, requireVerified, signedOut, type WikiRow, writeLog } from './access.ts'
 import type { Actor, Context } from './context.ts'
 import { checkAddress, checkLine } from './names.ts'
 import { addStarterPages } from './pages.ts'
 import { type Action, ACTIONS, can, checkPermissions, type JoinPolicy, type MemberRole, type Permissions, PRESETS, type Role } from './permissions.ts'
 import { invalid, Problem } from './problem.ts'
 
-const { accounts, members, wikis } = schema
+const { accounts, blocks, members, wikis } = schema
 
 /** Styles for a wiki's name, on the front page and in its own header. */
 export const LETTERINGS = ['sturdy', 'narrow', 'wide', 'light', 'airy', 'bookish', 'slanted', 'typewriter'] as const
@@ -37,6 +37,8 @@ export interface WikiView extends WikiRef {
   member: boolean
   /** Whether this person asked to join and waits for an answer. */
   requested: boolean
+  /** Why this person may not take part, if they are blocked. */
+  block: Block | null
   can: Record<Action, boolean>
 }
 
@@ -115,10 +117,10 @@ export function createWikis(context: Context) {
 
     /** What someone sees of a wiki and may do there. */
     async open(actor: Actor | null, wikiId: string): Promise<WikiView> {
-      const { wiki, role, member } = await enter(db, actor, wikiId, 'view')
+      const { wiki, role, member, block } = await enter(db, actor, wikiId, 'view')
       const { name, description, lettering, joinPolicy } = settingsOf(wiki)
       return {
-        ...refOf(wiki), name, description, lettering, joinPolicy, role, member,
+        ...refOf(wiki), name, description, lettering, joinPolicy, role, member, block,
         requested: !member && await hasRequested(db, wiki, actor),
         can: Object.fromEntries(ACTIONS.map((action) => [action, can(role, action, wiki.permissions)])) as Record<Action, boolean>,
       }
@@ -127,13 +129,14 @@ export function createWikis(context: Context) {
     /** The wikis someone belongs to. Where their role may not read the wiki, its address stands in for its name. */
     async mine(actor: Actor | null): Promise<{ address: string; name: string; role: MemberRole; status: WikiRef['status'] }[]> {
       const rows = await db.select({
-        address: wikis.address, name: wikis.name, role: members.role, status: wikis.status, permissions: wikis.permissions,
+        address: wikis.address, name: wikis.name, role: members.role, status: wikis.status, permissions: wikis.permissions, blocked: blocks.reason,
       }).from(members)
         .innerJoin(wikis, eq(wikis.id, members.wikiId))
+        .leftJoin(blocks, and(eq(blocks.wikiId, members.wikiId), eq(blocks.accountId, members.accountId), blockIsOn))
         .where(eq(members.accountId, requireActor(actor).accountId))
         .orderBy(asc(wikis.address))
       return rows
-        .map(({ permissions, ...wiki }) => ({ ...wiki, name: can(wiki.role, 'view', permissions as Permissions) ? wiki.name : wiki.address }))
+        .map(({ permissions, blocked, ...wiki }) => ({ ...wiki, name: can(blocked === null ? wiki.role : 'visitor', 'view', permissions as Permissions) ? wiki.name : wiki.address }))
         .sort((a, b) => a.name.localeCompare(b.name, 'en'))
     },
 

@@ -1,17 +1,60 @@
 import { type Queries, schema } from '@wikistead/db'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm'
 import type { Actor } from './context.ts'
-import { type Action, can, type MemberRole, type Permissions, type Role } from './permissions.ts'
+import { type Action, can, type MemberRole, type Permissions, type Role, ROLES } from './permissions.ts'
 import { Problem } from './problem.ts'
 
-const { accounts, joinRequests, members, moderationLog, wikis } = schema
+const { accounts, blocks, joinRequests, members, moderationLog, wikis } = schema
 
 export type WikiRow = Omit<typeof wikis.$inferSelect, 'permissions'> & { permissions: Permissions }
 
 export interface Entry {
   wiki: WikiRow
+  /** What the person may do. Someone who is blocked has the rights of a visitor. */
   role: Role
+  /** Whether they have joined, blocked or not. */
   member: boolean
+  block: Block | null
+}
+
+export interface Block {
+  reason: string
+  until: Date | null
+}
+
+/** A block without an end, or whose end is still to come. */
+export const blockIsOn: SQL = or(isNull(blocks.expiresAt), gt(blocks.expiresAt, sql`now()`))!
+
+const DAY_NAME = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
+export const blocked = ({ reason, until }: Block) =>
+  new Problem('blocked', `You are blocked on this wiki${until ? ` until ${DAY_NAME.format(until)}` : ''}. Reason: ${reason}`, { details: { reason, until } })
+const suspended = ({ wiki, member }: Pick<Entry, 'wiki' | 'member'>) =>
+  new Problem('wiki-suspended', 'This wiki is suspended.', { details: { reason: member ? wiki.suspendedReason : null } })
+
+/** Refuses everyone who may not come in, whatever their role would allow. */
+export function requireOpen(entry: Pick<Entry, 'wiki' | 'member'>, { active = false } = {}): void {
+  if (entry.wiki.status === 'suspended') throw suspended(entry)
+  if (entry.wiki.status === 'pending' && (!entry.member || active)) throw pending()
+}
+export const isOpen = ({ wiki, member }: Pick<Entry, 'wiki' | 'member'>) => wiki.status === 'active' || (wiki.status === 'pending' && member)
+
+/** Throws the reason why someone may not do something they know about. */
+export function refuse(actor: Actor | null, { block }: Pick<Entry, 'block'>): never {
+  if (block) throw blocked(block)
+  if (!actor) throw signedOut()
+  throw actor.verified ? notAllowed() : unverified()
+}
+
+/** Whether someone may block a person or revert their work. */
+export const mayModerate = (own: Role, target: Role): boolean => own === 'owner' || ROLES.indexOf(target) < ROLES.indexOf(own)
+
+/**
+ * Keeps changes by a person and judgments about them apart, until the transaction ends. Many changes can run at once. A
+ * judgment waits for those that run and lets no new one begin. Except for accounts, take this before any other lock.
+ */
+export async function holdPerson(tx: Queries, wikiId: string, accountId: string, mode: 'change' | 'judge'): Promise<void> {
+  const key = sql`hashtextextended(${`${wikiId} ${accountId}`}, 0)`
+  await tx.execute(mode === 'judge' ? sql`select pg_advisory_xact_lock(${key})` : sql`select pg_advisory_xact_lock_shared(${key})`)
 }
 
 /**
@@ -52,10 +95,15 @@ export async function findEntry(queries: Queries, actor: Actor | null, wikiId: s
   const [wiki] = lock ? await query.for('no key update') : await query
   if (!wiki) throw noWiki()
   const role = actor ? await findRole(queries, wikiId, actor.accountId) : null
+  const [block] = actor
+    ? await queries.select({ reason: blocks.reason, until: blocks.expiresAt }).from(blocks)
+      .where(and(eq(blocks.wikiId, wikiId), eq(blocks.accountId, actor.accountId), blockIsOn))
+    : []
   return {
     wiki: wiki as WikiRow,
-    role: role ?? (actor?.verified ? 'user' : 'visitor'),
+    role: block ? 'visitor' : role ?? (actor?.verified ? 'user' : 'visitor'),
     member: role !== null,
+    block: block ?? null,
   }
 }
 
@@ -79,16 +127,14 @@ export async function enter(
 ): Promise<Entry> {
   const entry = await findEntry(queries, actor, wikiId, options)
   const { wiki, role, member } = entry
-  if (wiki.status === 'pending' && (!member || options.active)) throw pending()
+  requireOpen(entry, options)
   if (!can(role, 'view', wiki.permissions)) {
+    if (entry.block) throw blocked(entry.block)
     throw new Problem('private', 'This wiki is private.', {
       details: { joinPolicy: wiki.joinPolicy, member, requested: !member && await hasRequested(queries, wiki, actor) },
     })
   }
-  if (!can(role, action, wiki.permissions)) {
-    if (!actor) throw signedOut()
-    throw actor.verified ? notAllowed() : unverified()
-  }
+  if (!can(role, action, wiki.permissions)) refuse(actor, entry)
   return entry
 }
 

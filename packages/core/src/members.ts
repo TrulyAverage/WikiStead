@@ -1,6 +1,6 @@
 import { type Queries, schema } from '@wikistead/db'
 import { and, asc, count, desc, eq, gt, lt, or, sql } from 'drizzle-orm'
-import { enter, findEntry, findRole, holdAccount, notAllowed, pending, requireVerified, writeLog } from './access.ts'
+import { blocked, enter, type Entry, findEntry, findRole, holdAccount, holdPerson, notAllowed, requireOpen, requireVerified, writeLog } from './access.ts'
 import { type Actor, type Context, DAY, later } from './context.ts'
 import { checkEmail, checkLine } from './names.ts'
 import { can, canSetRole, type MemberRole, type Permissions, type Role } from './permissions.ts'
@@ -40,6 +40,12 @@ export interface Invitation {
 }
 
 const invitationExpired = () => new Problem('link-expired', 'This invitation has expired or was already used.')
+
+/** Refuses people who are blocked, on the ways into a wiki that do not ask for a role. */
+function requireFree(entry: Entry): Entry {
+  if (entry.block) throw blocked(entry.block)
+  return entry
+}
 
 export function createMembers(context: Context) {
   const { db } = context
@@ -146,9 +152,12 @@ export function createMembers(context: Context) {
 
     async leave(actor: Actor, wikiId: string): Promise<void> {
       await db.transaction(async (tx) => {
-        const { wiki, member, role } = await findEntry(tx, actor, wikiId, { lock: true })
-        if (!member) return
-        await change(tx, wiki, actor.accountId, role as MemberRole, null)
+        const entry = await findEntry(tx, actor, wikiId, { lock: true })
+        requireOpen(entry)
+        // Someone who is blocked can leave as well, but `entry.role` is not the one they give up.
+        const role = await findRole(tx, wikiId, actor.accountId)
+        if (!role) return
+        await change(tx, entry.wiki, actor.accountId, role, null)
         await writeLog(tx, { wikiId, actor, action: 'left', details: { from: role }, at: context.now() })
       })
     },
@@ -156,17 +165,20 @@ export function createMembers(context: Context) {
     /** Joins a wiki or asks to. This works on private wikis too, if they accept requests. */
     async join(actor: Actor | null, wikiId: string, message = ''): Promise<'joined' | 'requested'> {
       const { accountId } = requireVerified(actor)
-      const { wiki, member } = await findEntry(db, actor, wikiId)
-      if (member) return 'joined'
-      if (wiki.status === 'pending') throw pending()
+      const entry = await findEntry(db, actor, wikiId)
+      const { wiki } = entry
+      if (entry.block) throw blocked(entry.block)
+      requireOpen(entry)
+      if (entry.member) return 'joined'
       if (wiki.joinPolicy === 'invitation') throw new Problem('invitation-needed', 'You need an invitation to join this wiki.')
       if (wiki.joinPolicy === 'request') {
         const text = checkLine('message', message.replace(/\s+/g, ' '), { min: 0, max: 500 })
         await countAttempt(context, { key: `join:${wikiId}:${accountId}`, count: 3, period: 7 * DAY })
         return db.transaction(async (tx) => {
           await holdAccount(tx, accountId)
+          await holdPerson(tx, wikiId, accountId, 'change')
           // Someone may have accepted an earlier request since.
-          if ((await findEntry(tx, actor, wikiId, { lock: true })).member) return 'joined'
+          if (requireFree(await findEntry(tx, actor, wikiId, { lock: true })).member) return 'joined'
           await tx.insert(joinRequests).values({ wikiId, accountId, message: text, createdAt: context.now() })
             .onConflictDoUpdate({ target: [joinRequests.wikiId, joinRequests.accountId], set: { message: text } })
           return 'requested'
@@ -174,6 +186,8 @@ export function createMembers(context: Context) {
       }
       await db.transaction(async (tx) => {
         await holdAccount(tx, accountId)
+        await holdPerson(tx, wikiId, accountId, 'change')
+        requireFree(await findEntry(tx, actor, wikiId))
         await add(tx, wikiId, accountId)
       })
       return 'joined'
@@ -255,9 +269,11 @@ export function createMembers(context: Context) {
       return db.transaction(async (tx) => {
         await holdAccount(tx, accountId)
         const { wikiId, address } = await findInvitation(tx, token)
-        const { member } = await findEntry(tx, actor, wikiId, { lock: true })
+        await holdPerson(tx, wikiId, accountId, 'change')
+        const entry = requireFree(await findEntry(tx, actor, wikiId, { lock: true }))
+        requireOpen(entry)
         // Someone who is already in leaves the invitation for whoever it was meant for.
-        if (member) return { address }
+        if (entry.member) return { address }
         const [used] = await tx.delete(invitations).where(eq(invitations.hash, hashToken(token))).returning()
         if (!used) throw invitationExpired()
         await add(tx, wikiId, accountId)

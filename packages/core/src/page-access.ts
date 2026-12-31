@@ -1,6 +1,6 @@
 import { type Queries, schema } from '@wikistead/db'
 import { and, eq, isNull, type SQL, sql } from 'drizzle-orm'
-import { type Entry, findEntry, notAllowed, pending, signedOut, unverified } from './access.ts'
+import { type Entry, findEntry, isOpen, refuse, requireOpen } from './access.ts'
 import type { Actor } from './context.ts'
 import type { PageName } from './page-names.ts'
 import { type Action, can, type Overrides, type Permissions, ROLES } from './permissions.ts'
@@ -29,12 +29,6 @@ export async function categoryOverrides(queries: Queries, wikiId: string, name: 
   return (found?.overrides ?? {}) as Overrides
 }
 
-/** Throws the reason why someone may not do something they know about. */
-export function refuse(actor: Actor | null): never {
-  if (!actor) throw signedOut()
-  throw actor.verified ? notAllowed() : unverified()
-}
-
 /** Finds a page without checking anything except that it exists. */
 export async function findPageEntry(
   queries: Queries, actor: Actor | null, pageId: string, { lock = false } = {},
@@ -47,10 +41,10 @@ export async function findPageEntry(
 }
 
 export function makeEntry(entry: Entry, page: PageRow, category: Overrides): PageEntry {
-  const blocked = entry.wiki.status === 'pending' && !entry.member
+  const open = isOpen(entry)
   return {
     ...entry, page, category,
-    may: (action) => !blocked && can(entry.role, action, entry.wiki.permissions, category, page.overrides) && !(isHome(page) && (action === 'rename' || action === 'delete')),
+    may: (action) => open && can(entry.role, action, entry.wiki.permissions, category, page.overrides) && !(isHome(page) && (action === 'rename' || action === 'delete')),
   }
 }
 
@@ -62,10 +56,11 @@ export async function enterPage(
   queries: Queries, actor: Actor | null, pageId: string, action: Action, options: { lock?: boolean; deleted?: boolean } = {},
 ): Promise<PageEntry> {
   const entry = await findPageEntry(queries, actor, pageId, options)
+  // Whoever knows a page of a suspended wiki is told what happened to it.
+  if (entry?.wiki.status === 'suspended') requireOpen(entry)
   if (!entry || !entry.may('view')) throw noPage()
   if (entry.page.deletedAt && !(options.deleted && entry.may('delete'))) throw noPage()
-  if (entry.wiki.status === 'pending' && !entry.member) throw pending()
-  if (!entry.may(action)) refuse(actor)
+  if (!entry.may(action)) refuse(actor, entry)
   return entry
 }
 

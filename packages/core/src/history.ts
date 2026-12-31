@@ -1,6 +1,6 @@
 import { schema } from '@wikistead/db'
 import { and, type Column, desc, eq, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
-import { enter, type Entry, requireVerified, writeLog } from './access.ts'
+import { enter, type Entry, holdPerson, requireVerified, writeLog } from './access.ts'
 import { checkSummary } from './content.ts'
 import type { Actor, Context } from './context.ts'
 import { type FileEventKind, visibleFiles } from './files.ts'
@@ -110,6 +110,7 @@ export function createHistory(context: Context, heavy: Heavy) {
       const person = requireVerified(actor)
       await countChange(context, person, entry)
       return db.transaction(async (tx) => {
+        await holdPerson(tx, entry.wiki.id, person.accountId, 'change')
         const { page } = await enterPage(tx, actor, pageId, 'edit', { lock: true })
         const found = await findRevision(tx, pageId, number)
         if (!found) throw new Problem('no-revision', 'This page has no such version.')
