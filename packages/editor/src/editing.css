@@ -12,7 +12,6 @@
 .editing:focus-visible, .editing :focus-visible { outline: none; }
 @container ws-canvas (max-width: 600px) { .editing { padding: 1.25rem 1rem; } }
 .editing pre { white-space: pre-wrap; }
-.editing li { position: relative; }
 .editing [contenteditable='false'] { white-space: normal; }
 .editing img.ProseMirror-separator { display: inline !important; width: auto; border: none !important; margin: 0 !important; }
 .editing.ProseMirror-hideselection *::selection { background: transparent; }
@@ -25,6 +24,7 @@
 /* The page style sheet looks for the last child, which here is a wrapper. */
 .editing .ws-body > :last-child { margin-bottom: 0; }
 .editing .ws-body > :first-child { margin-top: 0; }
+.editing .ws-infobox > .ws-body > p:not(:last-child) { margin-bottom: 0.4rem; }
 .editing :is(.ws-tabs, .ws-columns, .ws-box, .ws-infobox, .ws-collapsible) p:only-child { min-height: 1.6em; }
 
 /* Empty boxes and columns need an edge to be found. */

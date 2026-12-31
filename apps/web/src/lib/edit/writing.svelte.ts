@@ -30,11 +30,15 @@ export class Writing {
   problems: Found[] | null = $state.raw(null)
   /** The elements around the cursor of the visual editor, outermost first. */
   selected: SelectedElement[] = $state.raw([])
+  /** Whether the last of them is selected itself. */
+  chosen = $state.raw(false)
   /** Grows with every change in the visual editor, for buttons that depend on it. */
   version = $state.raw(0)
   code: Editor | null = $state.raw(null)
   visual: VisualEditor | null = $state.raw(null)
   elements: typeof ELEMENTS = $state.raw([])
+  /** What belongs to the visual editor and is loaded together with it. */
+  parts: typeof import('./visual-parts.ts') | null = $state.raw(null)
 
   private readonly options: Options
   private readonly checker = createChecker((problems) => this.report(problems))
@@ -172,7 +176,8 @@ export class Writing {
   }
 
   private async load() {
-    const [{ createVisualEditor }, { serializeMarkup }] = await Promise.all([import('@wikistead/editor/visual'), import('@wikistead/markup')])
+    const [{ createVisualEditor }, { serializeMarkup }, parts] = await Promise.all([import('@wikistead/editor/visual'), import('@wikistead/markup'), import('./visual-parts.ts')])
+    this.parts = parts
     this.serialize = (document) => serializeMarkup(document, coreRegistry)
     return createVisualEditor
   }
@@ -201,8 +206,9 @@ export class Writing {
         document, label: 'Text', describedBy: 'Press Tab to leave the text. Press Escape to select the element around the cursor.',
         lookUp, image: this.options.image, title: this.options.title,
         changed: () => this.edited('visual'),
-        selected: (elements) => {
+        selected: (elements, chosen) => {
           this.selected = elements
+          this.chosen = chosen
           this.version++
         },
       })

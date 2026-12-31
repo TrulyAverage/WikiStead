@@ -14,7 +14,7 @@ import { createSchema, settingsIn } from './schema.ts'
 import { keepShape } from './shape.ts'
 import { overview, tabs, views } from './views.ts'
 
-export type { LookUp, Picture } from './assets.ts'
+export type { Assets, LookUp, Picture } from './assets.ts'
 
 export interface SelectedElement {
   type: string
@@ -30,8 +30,11 @@ export interface VisualOptions {
   lookUp: Ask
   /** Called after every change of the page. */
   changed(): void
-  /** Called with the elements around the cursor, outermost first, when they or the page change. */
-  selected(elements: SelectedElement[]): void
+  /**
+   * Called with the elements around the cursor, outermost first, when they or the page change. `chosen` says that the
+   * last one is selected itself, and the cursor is not just in its text.
+   */
+  selected(elements: SelectedElement[], chosen: boolean): void
   /** Someone wants to change a title, which is a setting. */
   title(): void
   /** Someone pasted or dropped an image. */
@@ -47,8 +50,17 @@ export interface VisualEditor {
   /** Goes to an element by its position, as in `SelectedElement`. */
   selectAt(position: number): void
   run(command: Command): boolean
+  /**
+   * Runs a command that comes from a field outside the page, so the field keeps the focus. Changes with the same name
+   * that follow each other are undone together.
+   */
+  runQuietly(command: Command, name?: number): boolean
   can(command: Command): boolean
   readonly view: EditorView
+  /** Pictures and links the page refers to. */
+  readonly assets: Assets
+  /** Shows an element above something that covers the bottom of the window. */
+  reveal(position: number, covered: number): void
   focus(): void
   destroy(): void
 }
@@ -122,7 +134,7 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
   }
   const selected = () => options.selected(elementsAround(view.state).map(({ type, position }) => ({
     type, position, label: registry.get(type)!.label, settings: settingsIn(view.state.doc.nodeAt(position)!),
-  })))
+  })), view.state.selection instanceof NodeSelection)
   /** Takes over if someone pastes or drops an image. Text that comes along, as from a spreadsheet, wins. */
   const takeImage = (data: DataTransfer | null) => {
     const image = [...data?.files ?? []].find(({ type }) => type.startsWith('image/'))
@@ -186,6 +198,16 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
 
   const editor: VisualEditor = {
     view,
+    assets,
+    reveal(position, covered) {
+      const dom = view.nodeDOM(position)
+      if (!(dom instanceof HTMLElement)) return
+      const { top, bottom } = dom.getBoundingClientRect()
+      const free = window.innerHeight - covered
+      const high = 72
+      if (top >= high && bottom <= free) return
+      window.scrollBy({ top: bottom - top > free - high ? top - high : top - high - (free - high - (bottom - top)) / 2 })
+    },
     document: () => read().document,
     setDocument(document, select) {
       let { tr } = view.state
@@ -210,6 +232,7 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       view.focus()
       return done
     },
+    runQuietly: (command, name) => command(view.state, (tr) => view.dispatch(name === undefined ? tr : tr.setMeta('composition', name)), view),
     can: (command) => command(view.state),
     focus: () => view.focus(),
     destroy() {

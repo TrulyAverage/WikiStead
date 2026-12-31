@@ -1,31 +1,6 @@
-import { type App, checkScreen, expect, type Page, signIn, test } from './app.ts'
+import { type App, checkScreen, expect, signIn, test } from './app.ts'
+import { mode, open, save, text, toCode, toVisual, wiki } from './visual.ts'
 
-async function wiki(app: App, address: string): Promise<string> {
-  await app.core.wikis.create(await app.actor('ada'), { name: 'Harrow Skerry', address, preset: 'members' })
-  return app.wiki(address)
-}
-const text = (page: Page) => page.getByRole('textbox', { name: 'Text', exact: true })
-const mode = (page: Page, name: 'Visual' | 'Code') => page.getByRole('group', { name: 'Editor' }).getByRole('button', { name })
-/** Opens a page in the visual editor. */
-async function open(page: Page, url: string, name: string): Promise<void> {
-  await page.goto(`${url}/-/enter?to=${encodeURIComponent(`/-/edit/${name}`)}`)
-  await expect(mode(page, 'Visual')).toHaveAttribute('aria-pressed', 'true')
-}
-async function toCode(page: Page): Promise<string> {
-  await mode(page, 'Code').click()
-  await expect(mode(page, 'Code')).toHaveAttribute('aria-pressed', 'true')
-  await expect(text(page)).toBeVisible()
-  // The code editor only draws what is on the screen, so the pages of these tests are short.
-  return (await text(page).locator('.cm-line').allTextContents()).join('\n').trim()
-}
-async function toVisual(page: Page): Promise<void> {
-  await mode(page, 'Visual').click()
-  await expect(mode(page, 'Visual')).toHaveAttribute('aria-pressed', 'true')
-}
-async function save(page: Page, url: string, name: string): Promise<void> {
-  await page.getByRole('button', { name: 'Save' }).click()
-  await page.waitForURL(`${url}/${name}`)
-}
 const count = async (app: App, wiki: string, name: string) =>
   Number((await app.sql`select count(*) from revisions r join pages p on p.id = r.page_id join wikis w on w.id = p.wiki_id where w.address = ${wiki} and p.name = ${name}`)[0]!.count)
 const read = async (app: App, wiki: string, name: string) =>

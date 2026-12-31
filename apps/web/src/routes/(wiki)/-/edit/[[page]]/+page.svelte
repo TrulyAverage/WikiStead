@@ -34,7 +34,8 @@
   const original: Draft = untrack(() => ({ ...empty, ...data.draft }))
   const same = (a: Draft, b: Draft) => (['address', 'title', 'text', 'tags', 'summary'] as const).every((name) => a[name] === b[name])
 
-  const writing = new Writing({ changed: edited, image: (file) => images?.open(file), title: () => {} })
+  const writing = new Writing({ changed: edited, image: (file) => images?.open(file), title: () => void panel?.show('title') })
+  let panel: ReturnType<NonNullable<typeof writing.parts>['Settings']> | null = $state.raw(null)
   let images: ReturnType<typeof Images> | null = $state.raw(null)
   /** Images added to a page that does not exist yet belong to the whole wiki. */
   const uploadPath = $derived(`/-/upload${existing ? `?page=${encodeURIComponent(draft.address)}` : ''}`)
@@ -227,9 +228,15 @@
       <p class="note" role="status">{writing.note}</p>
       <div inert={writing.busy}>
         {#if writing.mode === 'code'}<Toolbar editor={writing.code!} elements={writing.elements} image={() => images?.open()} />{/if}
-        <div {@attach host}>
-          <div class="canvas" hidden={writing.mode !== 'visual'}></div>
-          <div hidden={writing.mode !== 'code'}></div>
+        <div class={{ sides: writing.mode === 'visual' }}>
+          <div>
+            {#if writing.mode === 'visual' && writing.parts}<writing.parts.VisualToolbar settings={() => panel?.show()} />{/if}
+            <div {@attach host}>
+              <div class="canvas" hidden={writing.mode !== 'visual'}></div>
+              <div hidden={writing.mode !== 'code'}></div>
+            </div>
+          </div>
+          {#if writing.mode === 'visual' && writing.parts}<writing.parts.Settings bind:this={panel} {writing} chooseImage={(take) => images?.open(undefined, take)} />{/if}
         </div>
       </div>
       <textarea class="input" id="text" name="text" rows="20" hidden={writing.mode !== null || writing.busy} aria-invalid={problems.length > 0 ? 'true' : undefined} bind:value={draft.text}></textarea>
@@ -256,12 +263,14 @@
   {#if writing.mode || writing.busy}<Images bind:this={images} insert={insertImage} leave={() => writing.focus()} mayUpload={data.mayUpload} action={uploadPath} {existing} />{/if}
 </div>
 
+<form id="settings" onsubmit={(event) => event.preventDefault()}></form>
+
 {#snippet lostMessage()}
   {#if lost}<p class="lost" role="alert" tabindex="-1">{lost} Your text is still here.</p>{/if}
 {/snippet}
 
 <style>
-  .screen { max-width: calc(72rem + 2 * var(--edge)); }
+  .screen { max-width: calc(76rem + 2 * var(--edge)); }
   .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 20px 32px; }
   .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 4px 24px; }
   .switch { display: flex; gap: 24px; margin-bottom: 8px; }
@@ -270,6 +279,7 @@
   .switch button[aria-pressed='true'] { border-color: var(--ink); font-weight: 650; }
   .note { margin: 0; font-weight: 600; color: var(--red); }
   .note:not(:empty) { margin-bottom: 10px; }
+  @media (min-width: 1100px) { .sides { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 24px; align-items: start; } }
   .canvas { container: ws-canvas / inline-size; border: 2px solid var(--ink); background: var(--paper); }
   .canvas:focus-within { outline: 3px solid var(--red); outline-offset: 2px; }
   textarea { display: block; min-height: 22rem; font: 15px/1.6 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; resize: vertical; }

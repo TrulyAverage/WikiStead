@@ -31,8 +31,13 @@
   let result: FormResult | null = $state(null)
   let sending: { name: string; part: number; request: XMLHttpRequest } | null = $state.raw(null)
 
-  export function open(dropped?: File): void {
+  type Chosen = Pick<FileView, 'name' | 'description'>
+  /** Where the image goes if it does not go into the text, such as a setting. */
+  let instead: ((image: Chosen) => void) | null = $state.raw(null)
+
+  export function open(dropped?: File, use?: (image: Chosen) => void): void {
     if (sending) return
+    instead = use ?? null
     result = null
     replace = false
     file = dropped ?? null
@@ -57,9 +62,10 @@
     }
   }
 
-  function insert(image: Pick<FileView, 'name' | 'description'>, quiet = false): void {
+  function insert(image: Chosen, quiet = false): void {
     dialog.close()
-    take(image, quiet)
+    if (instead) instead(image)
+    else take(image, quiet)
   }
 
   const refuse = (message: string, field?: string) => {
@@ -105,7 +111,7 @@
     request.setRequestHeader('x-sveltekit-action', 'true')
     request.send(data)
     dialog.close()
-    leave()
+    if (!instead) leave()
   }
   let stopped = false
 
@@ -154,7 +160,7 @@
       {:else}
         <ul>
           {#each listed.files as image (image.id)}
-            <li><button type="button" aria-label="Insert {image.name}" onclick={() => insert(image)}>
+            <li><button type="button" aria-label="{instead ? 'Choose' : 'Insert'} {image.name}" onclick={() => insert(image)}>
               <img src={image.pageUrl} alt="" width={image.width} height={image.height} loading="lazy"><span>{image.name}</span>
             </button></li>
           {/each}
