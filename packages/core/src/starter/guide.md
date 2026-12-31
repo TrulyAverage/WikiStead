@@ -59,3 +59,11 @@ Tags are words that describe a page. A page can have several, and each tag has a
 ## Changing and undoing
 
 Every save is kept. **History** shows what changed and who changed it, and can bring any earlier version back. If someone else saves the page while you write, changes to different parts are combined. If you both changed the same part, you choose.
+
+## When a change has to wait
+
+On a new wiki, what a newcomer writes waits until a moderator has looked at it. The author sees it at once, and everyone else sees the page as it was. After three approved changes a person no longer waits. Admins can change this number under **Settings**, or set it to 0 so that nobody waits.
+
+Moderators find waiting changes under **Moderate**. The profile of a person, which opens from their name in the list of recent changes, lets them take back everything that person did on this wiki and block them. A revert can be undone.
+
+If something is wrong with a page and you cannot fix it, choose **Report this page** below its text.

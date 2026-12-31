@@ -9,8 +9,12 @@ WikiStead is in early development. These parts work:
 - The same pages as code, in Markdown with a preview. You can switch while you write.
 - Merging, when two people edit a page at once.
 - Page history with comparing, restoring, renaming and deleting, and a list of recent changes.
+- Approval for the first changes of newcomers, which readers do not see until a moderator lets them through.
+- Reverting everything a person did on a wiki in one step, which can be undone, and blocking them.
+- Reports from readers and a log of what moderators and admins did.
+- Search through the titles, tags and texts of a wiki.
 
-Themes without code, tools against vandalism and the Wikidot importer are planned. There is no guide for running WikiStead in public yet.
+Themes without code and the Wikidot importer are planned. There is no guide for running WikiStead in public yet.
 
 ## Working on it
 
@@ -32,6 +36,23 @@ To approve wikis and choose the ones on the front page, make your account an ope
 ```bash
 pnpm operator add your-username
 ```
+
+Operators also read reports about whole wikis, suspend wikis and accounts, and see what other operators did. They find this under **Operator** on the main domain. A suspended wiki keeps its content and its address, and a suspended account keeps what it wrote. Both can be taken back.
+
+## Personal data
+
+| What | Who sees it | How long it is kept |
+| - | - | - |
+| Username | everyone | until the account is deleted |
+| Email address | the person and operators | until the account is deleted |
+| Network addresses an account was used from, once a day | operators | 90 days, also after the account is deleted |
+| Accounts whose email address was never confirmed | operators | 7 days |
+| Changes that a moderator declined | their author and moderators | 30 days |
+| Reports, with the name of whoever sent them | moderators, or operators if they are about a whole wiki | as long as the wiki |
+| Logs of what moderators, admins and operators did | moderators or operators | as long as the wiki, or as long as the installation |
+| Pages, edits and images | whoever may read them | as long as the wiki, with "Deleted account" as the author once the account is deleted |
+
+A network address counts how often something was tried, such as signing in, for at most a day. For IPv6 only the first half of an address is stored.
 
 Run the tests before you send a change. The browser tests need a browser, which the first command downloads once.
 

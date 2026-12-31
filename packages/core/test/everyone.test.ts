@@ -1,0 +1,105 @@
+import { expect, test } from 'vitest'
+import type { Actor, Core } from '../src/index.ts'
+import { build } from './calls.ts'
+import { appoint, at, content, createWorld } from './setup.ts'
+
+const WHO = ['visitor', 'user', 'member', 'trusted', 'moderator', 'admin', 'owner', 'operator', 'blocked', 'suspended', 'closed'] as const
+type Who = typeof WHO[number]
+
+interface Ids { wiki: string; page: string; spam: string; vandal: Actor; other: Actor; changes: { id: string; version: number }[]; reports: string[]; revert: string; siteReport: string; otherWiki: string }
+const [out, no, none, blocked, account, wiki] = ['signed-out', 'not-allowed', 'no-change', 'blocked', 'account-suspended', 'wiki-suspended']
+/** What happens for each of `WHO`, in that order. */
+const READERS = ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', account, wiki]
+const REPORTERS = ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', blocked, account, wiki]
+const PEOPLE = [out, 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', account, wiki]
+const MODERATORS = [out, no, no, no, 'ok', 'ok', 'ok', no, blocked, account, wiki]
+/** Others do not learn that something waits. */
+const DECIDERS = [out, none, none, none, 'ok', 'ok', 'ok', none, none, account, wiki]
+const WATCHERS = [none, ...DECIDERS.slice(1)]
+/** Nobody can withdraw what someone else sent. */
+const AUTHORS = [out, none, none, none, none, none, none, none, none, account, wiki]
+const OPERATORS = [out, no, no, no, no, no, no, 'ok', no, no, no]
+
+const range = { since: null, until: null }
+
+const CALLS: [string, (string | undefined)[], (core: Core, actor: Actor | null, ids: Ids) => Promise<unknown>][] = [
+  ['search.find', READERS, (core, actor, { wiki }) => core.search.find(actor, wiki, { text: 'tides', ip: '10.1.1.1' })],
+  ['people.find', READERS, (core, actor, { wiki, vandal }) => core.people.find(actor, wiki, vandal.username)],
+  ['reports.send', REPORTERS, (core, actor, { wiki, page }) => core.reports.send(actor, wiki, { about: { page }, text: 'x', ip: '10.1.1.1' })],
+  ['moderation.counts', READERS, (core, actor, { wiki }) => core.moderation.counts(actor, wiki)],
+  ['log.list', MODERATORS, (core, actor, { wiki }) => core.log.list(actor, wiki, {})],
+  ['reports.list', MODERATORS, (core, actor, { wiki }) => core.reports.list(actor, wiki, {})],
+  ['reports.settle', MODERATORS, (core, actor, { wiki, reports }) => core.reports.settle(actor, wiki, reports, '')],
+  ['blocks.list', MODERATORS, (core, actor, { wiki }) => core.blocks.list(actor, wiki)],
+  ['waiting.list', PEOPLE, (core, actor, { wiki }) => core.waiting.list(actor, wiki, {})],
+  ['waiting.read', WATCHERS, (core, actor, { changes }) => core.waiting.read(actor, changes[0]!.id)],
+  ['waiting.approve', DECIDERS, (core, actor, { changes }) => core.waiting.approve(actor, changes[0]!.id, { version: changes[0]!.version })],
+  ['waiting.decline', DECIDERS, (core, actor, { changes }) => core.waiting.decline(actor, changes[1]!.id, { version: changes[1]!.version, reason: '' })],
+  ['waiting.withdraw', AUTHORS, (core, actor, { changes }) => core.waiting.withdraw(actor, changes[2]!.id)],
+  ['waiting.declineAll', MODERATORS, (core, actor, { wiki, other }) => core.waiting.declineAll(actor, wiki, other.accountId, '')],
+  ['reverts.list', MODERATORS, (core, actor, { wiki, vandal }) => core.reverts.list(actor, wiki, vandal.accountId)],
+  ['reverts.read', MODERATORS, (core, actor, { revert }) => core.reverts.read(actor, revert)],
+  ['reverts.undo', MODERATORS, (core, actor, { revert }) => core.reverts.undo(actor, revert, { unblock: false })],
+  ['reverts.preview', MODERATORS, (core, actor, { wiki, vandal }) => core.reverts.preview(actor, wiki, vandal.accountId, range)],
+  ['reverts.revert', MODERATORS, (core, actor, { wiki, vandal }) => core.reverts.revert(actor, wiki, vandal.accountId, range)],
+  ['blocks.block', MODERATORS, (core, actor, { wiki, vandal }) => core.blocks.block(actor, wiki, vandal.accountId, { reason: 'x', until: null })],
+  ['blocks.unblock', MODERATORS, (core, actor, { wiki, vandal }) => core.blocks.unblock(actor, wiki, vandal.accountId)],
+  ['operator.reports', OPERATORS, (core, actor) => core.operator.reports(actor, {})],
+  ['operator.settleReports', OPERATORS, (core, actor, { siteReport }) => core.operator.settleReports(actor, [siteReport], '')],
+  ['operator.findWiki', OPERATORS, (core, actor) => core.operator.findWiki(actor, 'skerry')],
+  ['operator.findAccount', OPERATORS, (core, actor) => core.operator.findAccount(actor, 'ana')],
+  ['operator.suspendWiki', OPERATORS, (core, actor, { otherWiki }) => core.operator.suspendWiki(actor, otherWiki, 'x')],
+  ['operator.resumeWiki', OPERATORS, (core, actor, { otherWiki }) => core.operator.resumeWiki(actor, otherWiki)],
+  ['operator.suspendAccount', OPERATORS, (core, actor, { vandal }) => core.operator.suspendAccount(actor, vandal.accountId, 'x')],
+  ['operator.resumeAccount', OPERATORS, (core, actor, { vandal }) => core.operator.resumeAccount(actor, vandal.accountId)],
+  ['operator.log', OPERATORS, (core, actor) => core.operator.log(actor, {})],
+]
+
+/** A wiki where something waits, was reported and was reverted, and someone who looks at it. */
+async function prepare(who: Who) {
+  const world = await createWorld()
+  const { core, db } = world
+  const ana = await world.person('ana')
+  const { wikiId: wiki, page } = await build(world, ana)
+  const otherWiki = (await core.wikis.create(ana, { name: 'Other', address: 'other', preset: 'open' })).id
+  const vandal = await appoint(world, wiki, await world.person('vandal'), 'member')
+  const other = await appoint(world, wiki, await world.person('other'), 'member')
+  const spam = (await core.pages.create(vandal, wiki, at('spam'), content('x'))).id
+  world.pass({ seconds: 1 })
+  const { id: revert } = await core.reverts.revert(ana, wiki, vandal.accountId, range)
+  await db.execute(`update wikis set approvals = 9 where address = 'skerry'`)
+  for (const name of ['a', 'b', 'c', 'd']) await core.pages.create(other, wiki, at(name), content('x'))
+  const { changes } = await core.waiting.list(ana, wiki, {})
+  await core.reports.send(other, wiki, { about: { page }, text: 'x', ip: '10.1.1.1' })
+  await core.reports.send(other, wiki, { about: 'wiki', text: 'x', ip: '10.1.1.1' })
+  const chief = await world.person('chief')
+  await core.operator.appoint('chief', true)
+  const operator = { ...chief, operator: true }
+  const reports = (await core.reports.list(ana, wiki, {})).groups.flatMap(({ reports }) => reports.map(({ id }) => id))
+  const siteReport = (await core.operator.reports(operator, {})).groups[0]!.reports[0]!.id
+  let actor: Actor | null = null
+  if (who === 'operator') actor = operator
+  else if (who === 'owner') actor = ana
+  else if (who !== 'visitor') {
+    actor = await world.person('someone')
+    if (who !== 'user') await appoint(world, wiki, actor, who === 'blocked' || who === 'suspended' || who === 'closed' ? 'admin' : who)
+  }
+  if (who === 'blocked') await core.blocks.block(ana, wiki, actor!.accountId, { reason: 'x', until: null })
+  if (who === 'suspended') await core.operator.suspendAccount(operator, actor!.accountId, 'x')
+  if (who === 'closed') await core.operator.suspendWiki(operator, wiki, 'x')
+  return { core, actor, close: () => world.close(), ids: { wiki, page, spam, vandal, other, changes, reports, revert, siteReport, otherWiki } }
+}
+
+test.each(WHO.map((who, index) => [who, index] as const))('what this can do: %s', async (who, index) => {
+  const { core, actor, ids, close } = await prepare(who)
+  for (const [name, expected, run] of CALLS) {
+    expect(await run(core, actor, ids).then(() => 'ok', (error) => error.code ?? String(error)), name).toBe(expected[index])
+  }
+  await close()
+})
+
+test('nobody withdraws a change on a suspended wiki', async () => {
+  const { core, ids, close } = await prepare('closed')
+  await expect(core.waiting.withdraw(ids.other, ids.changes[0]!.id)).rejects.toMatchObject({ code: 'wiki-suspended' })
+  await close()
+})
