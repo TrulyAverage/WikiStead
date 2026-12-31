@@ -1,5 +1,5 @@
 import { type ActionFailure, fail, isRedirect, type RequestEvent } from '@sveltejs/kit'
-import { Problem, type Seen } from '@wikistead/core'
+import { parseCategory, Problem, type Seen } from '@wikistead/core'
 
 /** What a form gets back. `values` are the answers to show again. */
 export interface FormResult {
@@ -42,6 +42,9 @@ export function formAction<Event extends RequestEvent>(run: (event: Event, field
     }
   }
 }
+
+/** Reads the name of a category or tag from an address. One that cannot exist is kept, and nothing is found for it. */
+export const readGroup = (text: string): string => (text && (parseCategory(text) ?? text.replaceAll('\0', '?')))
 
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 

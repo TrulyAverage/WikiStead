@@ -12,6 +12,7 @@ import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { addressKey, type HistoryEntry, type PagePlan, type PageState, planPage, settleAddresses } from './revert-plan.ts'
 import { type Author, authorColumns, authorOf } from './revise.ts'
 import { categoryOfChange, visibleChanges } from './waiting.ts'
+import { fillWords } from './search.ts'
 
 const { accounts, categories, files, fileVersions, pageContents, pages, revertItems, reverts, revisions, waitingChanges } = schema
 
@@ -262,11 +263,14 @@ export function createReverts(context: Context) {
       on conflict (wiki_id, category, name) do update set page_id = excluded.page_id`)
   }
 
-  /** Runs a change of many pages again if someone took one of the addresses while it ran. */
-  async function repeat<Result>(change: (tx: Queries) => Promise<Result>): Promise<Result> {
+  /** Runs a change of many pages again if someone took one of the addresses while it ran, and prepares them for searching. */
+  async function repeat<Result>(wikiId: string, change: (tx: Queries) => Promise<Result>): Promise<Result> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await db.transaction(change)
+        const result = await db.transaction(change)
+        // Other texts are the current ones now. With many pages this takes a moment, so nobody waits for it.
+        context.background(fillWords(context, wikiId))
+        return result
       } catch (error) {
         const deadlock = error instanceof Error && (error.cause as { code?: string } | undefined)?.code === '40P01'
         if (attempt === RETRIES || !(deadlock || ['pages_address', 'files_name'].includes(violatedConstraint(error) ?? ''))) throw error
@@ -343,7 +347,7 @@ export function createReverts(context: Context) {
       await enter(db, person, wikiId, 'moderate')
       const checked = checkRange(range)
       const ban = block && checkBlock(context, block)
-      return repeat(async (tx) => {
+      return repeat(wikiId, async (tx) => {
         // Waits for what the person is saving right now, and lets nothing in until this is done.
         await holdPerson(tx, wikiId, accountId, 'judge')
         const entry = await enter(tx, person, wikiId, 'moderate')
@@ -408,7 +412,7 @@ export function createReverts(context: Context) {
       const person = requireActor(actor)
       const { revert } = await enterRevert(db, person, id)
       const { wikiId, targetId } = revert
-      return repeat(async (tx) => {
+      return repeat(wikiId, async (tx) => {
         await holdPerson(tx, wikiId, targetId, 'judge')
         const { revert, entry } = await enterRevert(tx, person, id, true)
         await judge(tx, person, wikiId, entry.role, targetId)

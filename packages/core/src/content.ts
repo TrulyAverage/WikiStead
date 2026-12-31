@@ -75,6 +75,28 @@ function plainText(document: PageDocument, length: number, skip: string[]): stri
   return text.replace(/\s+/g, ' ').trim()
 }
 
+/** All text of a page that people can read, for searching. */
+export function searchableText(document: PageDocument): string {
+  const parts: string[] = []
+  const add = (nodes: PageNode[]) => {
+    for (const node of nodes) {
+      if (isText(node)) {
+        parts.push(node.text)
+        continue
+      }
+      parts.push(' ')
+      for (const [name, declaration] of Object.entries(coreRegistry.get(node.type)?.settings ?? {})) {
+        // The language of code is not shown to anyone.
+        if (declaration.kind === 'text' && name !== 'language' && node.settings?.[name]) parts.push(String(node.settings[name]), ' ')
+      }
+      add(node.children ?? [])
+      parts.push(' ')
+    }
+  }
+  add(document.children)
+  return parts.join('').replace(/\s+/g, ' ').trim()
+}
+
 /** The first characters of a page's text, for link previews. Ends at a word if it has to be cut. */
 export function excerptOf(document: PageDocument, length: number): string {
   const text = plainText(document, length * 3, ['infobox', 'footnote']) || plainText(document, length * 3, [])

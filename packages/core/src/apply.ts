@@ -10,6 +10,7 @@ import { formatPageName, type PageName } from './page-names.ts'
 import { can, type Overrides, type Role } from './permissions.ts'
 import { Problem, violatedConstraint } from './problem.ts'
 import { addContent, authorOf, findRevision, revise, type StoredContent } from './revise.ts'
+import { saveWords } from './search.ts'
 import { type Content, fingerprint, type Merge } from './versions.ts'
 import type { License } from './wikis.ts'
 
@@ -120,6 +121,7 @@ export async function insertPage(
     .onConflictDoNothing({ target: [pages.wikiId, pages.category, pages.name], where: isNull(pages.deletedAt) }).returning()
   if (!page) return null
   await addContent(queries, page.id, content, { id: contentId, license })
+  await saveWords(queries, page.id, contentId, content)
   await queries.insert(revisions).values({
     wikiId, pageId: page.id, number: 1, kind: 'create', contentId, category, name, authorId: author.accountId, approvedBy, summary, createdAt: at,
   })
@@ -136,6 +138,7 @@ export async function applyCreate(context: Context, tx: Queries, entry: Entry, a
 /** Gives a page new text. The page has to be locked. Returns the number of the new revision. */
 export async function applyEdit(context: Context, tx: Queries, page: PageRow, { author, approvedBy, license }: Origin, content: Content, summary: string): Promise<number> {
   const contentId = await addContent(tx, page.id, content, { license })
+  await saveWords(tx, page.id, contentId, content)
   return revise(context, tx, author, page, { kind: 'edit', summary, contentId, approvedBy })
 }
 

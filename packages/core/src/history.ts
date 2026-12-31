@@ -12,6 +12,7 @@ import { formatPageName, type PageName } from './page-names.ts'
 import type { PageEntryInList } from './pages.ts'
 import { can } from './permissions.ts'
 import { Problem } from './problem.ts'
+import { saveWords } from './search.ts'
 import { approverColumns, approvers, type Author, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
 import { waits } from './standing.ts'
 import type { Comparison, Content } from './versions.ts'
@@ -136,6 +137,7 @@ export function createHistory(context: Context, heavy: Heavy, waiting: ReturnTyp
           await submitRestored(context, tx, page, person.accountId, found.content, summary)
           return { revision: page.revision, waiting: true }
         }
+        await saveWords(tx, page.id, found.content.id, found.content)
         return { revision: await revise(context, tx, person, page, { kind: 'restore', summary, contentId: found.content.id, restoredFrom: number }), waiting: false }
       })
     },

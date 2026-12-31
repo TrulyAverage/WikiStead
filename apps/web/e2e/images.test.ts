@@ -132,7 +132,7 @@ test('looking at images and replacing one', async ({ app, person, page: visitor 
   await checkScreen(visitor, 'images')
   await visitor.getByRole('link', { name: 'map.png' }).click()
   await expect(visitor.getByRole('img', { name: 'Map of the island' })).toBeVisible()
-  await expect(visitor.getByRole('button')).toHaveCount(0)
+  await expect(visitor.getByRole('main').getByRole('button')).toHaveCount(0)
   expect((await app.send(`${url}/-/upload`)).status).toBe(303)
 
   const page = await person('ada')

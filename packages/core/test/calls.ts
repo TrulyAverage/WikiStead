@@ -63,6 +63,7 @@ export const READS: Call[] = [
   ['pages.list', (core, actor, { wikiId }) => core.pages.list(actor, wikiId, {})],
   ['pages.categories', (core, actor, { wikiId }) => core.pages.categories(actor, wikiId)],
   ['pages.tags', (core, actor, { wikiId }) => core.pages.tags(actor, wikiId)],
+  ['search.find', (core, actor, { wikiId }) => core.search.find(actor, wikiId, { text: 'tides', ip: '10.1.1.1' })],
   ['pages.deleted', (core, actor, { wikiId }) => core.pages.deleted(actor, wikiId)],
   ['history.list', (core, actor, { page }) => core.history.list(actor, page)],
   ['history.read', (core, actor, { page }) => core.history.read(actor, page, 1)],

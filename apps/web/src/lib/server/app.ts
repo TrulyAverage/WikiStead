@@ -28,6 +28,8 @@ export async function start(env: Record<string, string | undefined>): Promise<vo
     uploadLimit: config.uploadLimit,
     wikiStorage: config.wikiStorage,
   })
+  // Pages from before there was a search become findable while the server already answers.
+  void core.search.fill().catch((error) => console.error('Preparing the search failed:', describe(error)))
   setInterval(() => void core.cleanUp().catch((error) => console.error('Cleaning up failed:', describe(error))), CLEAN_UP_EVERY).unref()
   const events: EventEmitter = process
   events.on('wikistead:stop', (exit: () => void) => void core.settled().then(exit))

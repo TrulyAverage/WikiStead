@@ -40,7 +40,14 @@
         <a href="/-/waiting" aria-current={current('/-/waiting')}>Your changes</a>
       {/if}
       {#if wiki.can.manage}<a href="/-/settings" aria-current={current('/-/settings')}>Settings</a>{/if}
+      <a class="small" href="/-/search" aria-current={current('/-/search')}>Search</a>
     </nav>
+    {#if page.url.pathname !== '/-/search'}
+      <form class="search" role="search" action="/-/search" aria-label="Search this wiki">
+        <input class="input" type="search" name="q" aria-label="Search this wiki" maxlength="200" size="14" autocomplete="off" required>
+        <button class="button quiet">Search</button>
+      </form>
+    {/if}
   {:else if hidden}
     <a class="name" href="/">{page.url.hostname}</a>
   {:else}
@@ -105,7 +112,15 @@
   nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
   nav a[aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
   .account { margin-left: auto; }
-  @media (max-width: 560px) { .account { margin-left: 0; } }
+  .small { display: none; }
+  .search { display: flex; }
+  .search .input { width: auto; padding: 5px 10px; }
+  .search .button { padding: 5px 12px; border-left: 0; }
+  @media (max-width: 560px) {
+    .account { margin-left: 0; }
+    .small { display: inline; }
+    .search { display: none; }
+  }
   main:focus { outline: none; }
   footer { display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 24px var(--edge); border-top: 1px solid var(--line); font-size: 15px; }
 </style>

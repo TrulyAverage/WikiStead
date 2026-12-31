@@ -10,6 +10,7 @@ import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
 import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
+import { createSearch, fillWords } from './search.ts'
 import { forgetAddresses } from './addresses.ts'
 import { createOperator, frontPage } from './operator.ts'
 import { createModeration } from './moderation.ts'
@@ -46,6 +47,8 @@ export type { Change, ChangeFilter, FileChange, PageChange, RevisionView, Waitin
 export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
+export type { SearchResult, SearchResults } from './search.ts'
+export type { Marked } from './words.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
@@ -99,6 +102,7 @@ export function createCore(options: CoreOptions) {
     reverts,
     files,
     operator: createOperator(context, reports),
+    search: createSearch(context),
     frontPage: () => frontPage(context),
 
     /** Which pages exist and where images are, for the editor. What someone may not see is left out. */
@@ -123,6 +127,7 @@ export function createCore(options: CoreOptions) {
       await forgetDeclined(context)
       await forgetAddresses(context)
       await removeDiscarded(context)
+      await fillWords(context)
     },
 
     /** Waits for work that continues after an answer was sent, such as some mails. */

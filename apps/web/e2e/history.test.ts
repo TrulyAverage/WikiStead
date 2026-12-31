@@ -70,10 +70,10 @@ test('hiding what nobody should read', async ({ app, person, page: visitor }) =>
 
   await visitor.goto(`${url}/-/history/tides`)
   await expect(visitor.getByText('Hidden by a moderator')).toHaveCount(1)
-  await expect(visitor.getByText('555')).toBeHidden()
+  await expect(visitor.getByText('555 0100')).toBeHidden()
   await visitor.goto(`${url}/-/history/tides/1`)
   await expect(visitor.getByText('A moderator hid this version.')).toBeVisible()
-  expect((await app.send(`${url}/-/changes`)).body).not.toContain('555')
+  expect((await app.send(`${url}/-/changes`)).body).not.toContain('555 0100')
 })
 
 test('recent changes', async ({ app, person, page: visitor }) => {

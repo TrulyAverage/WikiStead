@@ -139,6 +139,7 @@ describe('a suspended account', () => {
     await expect(core.wikis.create(member, { name: 'X', address: 'another', preset: 'open' })).rejects.toMatchObject({ name: 'Problem' })
     expect(await core.pages.find(null, place.wikiId, at('theirs'))).toMatchObject({ kind: 'page', page: { id } })
 
+    world.pass({ seconds: 1 })
     await core.operator.resumeAccount(olga, member.accountId)
     const { actor } = await world.signIn(username)
     await core.pages.create(actor, place.wikiId, at('back'), content('x'))
