@@ -5,10 +5,17 @@ export const PALETTE: readonly string[] = [
 ]
 
 const FORBIDDEN_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\ufeff\p{Noncharacter_Code_Point}]/u
+const ALL_FORBIDDEN_CHARACTERS = new RegExp(FORBIDDEN_CHARACTERS, 'gu')
 
 /** Finds control characters, separators and broken emoji halves, which cannot be stored or displayed reliably. */
 export function hasForbiddenCharacters(value: string): boolean {
   return FORBIDDEN_CHARACTERS.test(value) || !value.isWellFormed()
+}
+
+/** Removes the characters `hasForbiddenCharacters` finds. Line breaks and tabs stay. */
+export function removeForbiddenCharacters(value: string): string {
+  const clean = value.isWellFormed() ? value : value.replace(/\p{Surrogate}/gu, '')
+  return clean.replace(ALL_FORBIDDEN_CHARACTERS, (character) => (character === '\n' || character === '\t' ? character : ''))
 }
 
 const LENGTH = /^(\d{1,4}(?:\.\d{1,3})?)(%|rem|px)$/

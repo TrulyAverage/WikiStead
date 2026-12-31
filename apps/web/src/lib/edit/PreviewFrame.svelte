@@ -21,7 +21,7 @@
   </div>
 {/if}
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls) -->
-<div class="frame" class:sized={chosen !== null} role="region" aria-label="Preview of the page" tabindex="0" {@attach measure}>
+<div class={['frame', chosen !== null && 'sized']} role="region" aria-label="Preview of the page" tabindex="0" {@attach measure}>
   <div style:width={chosen === null ? undefined : `${chosen}px`}>{@render children()}</div>
 </div>
 

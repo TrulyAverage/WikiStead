@@ -1,4 +1,4 @@
-import { type ElementNode, isText, type Mark, normalizeDocument, type PageDocument, type PageNode, type TextNode } from '@wikistead/document'
+import { type ElementNode, isText, type Mark, normalizeDocument, type PageDocument, type PageNode, removeForbiddenCharacters, type TextNode } from '@wikistead/document'
 import type { Node, Schema } from 'prosemirror-model'
 import { markName, markType, registryOf } from './schema.ts'
 
@@ -90,7 +90,7 @@ export function fromEditor(doc: Node): FromEditor {
 const within = (place: Place | undefined, position: number) => place !== undefined && place.from <= position && position < place.to
 
 function toText(node: Node): TextNode {
-  const text: TextNode = { type: 'text', text: node.text! }
+  const text: TextNode = { type: 'text', text: removeForbiddenCharacters(node.text!) }
   if (node.marks.length > 0) text.marks = node.marks.map((mark) => ({ type: markType(mark.type.name), ...mark.attrs }) as Mark)
   return text
 }

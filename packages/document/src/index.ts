@@ -1,5 +1,5 @@
 export * from './types.ts'
-export { checkSetting, hasForbiddenCharacters, PALETTE } from './settings.ts'
+export { checkSetting, hasForbiddenCharacters, PALETTE, removeForbiddenCharacters } from './settings.ts'
 export { createRegistry } from './registry.ts'
 export { coreElements, coreRegistry } from './elements.ts'
 export { checkHref } from './links.ts'

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { checkSetting, type SettingDeclaration } from '../src/index.ts'
+import { checkSetting, removeForbiddenCharacters, type SettingDeclaration } from '../src/index.ts'
 
 const accepts = (declaration: SettingDeclaration, values: unknown[]) => {
   for (const value of values) expect(checkSetting(declaration, value), String(value)).toBeNull()
@@ -59,4 +59,10 @@ describe('checkSetting', () => {
   test('the message names the setting', () => {
     expect(checkSetting({ label: 'Border color', kind: 'color', default: '' }, 'mauve')).toContain('Border color')
   })
+})
+
+test('forbidden characters can be removed', () => {
+  expect(removeForbiddenCharacters('a\u0000b\u2028c\ufeff\n\td')).toBe('abc\n\td')
+  expect(removeForbiddenCharacters('\ud83cx🎉\udf89')).toBe('x🎉')
+  expect(removeForbiddenCharacters('👩‍👩‍👧 概要')).toBe('👩‍👩‍👧 概要')
 })
