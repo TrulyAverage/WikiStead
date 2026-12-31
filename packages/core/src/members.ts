@@ -1,11 +1,11 @@
 import { type Queries, schema } from '@wikistead/db'
 import { and, asc, count, desc, eq, gt, lt, or, sql } from 'drizzle-orm'
-import { enter, findEntry, findRole, notAllowed, pending, requireVerified, writeLog } from './access.ts'
+import { enter, findEntry, findRole, holdAccount, notAllowed, pending, requireVerified, writeLog } from './access.ts'
 import { type Actor, type Context, DAY, later } from './context.ts'
 import { checkEmail, checkLine } from './names.ts'
 import { can, canSetRole, type MemberRole, type Permissions, type Role } from './permissions.ts'
 import { describe, invalid, Problem } from './problem.ts'
-import { countAttempt } from './rate-limits.ts'
+import { countAttempt, mailKey } from './rate-limits.ts'
 import { createToken, hashToken } from './tokens.ts'
 
 const { accounts, invitations, joinRequests, members, wikis } = schema
@@ -164,6 +164,7 @@ export function createMembers(context: Context) {
         const text = checkLine('message', message.replace(/\s+/g, ' '), { min: 0, max: 500 })
         await countAttempt(context, { key: `join:${wikiId}:${accountId}`, count: 3, period: 7 * DAY })
         return db.transaction(async (tx) => {
+          await holdAccount(tx, accountId)
           // Someone may have accepted an earlier request since.
           if ((await findEntry(tx, actor, wikiId, { lock: true })).member) return 'joined'
           await tx.insert(joinRequests).values({ wikiId, accountId, message: text, createdAt: context.now() })
@@ -171,7 +172,10 @@ export function createMembers(context: Context) {
           return 'requested'
         })
       }
-      await db.transaction((tx) => add(tx, wikiId, accountId))
+      await db.transaction(async (tx) => {
+        await holdAccount(tx, accountId)
+        await add(tx, wikiId, accountId)
+      })
       return 'joined'
     },
 
@@ -184,6 +188,8 @@ export function createMembers(context: Context) {
 
     async answerRequest(actor: Actor | null, wikiId: string, accountId: string, accept: boolean): Promise<void> {
       await db.transaction(async (tx) => {
+        // A deleted account has no requests left, which is found out below.
+        await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for('share')
         await enter(tx, actor, wikiId, 'moderate', { lock: true })
         const [request] = await tx.delete(joinRequests)
           .where(and(eq(joinRequests.wikiId, wikiId), eq(joinRequests.accountId, accountId))).returning()
@@ -200,7 +206,7 @@ export function createMembers(context: Context) {
       const { wiki } = await enter(db, actor, wikiId, 'moderate', { active: true })
       const email = address.trim() ? checkEmail(address) : null
       await countAttempt(context, { key: `invite:${actor!.accountId}`, count: 50, period: DAY })
-      if (email) await countAttempt(context, { key: `mail:${email}`, count: 3, period: DAY / 24 })
+      if (email) await countAttempt(context, { key: mailKey(email), count: 3, period: DAY / 24 })
       const token = createToken()
       await db.transaction(async (tx) => {
         await enter(tx, actor, wikiId, 'moderate', { lock: true })
@@ -247,6 +253,7 @@ export function createMembers(context: Context) {
     async acceptInvitation(actor: Actor | null, token: string): Promise<{ address: string }> {
       const { accountId } = requireVerified(actor)
       return db.transaction(async (tx) => {
+        await holdAccount(tx, accountId)
         const { wikiId, address } = await findInvitation(tx, token)
         const { member } = await findEntry(tx, actor, wikiId, { lock: true })
         // Someone who is already in leaves the invitation for whoever it was meant for.

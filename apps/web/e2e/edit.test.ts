@@ -190,6 +190,72 @@ test('unsaved work comes back', async ({ app, person }) => {
   await expect(last.getByText('You have unsaved work')).toBeHidden()
 })
 
+test('leaving right after typing keeps the text', async ({ app, person }) => {
+  const url = await wiki(app, 'hasty')
+  const page = await person('ada')
+  page.on('dialog', (dialog) => void dialog.accept())
+  for (const pause of [0, 1300]) {
+    await open(page, url, '/-/edit/home')
+    await write(page, `Hours of work, ${pause}.`)
+    await page.waitForTimeout(1200)
+    await text(page).press('End')
+    await page.keyboard.type(' And a word.')
+    await page.getByRole('banner').getByRole('link', { name: 'Members' }).click()
+    await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible()
+    await page.waitForTimeout(pause)
+    await page.goto(`${url}/-/edit/home`)
+    await page.getByRole('button', { name: 'Restore' }).first().click()
+    await expect(text(page)).toHaveText(`Hours of work, ${pause}. And a word.`)
+    await page.evaluate(() => localStorage.clear())
+  }
+})
+
+test('typing before answering keeps earlier work', async ({ app, person }) => {
+  const url = await wiki(app, 'earlier')
+  const page = await person('ada')
+  page.on('dialog', (dialog) => void dialog.accept())
+  await open(page, url, '/-/edit/home')
+  await write(page, 'Hours of work.')
+  await page.goto(`${url}/-/edit/home`)
+  await expect(page.getByText('You have unsaved work')).toBeVisible()
+  await write(page, 'One letter.')
+  await page.goto(`${url}/-/edit/home`)
+  const offers = page.getByRole('list', { name: 'Unsaved work' }).getByRole('listitem')
+  await expect(offers).toHaveCount(2)
+  await checkScreen(page, 'two drafts')
+  await offers.last().getByRole('button', { name: 'Restore' }).click()
+  await expect(text(page)).toHaveText('Hours of work.')
+  await expect(offers).toHaveCount(1)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.locator('.ws-page')).toHaveText('Hours of work.')
+
+  // What was not answered yet is still there after saving.
+  await page.goto(`${url}/-/edit/home`)
+  await expect(offers).toHaveCount(1)
+  await write(page, 'Third.')
+  await offers.first().getByRole('button', { name: 'Restore' }).click()
+  await expect(text(page)).toHaveText('One letter.')
+  await offers.first().getByRole('button', { name: 'Restore' }).click()
+  await expect(text(page)).toHaveText('Third.')
+  await offers.first().getByRole('button', { name: 'Discard' }).click()
+  await expect(offers).toHaveCount(0)
+})
+
+test('a preview does not close the editor when rights have changed', async ({ app, person }) => {
+  const url = await wiki(app, 'glance', 'bea')
+  const page = await person('bea')
+  await open(page, url, '/-/edit/home')
+  await write(page, 'Hours of work.')
+  // Asked for if the screen loads its data again.
+  await page.route('**/__data.json*', async (route) => {
+    await app.sql`update wikis set permissions = jsonb_set(permissions, '{edit}', '"admin"') where address = 'glance'`
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await page.getByRole('button', { name: 'Back to writing' }).click()
+  await expect(text(page)).toHaveText('Hours of work.')
+})
+
 test('a full browser storage is pointed out', async ({ app, person }) => {
   const url = await wiki(app, 'full')
   const page = await person('ada')
@@ -259,6 +325,10 @@ test('two people edit one page', async ({ app, person }) => {
   for (const radio of await bea.getByRole('radio').all()) await expect(radio).not.toBeChecked()
   await checkScreen(bea, 'conflict')
   await bea.getByRole('radio', { name: 'Keep theirs' }).check()
+  await bea.context().setOffline(true)
+  await bea.getByRole('button', { name: 'Continue' }).click()
+  await expect(bea.getByText('The website cannot be reached')).toBeVisible()
+  await bea.context().setOffline(false)
   await bea.getByRole('button', { name: 'Continue' }).click()
   await expect(text(bea)).toContainText('High noon.')
   await expect(bea.getByLabel('Title')).toHaveValue('Tides and times')

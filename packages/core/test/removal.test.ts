@@ -1,5 +1,5 @@
 import { schema } from '@wikistead/db'
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import type { Actor } from '../src/index.ts'
 import { appoint, at, content, createWorld, PASSWORD, problem, type World } from './setup.ts'
@@ -95,5 +95,54 @@ describe('deleting an account', () => {
     await remove(bea)
     await expect(world.core.wikis.create(bea, { name: 'New', address: 'new-one', preset: 'open' })).rejects.toEqual(problem('signed-out'))
     await expect(remove(bea)).rejects.toEqual(problem('signed-out'))
+  })
+
+  /** Holds the account the way deleting does, starts `during`, then deletes and lets it go on. */
+  async function whileDeleting(during: () => Promise<unknown>): Promise<unknown> {
+    let started: Promise<unknown>
+    await world.db.transaction(async (tx) => {
+      await tx.select().from(schema.accounts).where(eq(schema.accounts.id, bea.accountId)).for('no key update')
+      started = during().then(() => 'done', (error) => error.code ?? String(error))
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await tx.delete(schema.members).where(eq(schema.members.accountId, bea.accountId))
+      await tx.delete(schema.joinRequests).where(eq(schema.joinRequests.accountId, bea.accountId))
+      await tx.delete(schema.accountTokens).where(eq(schema.accountTokens.accountId, bea.accountId))
+      await tx.update(schema.accounts).set({ username: 'deleted-abcdefgh', email: '', passwordHash: '', emailVerifiedAt: null, deletedAt: new Date() }).where(eq(schema.accounts.id, bea.accountId))
+    })
+    return started!
+  }
+  const memberships = () => world.db.select().from(schema.members).where(eq(schema.members.accountId, bea.accountId))
+
+  test('nobody joins a wiki after deletion', async () => {
+    const other = (await world.core.wikis.create(ana, { name: 'Open', address: 'open', preset: 'open' })).id
+    const asks = (await world.core.wikis.create(ana, { name: 'Asks', address: 'asks', preset: 'members' })).id
+    const token = new URL((await world.core.members.invite(ana, other)).url).searchParams.get('token')!
+    const results = await whileDeleting(() => Promise.all([
+      () => world.core.members.join(bea, other), () => world.core.members.join(bea, asks), () => world.core.members.acceptInvitation(bea, token),
+    ].map((run) => run().then(() => 'done', (error) => error.code))).then((codes) => { expect(codes).toEqual(['signed-out', 'signed-out', 'signed-out']) }))
+    expect(results).toBe('done')
+    expect(await memberships()).toEqual([])
+    expect(await world.db.select().from(schema.joinRequests)).toEqual([])
+  })
+
+  test('nobody is accepted after deletion', async () => {
+    const asks = (await world.core.wikis.create(ana, { name: 'Asks', address: 'asks', preset: 'members' })).id
+    await world.core.members.join(bea, asks)
+    expect(await whileDeleting(() => world.core.members.answerRequest(ana, asks, bea.accountId, true))).toBe('request-gone')
+    expect(await memberships()).toEqual([])
+  })
+
+  test('a change of address under way does not bring anything back', async () => {
+    expect(await whileDeleting(() => world.core.accounts.changeEmail(bea, PASSWORD, 'fresh@example.org'))).toBe('signed-out')
+    expect(await world.db.select().from(schema.accountTokens)).toEqual([])
+    expect(await dump()).not.toContain('fresh@example.org')
+  })
+
+  test('links used during deletion do nothing', async () => {
+    await world.core.accounts.changeEmail(bea, PASSWORD, 'fresh@example.org')
+    const { token } = world.lastMail('fresh@example.org')
+    expect(await whileDeleting(() => world.core.accounts.verifyEmail(token))).toBe('link-expired')
+    const [row] = await world.db.select().from(schema.accounts).where(eq(schema.accounts.id, bea.accountId))
+    expect(row).toMatchObject({ email: '', emailVerifiedAt: null, passwordHash: '' })
   })
 })

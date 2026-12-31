@@ -2,50 +2,44 @@ import type { Draft } from '#lib/server/editing.ts'
 
 const PREFIX = 'draft:'
 const KEEP = 30 * 24 * 60 * 60 * 1000
+const MOST = 5
 
 export interface Kept {
   draft: Draft
   at: number
 }
 
-/** Unsaved work, kept in the browser. Every function works, without effect, if the browser does not allow storage. */
+/** Unsaved work, kept in the browser, the latest first. Every function works, without effect, if the browser does not allow storage. */
 export function draftsOf(username: string, page: string) {
   const key = `${PREFIX}${username}:${page}`
   return {
-    read(): Kept | null {
+    read(): Kept[] {
       try {
         for (const name of Object.keys(localStorage)) {
-          if (name.startsWith(PREFIX) && !(Date.now() - (parse(localStorage.getItem(name))?.at ?? 0) < KEEP)) localStorage.removeItem(name)
+          if (name.startsWith(PREFIX) && parse(localStorage.getItem(name)).length === 0) localStorage.removeItem(name)
         }
         return parse(localStorage.getItem(key))
       } catch {
-        return null
+        return []
       }
     },
     /** Returns whether it worked. */
-    write(draft: Draft): boolean {
+    write(kept: Kept[]): boolean {
       try {
-        localStorage.setItem(key, JSON.stringify({ draft, at: Date.now() } satisfies Kept))
+        if (kept.length > 0) localStorage.setItem(key, JSON.stringify(kept.slice(0, MOST)))
+        else localStorage.removeItem(key)
         return true
       } catch {
-        return false
-      }
-    },
-    remove(): void {
-      try {
-        localStorage.removeItem(key)
-      } catch {
-        // Nothing was stored then.
+        return kept.length === 0
       }
     },
   }
 }
 
-function parse(text: string | null): Kept | null {
+function parse(text: string | null): Kept[] {
   try {
-    const value = JSON.parse(text ?? '') as Kept
-    return typeof value.at === 'number' && typeof value.draft?.text === 'string' ? value : null
+    return (JSON.parse(text ?? '[]') as Kept[]).filter(({ at, draft }) => Date.now() - at < KEEP && typeof draft.text === 'string')
   } catch {
-    return null
+    return []
   }
 }

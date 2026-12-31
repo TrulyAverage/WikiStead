@@ -3,15 +3,15 @@ import { hash, verify } from '@node-rs/argon2'
 import { type Queries, schema } from '@wikistead/db'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
-import { writeLog } from './access.ts'
+import { signedOut, writeLog } from './access.ts'
 import { type Actor, type Context, DAY, HOUR, later, type Mail, MINUTE } from './context.ts'
 import { checkEmail, checkPassword, checkUsername } from './names.ts'
 import { describe, invalid, Problem, violatedConstraint } from './problem.ts'
-import { countAttempt, forgetAttempt, networkOf } from './rate-limits.ts'
+import { countAttempt, forgetAttempt, mailKey, networkOf } from './rate-limits.ts'
 import { otherSessions } from './sessions.ts'
 import { createToken, hashToken } from './tokens.ts'
 
-const { accounts, accountTokens, invitations, joinRequests, members, rateLimits, retiredUsernames, sessions, wikis } = schema
+const { accounts, accountTokens, invitations, joinRequests, members, retiredUsernames, sessions, wikis } = schema
 
 type Account = typeof accounts.$inferSelect
 type TokenKind = typeof accountTokens.$inferSelect['kind']
@@ -46,6 +46,7 @@ export function createAccounts(context: Context) {
   async function createLink(kind: TokenKind, account: Account, newEmail?: string): Promise<string> {
     const token = createToken()
     await db.transaction(async (tx) => {
+      if (!await lockAccount(tx, account.id)) throw signedOut()
       await tx.delete(accountTokens).where(and(eq(accountTokens.accountId, account.id), eq(accountTokens.kind, kind)))
       await tx.insert(accountTokens).values({
         accountId: account.id, kind, newEmail, hash: hashToken(token), expiresAt: later(context, LIFETIME[kind]),
@@ -56,7 +57,11 @@ export function createAccounts(context: Context) {
 
   /** Uses a link up. Every other link of the account stops working too, because the account has changed. */
   async function useToken(tx: Queries, token: string, kinds: TokenKind[]) {
-    const [used] = await tx.delete(accountTokens).where(eq(accountTokens.hash, hashToken(token))).returning()
+    const isThis = eq(accountTokens.hash, hashToken(token))
+    // The account comes first, as everywhere, so that two changes at once never wait for each other.
+    const [found] = await tx.select({ accountId: accountTokens.accountId }).from(accountTokens).where(isThis)
+    if (!found || !await lockAccount(tx, found.accountId)) throw linkExpired()
+    const [used] = await tx.delete(accountTokens).where(isThis).returning()
     if (!used || !kinds.includes(used.kind) || used.expiresAt <= context.now()) throw linkExpired()
     await tx.delete(accountTokens).where(eq(accountTokens.accountId, used.accountId))
     return used
@@ -259,9 +264,6 @@ export function createAccounts(context: Context) {
         const owned = await onlyOwnerOf(tx, id)
         if (owned.length > 0) throw new Problem('only-owner', 'You are the only owner of a wiki. Hand it over first.', { details: { wikis: owned } })
 
-        const emails = [account.email, ...(await tx.select({ email: accountTokens.newEmail }).from(accountTokens).where(eq(accountTokens.accountId, id)))
-          .flatMap(({ email }) => email ?? [])]
-        await tx.delete(rateLimits).where(inArray(rateLimits.key, emails.map(mailKey)))
         await tx.delete(accountTokens).where(eq(accountTokens.accountId, id))
         await tx.delete(sessions).where(eq(sessions.accountId, id))
         await tx.delete(joinRequests).where(eq(joinRequests.accountId, id))
@@ -283,7 +285,11 @@ export function createAccounts(context: Context) {
   }
 }
 
-const mailKey = (email: string) => `mail:${email}`
+/** Locks an account against other changes. Returns false if it is deleted. */
+async function lockAccount(queries: Queries, id: string): Promise<boolean> {
+  const [account] = await queries.select({ deletedAt: accounts.deletedAt }).from(accounts).where(eq(accounts.id, id)).for('no key update')
+  return account !== undefined && account.deletedAt === null
+}
 
 const isRetired = async (queries: Queries, username: string) =>
   (await queries.select().from(retiredUsernames).where(eq(retiredUsernames.hash, hashToken(username)))).length > 0

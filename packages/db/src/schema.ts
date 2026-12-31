@@ -153,6 +153,8 @@ export const pageContents = pgTable('page_contents', {
   title: text().notNull(),
   tags: text().array().notNull(),
   document: jsonb().$type<{ version: number; children: unknown[] }>().notNull(),
+  /** The license of the wiki when this was written. */
+  license: contentLicense().notNull(),
   /** Set when a moderator hid it. This covers title and tags as well. */
   hiddenAt: time(),
 }, (table) => [index().on(table.pageId), index().using('gin', table.tags)])

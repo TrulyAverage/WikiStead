@@ -44,7 +44,8 @@
   let preview = $derived((result?.done?.preview as Preview | undefined) ?? null)
   const conflict = $derived((result?.problem?.details.conflict as ConflictView | undefined) ?? null)
 
-  let offer: Kept | null = $state(null)
+  /** Earlier unsaved work that the person has neither restored nor discarded yet. */
+  let offers: Kept[] = $state.raw([])
   let kept = $state(true)
   let changed = false
   let leaving = false
@@ -56,13 +57,32 @@
   function edited(): void {
     changed = true
     clearTimeout(storing)
-    storing = setTimeout(() => { kept = !drafts || drafts.write(current()) }, 1000)
+    storing = setTimeout(store, 1000)
+  }
+  function store(): void {
+    clearTimeout(storing)
+    storing = undefined
+    if (leaving) return
+    kept = !drafts || drafts.write([...(changed ? [{ draft: current(), at: Date.now() }] : []), ...offers])
   }
   const current = (): Draft => ({ ...$state.snapshot(draft), text: editor?.text() ?? draft.text })
 
   function put(values: Draft): void {
     draft = { ...values }
     editor?.setText(values.text)
+  }
+
+  /** Puts earlier work into the form. What was there, if anything, is offered in its place. */
+  function restore(offer: Kept): void {
+    const now = current()
+    offers = [...(changed && !same(now, original) ? [{ draft: now, at: Date.now() }] : []), ...offers.filter((other) => other !== offer)]
+    put(offer.draft)
+    changed = true
+    store()
+  }
+  function discard(offer: Kept): void {
+    offers = offers.filter((other) => other !== offer)
+    store()
   }
 
   function host(element: HTMLElement) {
@@ -91,6 +111,8 @@
       }
     })
     return () => {
+      // Written while the editor still knows the text.
+      if (storing !== undefined) untrack(store)
       closed = true
       close()
       editor = null
@@ -99,10 +121,7 @@
 
   onMount(() => {
     ready = true
-    const older = drafts?.read()
-    if (!older || result) return
-    if (same(older.draft, original)) drafts?.remove()
-    else offer = older
+    offers = drafts ? drafts.read().filter((older) => !same(older.draft, original) && !same(older.draft, draft)) : []
   })
 
   /** The address follows the title until someone writes one. */
@@ -113,6 +132,8 @@
 
   const enhance = submit({
     keep: true,
+    // Loading again could end in an error screen, if rights have changed, and take the text away.
+    refresh: false,
     before: () => { lost = null },
     failed: (message) => {
       lost = message
@@ -120,9 +141,10 @@
     },
     after: (answer) => {
       if (answer.type === 'redirect') {
-        leaving = true
         clearTimeout(storing)
-        drafts?.remove()
+        storing = undefined
+        leaving = true
+        drafts?.write(offers)
       }
       if (answer.type !== 'success') return
       const done = (answer.data as unknown as FormResult | undefined)?.done
@@ -132,9 +154,11 @@
 
   beforeNavigate(({ cancel, willUnload }) => {
     if (leaving || !changed) return
+    if (storing !== undefined) store()
     if (willUnload || !confirm('Leave without saving? Your browser keeps a copy of the text on this device.')) cancel()
   })
 
+  const time = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' })
   const terms = $derived(LICENSE_NAMES[data.license])
   const heading = $derived(existing ? `Edit ${original.title || draft.title}` : 'Write a new page')
 </script>
@@ -146,6 +170,7 @@
 
 <div class="screen">
   {#if conflict}
+    {@render lostMessage()}
     <Conflict {conflict} draft={sent() ?? draft} result={result?.action === 'resolve' ? result : null} {enhance} />
   {/if}
 
@@ -163,17 +188,22 @@
   <form class="stack" method="post" action="?/save" enctype="multipart/form-data" hidden={conflict !== null || (preview !== null && ready)} {@attach enhance} oninput={edited}
     onformdata={(event) => { if (editor) event.formData.set('text', editor.text()) }}>
     <h1>{heading}</h1>
-    {#if offer}
+    {#if offers.length > 0}
       <Notice>
-        <p>You have unsaved work from {new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' }).format(offer.at)}.</p>
-        <div class="actions">
-          <button type="button" class="button" onclick={() => { put(offer!.draft); offer = null; changed = true }}>Restore</button>
-          <button type="button" class="button quiet" onclick={() => { drafts?.remove(); offer = null }}>Discard</button>
-        </div>
+        <p>You have unsaved work from an earlier visit.</p>
+        <ul aria-label="Unsaved work">
+          {#each offers as offer (offer)}
+            <li>
+              <span>{time.format(offer.at)}, {offer.draft.text.length.toLocaleString('en-GB')} {offer.draft.text.length === 1 ? 'character' : 'characters'}</span>
+              <button type="button" class="button" onclick={() => restore(offer)}>Restore</button>
+              <button type="button" class="button quiet" onclick={() => discard(offer)}>Discard</button>
+            </li>
+          {/each}
+        </ul>
       </Notice>
     {/if}
     {#if !kept}<Notice status><p>Your browser is not keeping a copy of this text. Save before you close this tab.</p></Notice>{/if}
-    {#if lost}<p class="lost" role="alert" tabindex="-1">{lost} Your text is still here.</p>{/if}
+    {#if !conflict}{@render lostMessage()}{/if}
     {#if result?.problem?.code === 'signed-out'}
       <div class="lost" role="alert" tabindex="-1">
         <p>You are signed out. Your text is still here. <a href={data.signIn} target="_blank">Sign in in a new tab</a>, then come back and save again.</p>
@@ -223,12 +253,20 @@
   {#if editor}<Images bind:this={images} {editor} mayUpload={data.mayUpload} action={uploadPath} {existing} />{/if}
 </div>
 
+{#snippet lostMessage()}
+  {#if lost}<p class="lost" role="alert" tabindex="-1">{lost} Your text is still here.</p>{/if}
+{/snippet}
+
 <style>
   .screen { max-width: calc(72rem + 2 * var(--edge)); }
   .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 20px 32px; }
   textarea { display: block; min-height: 22rem; font: 15px/1.6 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; resize: vertical; }
   textarea[hidden] { display: none; }
   form[hidden] { display: none; }
+  ul { margin: 12px 0 0; padding: 0; list-style: none; }
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+  li + li { margin-top: 10px; }
+  li span { flex: 1 1 14rem; }
   .help { margin-top: 8px; }
   .lost { padding: 12px 16px; border: 2px solid var(--red); color: var(--red); font-weight: 600; }
   .preview { margin-bottom: 48px; }

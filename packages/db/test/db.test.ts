@@ -57,7 +57,7 @@ describe('database', () => {
       const place = { wikiId: wiki!.id, category: '', name: 'tides' }
       const contentId = randomUUID()
       const [page] = await two.db.insert(schema.pages).values({ ...place, contentId, revision: 1, deletedAt }).returning()
-      await two.db.insert(schema.pageContents).values({ id: contentId, pageId: page!.id, title: 'Tides', tags: [], document: { version: 1, children: [] } })
+      await two.db.insert(schema.pageContents).values({ id: contentId, pageId: page!.id, title: 'Tides', tags: [], license: 'cc-by-sa-4.0', document: { version: 1, children: [] } })
       await two.db.insert(schema.revisions).values({ ...place, pageId: page!.id, number: 1, kind: 'create', contentId, authorId: author!.id, summary: '' })
     }
     await add(new Date())

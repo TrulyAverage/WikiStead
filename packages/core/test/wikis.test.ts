@@ -1,7 +1,7 @@
 import { schema } from '@wikistead/db'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { type Actor, PRESETS } from '../src/index.ts'
-import { createWorld, problem, tally, type World } from './setup.ts'
+import { at, content, createWorld, problem, tally, type World } from './setup.ts'
 
 let world: World
 beforeEach(async () => { world = await createWorld() })
@@ -150,4 +150,21 @@ describe('front page', () => {
   test('appointing needs an existing account', async () => {
     await expect(world.core.operator.appoint('nobody', true)).rejects.toEqual(problem('no-account'))
   })
+})
+
+test('a page keeps the licenses its text was written under', async () => {
+  const ana = await world.person('ana')
+  const { id } = await create(ana)
+  const pageId = (await world.core.pages.create(ana, id, at('tides'), content('Noon'))).id
+  const licenses = async () => {
+    const found = await world.core.pages.find(null, id, at('tides'))
+    return found.kind === 'page' ? found.page.licenses : null
+  }
+  const settings = (await world.core.wikis.settings(ana, id))
+  await world.core.wikis.updateSettings(ana, id, { ...settings, license: 'cc0-1.0' })
+  expect(await licenses()).toEqual(['cc-by-sa-4.0'])
+  await world.core.pages.save(ana, pageId, { ...content('Midnight'), base: 1 })
+  expect(await licenses()).toEqual(['cc0-1.0', 'cc-by-sa-4.0'])
+  await world.core.history.restore(ana, pageId, 1, { base: 2, summary: '' })
+  expect(await licenses()).toEqual(['cc-by-sa-4.0', 'cc0-1.0'])
 })

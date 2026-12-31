@@ -29,6 +29,13 @@
       "when": 1798675690090,
       "tag": "0003_licenses_and_removal",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798676766166,
+      "tag": "0004_text_licenses",
+      "breakpoints": true
     }
   ]
 }

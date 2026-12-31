@@ -3,6 +3,7 @@ import { schema } from '@wikistead/db'
 import { eq, sql } from 'drizzle-orm'
 import { type Context, later } from './context.ts'
 import { Problem } from './problem.ts'
+import { hashToken } from './tokens.ts'
 
 const { rateLimits } = schema
 
@@ -12,6 +13,9 @@ export interface Limit {
   /** How long after the first attempt the count starts again, in milliseconds. */
   period: number
 }
+
+/** Mails to one address count together, whatever they are for. The address itself is not kept. */
+export const mailKey = (email: string) => `mail:${hashToken(email)}`
 
 /** Counts an attempt before it is made, so that many at once cannot slip through. Throws when there were too many. */
 export async function countAttempt(context: Context, { key, count, period }: Limit): Promise<void> {

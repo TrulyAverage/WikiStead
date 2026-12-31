@@ -66,7 +66,7 @@ interface Joined {
   file: FileRow
   version: VersionRow
   author: { username: string; deletedAt: Date | null }
-  page: { id: string; category: string; name: string; overrides: Record<string, string> } | null
+  page: { id: string; category: string; name: string; overrides: Record<string, string>; deletedAt: Date | null } | null
   category: Record<string, string> | null
 }
 
@@ -82,10 +82,16 @@ export function imageName(name: string, type?: string): string {
   return `${suggestPageName(stem, 'image')}${ending ? `.${ENDINGS[ending] ?? ending}` : ''}`
 }
 
+/** Where a list goes on. Deleted images can share a name, so the place includes the id. */
+function isAfter(place: string): SQL {
+  const [name, id = ''] = place.replaceAll('\0', '').split('/')
+  return /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id) ? sql`(${files.name}, ${files.id}) > (${name}, ${id}::uuid)` : gt(files.name, name!)
+}
+
 /** The condition that someone may see an image in a list. Queries have to join `pages` and `categories`. */
 export function visibleFiles(entry: Entry): SQL {
   const general = can(entry.role, 'view', entry.wiki.permissions) ? isNull(files.pageId) : undefined
-  return or(general, and(isNotNull(files.pageId), pagesOpenFor(entry)))!
+  return or(general, and(isNotNull(files.pageId), pagesOpenFor(entry), or(isNull(pages.deletedAt), pagesOpenFor(entry, 'delete'))))!
 }
 
 export function createFiles(context: Context) {
@@ -106,15 +112,18 @@ export function createFiles(context: Context) {
 
   const select = (queries: Queries = db) => queries.select({
     file: files, version: fileVersions, author: authorColumns,
-    page: { id: pages.id, category: pages.category, name: pages.name, overrides: pages.overrides }, category: categories.overrides,
+    page: { id: pages.id, category: pages.category, name: pages.name, overrides: pages.overrides, deletedAt: pages.deletedAt }, category: categories.overrides,
   }).from(files)
     .innerJoin(fileVersions, and(eq(fileVersions.fileId, files.id), eq(fileVersions.number, files.version)))
     .innerJoin(accounts, eq(accounts.id, fileVersions.authorId))
     .leftJoin(pages, eq(pages.id, files.pageId))
     .leftJoin(categories, categoryOfPage)
 
-  const may = (role: Role, action: 'view' | 'upload' | 'delete', permissions: Permissions, { page, category }: Pick<Joined, 'page' | 'category'>) =>
-    can(role, action, permissions, (category ?? {}) as Overrides, (page?.overrides ?? {}) as Overrides)
+  /** Images of a deleted page are, like the page, only there for people who may delete it. */
+  function may(role: Role, action: 'view' | 'upload' | 'delete', permissions: Permissions, { page, category }: Pick<Joined, 'page' | 'category'>): boolean {
+    const allowed = (action: 'view' | 'upload' | 'delete') => can(role, action, permissions, (category ?? {}) as Overrides, (page?.overrides ?? {}) as Overrides)
+    return allowed(action) && (!page?.deletedAt || allowed('delete'))
+  }
 
   async function addressOf(path: string, open: boolean): Promise<string> {
     const url = new URL(path, context.filesUrl)
@@ -248,12 +257,12 @@ export function createFiles(context: Context) {
       if (filter.deleted && !can(entry.role, 'delete', entry.wiki.permissions)) return { files: [], next: null }
       const rows = await select().where(and(
         eq(files.wikiId, wikiId), visibleFiles(entry), filter.deleted ? isNotNull(files.deletedAt) : isNull(files.deletedAt),
-        filter.pageId ? eq(files.pageId, filter.pageId) : undefined, filter.after ? gt(files.name, filter.after) : undefined,
+        filter.pageId ? eq(files.pageId, filter.pageId) : undefined, filter.after ? isAfter(filter.after) : undefined,
       )).orderBy(asc(files.name), asc(files.id)).limit(LIST_SIZE + 1)
       const shown = rows.slice(0, LIST_SIZE)
       return {
         files: await Promise.all(shown.map((row) => show(entry, actor, row))),
-        next: rows.length > LIST_SIZE ? shown.at(-1)!.file.name : null,
+        next: rows.length > LIST_SIZE ? `${shown.at(-1)!.file.name}/${shown.at(-1)!.file.id}` : null,
       }
     },
 

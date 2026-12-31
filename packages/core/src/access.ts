@@ -4,7 +4,7 @@ import type { Actor } from './context.ts'
 import { type Action, can, type MemberRole, type Permissions, type Role } from './permissions.ts'
 import { Problem } from './problem.ts'
 
-const { joinRequests, members, moderationLog, wikis } = schema
+const { accounts, joinRequests, members, moderationLog, wikis } = schema
 
 export type WikiRow = Omit<typeof wikis.$inferSelect, 'permissions'> & { permissions: Permissions }
 
@@ -12,6 +12,15 @@ export interface Entry {
   wiki: WikiRow
   role: Role
   member: boolean
+}
+
+/**
+ * Makes sure an account is not deleted before the transaction ends, or throws. Deleting takes the account before any
+ * wiki, so this has to come before a wiki is locked.
+ */
+export async function holdAccount(queries: Queries, accountId: string): Promise<void> {
+  const [account] = await queries.select({ deletedAt: accounts.deletedAt }).from(accounts).where(eq(accounts.id, accountId)).for('share')
+  if (!account || account.deletedAt) throw signedOut()
 }
 
 export const signedOut = () => new Problem('signed-out', 'Sign in to continue.')

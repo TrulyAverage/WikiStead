@@ -20,6 +20,7 @@ describe('addresses of pages', () => {
     expect(parsed('caf\u00e9')).toBe('caf\u00e9')
     expect(parsed('cafe\u0301')).toBe('caf\u00e9')
     expect(parsed('CAFE\u0301')).toBe('caf\u00e9')
+    expect(parsed('cafe\u200d\u0301')).toBe('caf\u00e9')
   })
 
   test('every script works', () => {

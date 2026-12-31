@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import type { Actor, Context } from './context.ts'
 import type { PageRow } from './page-access.ts'
 import type { PageName } from './page-names.ts'
@@ -46,7 +46,10 @@ export async function findRevision(queries: Queries, pageId: string, number: num
 }
 
 export async function addContent(queries: Queries, pageId: string, { title, tags, document }: Content, id: string = randomUUID()): Promise<string> {
-  await queries.insert(pageContents).values({ id, pageId, title, tags, document })
+  await queries.insert(pageContents).values({
+    id, pageId, title, tags, document,
+    license: sql`(select w.content_license from wikis w join pages p on p.wiki_id = w.id where p.id = ${pageId})`,
+  })
   return id
 }
 

@@ -12,16 +12,14 @@
     page: Omit<PageView, 'document'>
     body: { html: string; css: string }
     excerpt: string
-    license: License
     merged?: { names: string[]; from: number; to: number } | null
     wiki: WikiView | null
     /** Shown above and below the page on the home page of a wiki. */
     before?: Snippet
     after?: Snippet
   }
-  let { page, body, excerpt, license, merged = null, wiki, before, after }: Props = $props()
+  let { page, body, excerpt, merged = null, wiki, before, after }: Props = $props()
 
-  const terms = $derived(LICENSE_NAMES[license])
   const home = $derived(pagePath(page) === '/')
   const more = $derived([
     ...(page.can.rename && !home ? [{ label: 'Rename', tool: 'rename' }] : []),
@@ -66,11 +64,18 @@
         <p>Tags: {#each page.tags as tag, index (tag)}{index > 0 ? ', ' : ''}{#if wiki}<a href="/-/tags/{encodeURIComponent(tag)}">{tag}</a>{:else}{tag}{/if}{/each}</p>
       {/if}
       <p>Last changed <Day date={page.changedAt} /> by {page.changedBy.name}</p>
-      <p>License: {#if terms.url}<a rel="license" href={terms.url}>{terms.name}</a>{:else}{terms.name}{/if}</p>
+      <p>License: {@render terms(page.licenses[0]!)}</p>
+      {#if page.licenses.length > 1}
+        <p>Text from other versions: {#each page.licenses.slice(1) as license, index (license)}{index > 0 ? ', ' : ''}{@render terms(license)}{/each}</p>
+      {/if}
     </footer>
   </article>
   {@render after?.()}
 </div>
+
+{#snippet terms(license: License)}
+  {#if LICENSE_NAMES[license].url}<a rel="license" href={LICENSE_NAMES[license].url}>{LICENSE_NAMES[license].name}</a>{:else}{LICENSE_NAMES[license].name}{/if}
+{/snippet}
 
 <style>
   .screen { max-width: calc(64rem + 2 * var(--edge)); }

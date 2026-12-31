@@ -41,7 +41,7 @@ export function readAddress(event: Pick<RequestEvent, 'url' | 'params'>, pathOf:
 /** What the screen for reading a page shows. */
 export async function readPage(event: RequestEvent, address: PageName) {
   const { actor } = event.locals
-  const { id, license } = await currentWiki(event)
+  const { id } = await currentWiki(event)
   const found = await core.pages.find(actor, id, address)
   if (found.kind === 'redirect') redirect(302, pagePath(found.to))
   if (found.kind === 'missing') {
@@ -50,7 +50,7 @@ export async function readPage(event: RequestEvent, address: PageName) {
   const { document, ...page } = found.page
   const body = await render(actor, id, document)
   event.locals.pageCss = body.css || null
-  return { page, body, license, excerpt: excerptOf(document, 200), merged: await readMerge(event, page.id) }
+  return { page, body, excerpt: excerptOf(document, 200), merged: await readMerge(event, page.id) }
 }
 
 /** Who else changed the page while someone wrote. Known from the address that saving leads to. */

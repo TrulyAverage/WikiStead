@@ -127,7 +127,47 @@ describe('versions', () => {
   })
 })
 
+describe('lists', () => {
+  test('go on where they ended, even if many deleted images share a name', async () => {
+    const [first] = [await upload('a.png')]
+    await files.delete(ana, first!.id)
+    const [file] = await world.db.select().from(schema.files)
+    const [version] = await world.db.select().from(schema.fileVersions)
+    for (let i = 0; i < 104; i++) {
+      const [copy] = await world.db.insert(schema.files).values({ ...file!, id: undefined, version: 1 }).returning()
+      await world.db.insert(schema.fileVersions).values({ ...version!, id: undefined, fileId: copy!.id })
+    }
+    const seen = new Set<string>()
+    for (let after: string | undefined; ;) {
+      const part = await files.list(ana, wikiId, { deleted: true, after })
+      for (const { id } of part.files) seen.add(id)
+      if (!part.next) break
+      after = part.next
+    }
+    expect(seen.size).toBe(105)
+  })
+})
+
 describe('view limits', () => {
+  test('hide the images of a deleted page', async () => {
+    const pageId = await page('staff:plans')
+    const { id } = await upload('plan.png', { pageId }, bea)
+    const plain = (await resolve(null, 'plan.png'))!.url
+    await world.core.pages.delete(ana, pageId, 'Spam')
+    expect(await fetch(plain)).toBeNull()
+    for (const actor of [null, bea]) {
+      expect(await resolve(actor, 'plan.png')).toBeNull()
+      expect((await files.list(actor, wikiId, {})).files).toEqual([])
+      await expect(files.versions(actor, id)).rejects.toEqual(problem('no-file'))
+      await expect(files.find(actor, wikiId, 'plan.png')).rejects.toEqual(problem('no-file'))
+      expect((await world.core.history.changes(actor, wikiId, {})).changes.filter(({ on }) => on === 'file')).toEqual([])
+    }
+    expect(await fetch((await resolve(ana, 'plan.png'))!.url)).toMatchObject({ public: false })
+    expect((await files.list(ana, wikiId, {})).files).toMatchObject([{ id }])
+    await world.core.pages.undelete(ana, pageId)
+    expect(await fetch(plain)).toMatchObject({ public: true })
+  })
+
   test('follow the page an image was uploaded for', async () => {
     const pageId = await page('staff:plans')
     const { id } = await upload('plan.png', { pageId })

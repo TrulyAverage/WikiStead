@@ -13,7 +13,7 @@ const NOT_ALLOWED = /[^\p{L}\p{M}\p{N}]+/gu
 const WORDS = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:-[\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*$/u
 
 /** Different spellings of the same text come out the same. Invisible joiners only change how letters look. */
-const fold = (text: string) => text.normalize('NFKC').toLowerCase().normalize('NFKC').replace(/[\u200c\u200d]/g, '')
+const fold = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\u200c\u200d]/g, '').normalize('NFKC')
 
 function readWords(text: string, length: number): string | null {
   const words = fold(text).replace(/[\s_\p{Pd}]+/gu, '-').replace(/^-|-$/g, '')

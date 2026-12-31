@@ -18,6 +18,7 @@ import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { countAttempt } from './rate-limits.ts'
 import { addContent, type Author, authorOf, countChange, findRevision, readContent, revise, type StoredContent } from './revise.ts'
 import { type Content, fingerprint } from './versions.ts'
+import type { License } from './wikis.ts'
 
 const { categories, files, pageContents, pages, redirects, revisions } = schema
 
@@ -29,6 +30,8 @@ export interface PageView extends PageRef, Content {
   revision: number
   changedAt: Date
   changedBy: Author
+  /** The license of this text, then those of earlier versions it may contain parts of. */
+  licenses: License[]
   can: Record<'edit' | 'rename' | 'delete' | 'upload' | 'moderate' | 'manage', boolean>
 }
 
@@ -114,10 +117,14 @@ export function createPages(context: Context, heavy: Heavy) {
 
   async function view(entry: PageEntry): Promise<PageView> {
     const { page, may } = entry
-    const [content, revision] = await Promise.all([readContent(db, page.contentId), findRevision(db, page.id, page.revision)])
+    const [content, revision, licenses] = await Promise.all([
+      readContent(db, page.contentId), findRevision(db, page.id, page.revision),
+      db.selectDistinct({ license: pageContents.license, current: eq(pageContents.id, page.contentId).mapWith(Boolean) }).from(pageContents).where(eq(pageContents.pageId, page.id)),
+    ])
     return {
       ...refOf(page), title: content.title, tags: content.tags, document: content.document,
       revision: page.revision, changedAt: page.changedAt, changedBy: authorOf(revision!.author),
+      licenses: [...new Set(licenses.sort((a, b) => Number(b.current) - Number(a.current)).map(({ license }) => license))],
       can: {
         edit: may('edit'), rename: may('rename'), delete: may('delete'), upload: may('upload'), moderate: may('moderate'), manage: may('manage'),
       },

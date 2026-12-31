@@ -13,7 +13,7 @@
 <div class="screen">
   <form class="narrow stack" method="post" {@attach submit()}>
     <h1>Delete {data.page.title}?</h1>
-    <p>Readers can no longer open the page or its history. You can bring it back from the list of deleted pages.</p>
+    <p>Readers can no longer open the page or its history. You can bring it back from the list of deleted pages. Images uploaded for this page are hidden with it, also where other pages show them.</p>
     <Problem result={form} fields={['summary']} />
     <input type="hidden" name="pageId" value={data.page.id}>
     <Field label="Reason" name="summary" value={form?.values?.summary ?? ''} result={form} maxlength={300} autocomplete="off" />
