@@ -38,7 +38,7 @@ async function published(page: Page): Promise<void> {
 for (const touch of [false, true]) {
   test(`a styled page without code, ${touch ? 'on a phone' : 'with the mouse'}`, async ({ app, browser, person }) => {
     test.slow()
-    const address = touch ? 'phone' : 'mouse'
+    const address = touch ? 'whole-touch' : 'whole-mouse'
     const signedIn = await person('ada', { editor: 'visual' })
     const context = await browser.newContext({ ...(touch ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {}), storageState: await signedIn.context().storageState() })
     const page = await context.newPage()

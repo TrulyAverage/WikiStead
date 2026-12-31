@@ -23,7 +23,7 @@ async function loadDraft(event: RequestEvent) {
   const empty: Draft = { pageId: '', base: '', own: '', address: '', title: '', text: '', tags: '', summary: '' }
   if (event.params.page === undefined) {
     const wiki = await core.wikis.open(actor, (await currentWiki(event)).id)
-    if (!wiki.can.create) error(403, { message: 'You may not create pages on this wiki.', code: 'not-allowed' })
+    if (!wiki.can.create && !wiki.block) error(403, { message: 'You may not create pages on this wiki.', code: 'not-allowed' })
     return { signIn, draft: empty, mayUpload: wiki.can.upload }
   }
 
@@ -52,16 +52,19 @@ async function loadDraft(event: RequestEvent) {
     }
   }
   if (found.kind === 'missing') {
-    if (!found.mayCreate) error(404, { message: 'There is no page at this address yet.', code: 'no-page', details: { mayCreate: false, page: formatPageName(address) } })
+    if (!found.mayCreate && !await isBlocked(event)) error(404, { message: 'There is no page at this address yet.', code: 'no-page', details: { mayCreate: false, page: formatPageName(address) } })
     const words = address.name.replaceAll('-', ' ')
     return { signIn, draft: { ...empty, address: formatPageName(address), title: words.charAt(0).toUpperCase() + words.slice(1) }, mayUpload: (await openWiki(event))?.can.upload ?? false }
   }
   const { page } = found
-  if (!page.can.edit) error(403, { message: 'You may not edit this page.', code: 'not-allowed' })
+  if (!page.can.edit && !await isBlocked(event)) error(403, { message: 'You may not edit this page.', code: 'not-allowed' })
   const own = page.waiting.find(({ kind }) => kind === 'edit')
   const draft = { ...empty, pageId: page.id, base: String(own?.base ?? page.revision), own: own ? writeSeen(own) : '', address: formatPageName(address), title: page.title, text: serializeMarkup(page.document, coreRegistry), tags: page.tags.join(', ') }
   return { signIn, draft, mayUpload: page.can.upload }
 }
+
+/** Someone who was blocked while writing can still open the screen, because their browser keeps the text for it. */
+const isBlocked = async (event: RequestEvent) => (await openWiki(event))?.block != null
 
 const save = async (event: RequestEvent, field: Fields) => {
   const { actor } = event.locals

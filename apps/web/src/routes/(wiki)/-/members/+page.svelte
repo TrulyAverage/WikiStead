@@ -52,7 +52,7 @@
         <tbody>
           {#each data.members as member (member.accountId)}
             <tr>
-              <td>{member.username}{member.accountId === data.own ? ' (you)' : ''}</td>
+              <td><a href="/-/person/{member.username}">{member.username}</a>{member.accountId === data.own ? ' (you)' : ''}</td>
               <td>
                 {#if member.mayGive.length > 0}
                   <form class="role" method="post" action="?/role" {@attach submit({ keep: true })}>

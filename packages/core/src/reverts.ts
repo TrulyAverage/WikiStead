@@ -28,6 +28,7 @@ export type LeftReason = 'changed-since' | 'address-taken' | 'hidden-version' | 
 
 export interface RevertItem {
   on: 'page' | 'file' | 'change'
+  id: string
   title: string
   address: string
   /** What the person had done, as kinds of revisions or events with commas between. */
@@ -200,7 +201,7 @@ export function createReverts(context: Context) {
 
   function describe({ subject, now, plan, reason }: Outcome): RevertItem {
     return {
-      on: subject.on, title: subject.title, address: subject.on === 'page' ? formatPageName(now) : subject.title, what: kinds(plan.work), deleted: now.deleted,
+      on: subject.on, id: subject.id, title: subject.title, address: subject.on === 'page' ? formatPageName(now) : subject.title, what: kinds(plan.work), deleted: now.deleted,
       ...(reason && { reason }), link: subject.on === 'page' && plan.from !== null ? { from: plan.from, to: now.number } : null,
     }
   }
@@ -385,13 +386,13 @@ export function createReverts(context: Context) {
       const mayUndo = !revert.undoneAt && !hidden && await judge(db, person, revert.wikiId, entry.role, revert.targetId).then(() => true, () => false)
       const items = [
         ...ofPages.filter(({ visible }) => visible).map(({ item, page, title }): { item: typeof item; view: RevertItem } => ({ item, view: {
-          on: 'page', title, address: formatPageName(page), what: item.what, deleted: page.deletedAt !== null, link: item.number ? { from: item.number - 1, to: item.number } : null,
+          on: 'page', id: page.id, title, address: formatPageName(page), what: item.what, deleted: page.deletedAt !== null, link: item.number ? { from: item.number - 1, to: item.number } : null,
         } })),
         ...ofFiles.filter(({ visible }) => visible).map(({ item, file }): { item: typeof item; view: RevertItem } =>
-          ({ item, view: { on: 'file', title: file.name, address: file.name, what: item.what, deleted: file.deletedAt !== null, link: null } })),
+          ({ item, view: { on: 'file', id: file.id, title: file.name, address: file.name, what: item.what, deleted: file.deletedAt !== null, link: null } })),
       ]
       const changes = ofChanges.filter(({ visible }) => visible).map(({ item, change }): { item: typeof item; view: RevertItem } => ({ item, view: {
-        on: 'change', title: change.content?.title ?? change.name, address: change.id, what: change.kind, deleted: false, link: null,
+        on: 'change', id: change.id, title: change.content?.title ?? change.name, address: change.name, what: change.kind, deleted: false, link: null,
       } }))
       const because = ({ item, view }: (typeof items)[number]): RevertItem => (item.reason ? { ...view, reason: item.reason as LeftReason } : view)
       return {

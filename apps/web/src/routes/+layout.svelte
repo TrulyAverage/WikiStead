@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte'
   import { page } from '$app/state'
   import '#lib/look/look.css'
+  import Day from '#lib/look/Day.svelte'
   import Menu from '#lib/look/Menu.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import { submit } from '#lib/submit.ts'
@@ -31,6 +32,7 @@
       {#if counts}
         <Menu label={numbered('Moderate', counts.waiting + counts.reports)}>
           <li><a href="/-/waiting" aria-current={current('/-/waiting')}>{numbered('Waiting', counts.waiting)}</a></li>
+          <li><a href="/-/blocks" aria-current={current('/-/blocks')}>Blocked people</a></li>
         </Menu>
       {:else if wiki.standing?.waits}
         <a href="/-/waiting" aria-current={current('/-/waiting')}>Your changes</a>
@@ -68,6 +70,12 @@
     {:else}
       <a class="button quiet" href="{data.siteUrl}/-/account">Send the mail again</a>
     {/if}
+  </Notice></aside>
+{/if}
+
+{#if wiki?.block}
+  <aside aria-label="You are blocked"><Notice>
+    <p>You are blocked on this wiki{#if wiki.block.until}{' '}until <Day date={wiki.block.until} />{/if}. Reason: {wiki.block.reason}</p>
   </Notice></aside>
 {/if}
 

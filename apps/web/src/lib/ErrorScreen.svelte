@@ -10,6 +10,8 @@
   const title = $derived(
     nowhere ? 'There is no wiki here yet'
     : error?.code === 'private' ? 'This wiki is private'
+    : error?.code === 'blocked' ? 'You are blocked on this wiki'
+    : error?.code === 'wiki-suspended' ? 'This wiki is suspended'
     : error?.code === 'wiki-pending' ? 'This wiki is waiting for approval'
     : error?.code === 'no-page' ? 'There is no page at this address yet'
     : page.status === 404 ? 'There is nothing at this address'
@@ -46,6 +48,10 @@
     {/if}
   {:else if error?.code === 'wiki-pending'}
     <p>The people who run this installation check new wikis before they open. Come back later.</p>
+  {:else if error?.code === 'wiki-suspended'}
+    <p>{error.details?.reason ? `The people who run this website suspended it. Reason: ${error.details.reason}` : 'The people who run this website suspended it.'}</p>
+  {:else if error?.code === 'blocked'}
+    <p>{error.message}</p>
   {:else if error?.code === 'no-page'}
     {#if error.details?.mayCreate}
       <a class="button" href={encodeURI(`/-/edit/${error.details.page}`)}>Create this page</a>

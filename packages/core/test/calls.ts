@@ -67,6 +67,7 @@ export const READS: Call[] = [
   ['files.find', (core, actor, { wikiId }) => core.files.find(actor, wikiId, 'a.png')],
   ['files.versions', (core, actor, { file }) => core.files.versions(actor, file)],
   ['files.resolve', (core, actor, { wikiId }) => core.files.resolve(actor, wikiId, ['a.png'])],
+  ['people.find', (core, actor, { wikiId, member }) => core.people.find(actor, wikiId, member.username)],
   ['members.list', (core, actor, { wikiId }) => core.members.list(actor, wikiId, {})],
 ]
 
