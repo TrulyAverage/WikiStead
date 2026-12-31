@@ -62,13 +62,13 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
   const environment = {
     ...process.env, NODE_ENV: 'production', PORT: String(port), HOST: '127.0.0.1', BASE_URL: url, DATABASE_URL: database.url,
     SMTP_URL: `smtp://127.0.0.1:${(smtp.server.address() as AddressInfo).port}`, MAIL_FROM: 'WikiStead <wiki@wikistead.localhost>',
-    FILES_DIR: files, SINGLE_WIKI: 'false', WIKI_LIMIT: '20', APPROVE_WIKIS: 'false', ...env,
+    FILES_DIR: files, SINGLE_WIKI: 'false', WIKI_LIMIT: '100', APPROVE_WIKIS: 'false', ...env,
   }
   const server = spawn('node', ['server.js'], { cwd: join(import.meta.dirname, '..'), env: environment, stdio: ['ignore', 'pipe', 'inherit'] })
   await started(server)
 
   const core = createCore({
-    db: database.db, mailer: { send: async () => {} }, baseUrl: new URL(url), singleWiki: env.SINGLE_WIKI === 'true', wikiLimit: 20, approveWikis: false,
+    db: database.db, mailer: { send: async () => {} }, baseUrl: new URL(url), singleWiki: env.SINGLE_WIKI === 'true', wikiLimit: 100, approveWikis: false,
     files: diskStore(files), uploadLimit: 10_000_000, wikiStorage: 1_000_000_000,
   })
   const app: App = {
@@ -201,7 +201,7 @@ export async function checkScreen(page: Page, name: string, except: string[] = [
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.html).join(' ')}`), name).toEqual([])
   const size = page.viewportSize()!
   await page.setViewportSize({ width: 320, height: 700 })
-  expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} at 320 pixels`).toBeLessThanOrEqual(320)
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `${name} at 320 pixels` }).toBeLessThanOrEqual(320)
   await page.setViewportSize(size)
 }
 

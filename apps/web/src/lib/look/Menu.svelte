@@ -6,6 +6,15 @@
 
   /** Closes the menu after a choice, with Escape, or when the focus or a click goes elsewhere. */
   function closing(menu: HTMLDetailsElement) {
+    const list = menu.querySelector('ul')!
+    /** Moves a list that would leave the screen on the right. */
+    const fit = () => {
+      list.style.left = '0'
+      const over = list.getBoundingClientRect().right + 8 - document.documentElement.clientWidth
+      if (menu.open && over > 0) list.style.left = `${-over}px`
+    }
+    menu.addEventListener('toggle', fit)
+    window.addEventListener('resize', fit)
     const leave = (event: Event) => { if (!event.composedPath().includes(menu)) menu.open = false }
     document.addEventListener('click', leave)
     document.addEventListener('focusin', leave)
@@ -16,6 +25,7 @@
     })
     menu.addEventListener('click', (event) => { if ((event.target as Element).closest('li')) menu.open = false })
     return () => {
+      window.removeEventListener('resize', fit)
       document.removeEventListener('click', leave)
       document.removeEventListener('focusin', leave)
     }

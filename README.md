@@ -5,10 +5,12 @@ A host for wikis whose pages can be styled without writing code, with the code s
 WikiStead is in early development. These parts work:
 
 - Accounts, wikis and members, with a choice of who may do what on a wiki, in a category or on a page.
-- Pages with info boxes, tabs, tables and images, written in Markdown with a preview. When two people edit a page at once, their changes are merged.
+- A visual editor for pages with info boxes, columns, tabs, tables and images. Colors, borders and widths are settings beside the page.
+- The same pages as code, in Markdown with a preview. You can switch while you write.
+- Merging, when two people edit a page at once.
 - Page history with comparing, restoring, renaming and deleting, and a list of recent changes.
 
-A visual editor, themes without code, tools against vandalism and the Wikidot importer are planned. There is no guide for running WikiStead in public yet.
+Themes without code, tools against vandalism and the Wikidot importer are planned. There is no guide for running WikiStead in public yet.
 
 ## Working on it
 

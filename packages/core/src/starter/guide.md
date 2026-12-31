@@ -10,19 +10,37 @@ The title is what readers see. The address can be shorter.
 
 ## Writing text
 
+**Edit** opens the page as readers see it. Click where you want to write and type.
+
+The bar above the text has bold, italic, links, lists and headings. To link to another page, select some words, choose **Link** and type a part of the page's title. A link can also lead to a page that nobody has written yet.
+
+## Boxes, columns and images
+
+Type `/` on an empty line, or choose **Add**, to see everything a page can have: boxes, info boxes, columns, tabs, tables, images, footnotes and more. Type a few letters to find one, such as `/tab`.
+
+:::infobox{title="Harrow Skerry" color="teal"}
+**Type:** Tidal island
+
+**Population:** 11
+:::
+
+Click an element to see its settings beside the page. The info box shown here has a title and the color teal. On a phone, **Settings** in the bar opens them.
+
+To move an element, drag the dots at its left edge, or choose **Move up** and **Move down** in its settings. Press Ctrl+Enter, or Command+Enter on a Mac, to go on writing below a box. **Undo** is Ctrl+Z, and **More** has a list of all keyboard shortcuts.
+
+## Writing code
+
+Every page is also a text with signs in it. **Code**, above the text, shows that text, and **Visual** goes back. You can switch while you write.
+
 | You type | You get |
 | - | - |
+| `## Heading` | a heading |
 | `**bold**` | **bold** |
 | `*italic*` | *italic* |
-| `~~struck out~~` | ~~struck out~~ |
 | `[the guide](/guide)` | [the guide](/guide) |
 | `:footnote[A side note.]` | a footnote:footnote[A side note.] |
 
-An empty line starts a new paragraph. `## Heading` starts a section, and `- ` at the start of a line makes a list.
-
-## Boxes and other elements
-
-An element begins with `:::` and its name, and ends with `:::` on a line of its own. Its settings stand in braces:
+An empty line starts a new paragraph. An element begins with `:::` and its name, has its settings in braces, and ends with `:::` on a line of its own:
 
 ```
 :::infobox{title="Harrow Skerry" color="teal"}
@@ -31,14 +49,6 @@ An element begins with `:::` and its name, and ends with `:::` on a line of its 
 **Population:** 11
 :::
 ```
-
-:::infobox{title="Harrow Skerry" color="teal"}
-**Type:** Tidal island
-
-**Population:** 11
-:::
-
-That makes the box shown here. The buttons above the text field insert the other elements with their settings filled in, among them columns, tabs, collapsible sections and images.
 
 ## Categories and tags
 
