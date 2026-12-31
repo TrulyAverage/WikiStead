@@ -7,6 +7,7 @@
   import Images from '#lib/edit/Images.svelte'
   import { type Kept, draftsOf } from '#lib/edit/drafts.ts'
   import type { Editor } from '#lib/edit/editor.ts'
+  import PreviewFrame from '#lib/edit/PreviewFrame.svelte'
   import Problems from '#lib/edit/Problems.svelte'
   import type { ELEMENTS } from '#lib/edit/samples.ts'
   import Toolbar from '#lib/edit/Toolbar.svelte'
@@ -181,7 +182,7 @@
         {#if ready}<button type="button" class="button quiet" onclick={() => { preview = null }}>Back to writing</button>{/if}
       </Notice>
       <h1 id="preview-title" tabindex="-1" {@attach (heading) => heading.focus()}>{preview.title || 'No title yet'}</h1>
-      <PageBody html={preview.html} css={preview.css} />
+      <PreviewFrame><PageBody html={preview.html} css={preview.css} /></PreviewFrame>
     </section>
   {/if}
 

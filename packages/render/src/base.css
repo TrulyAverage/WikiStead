@@ -9,6 +9,8 @@
   --ws-missing: #a3341f;
   --ws-neutral: #7b858d;
 
+  /* What the page looks like on phones depends on its own width, so that a preview can be narrower than the screen. */
+  container: ws-page / inline-size;
   color: var(--ws-ink);
   background: var(--ws-paper);
   font: 1.0625rem/1.6 system-ui, sans-serif;
@@ -187,7 +189,7 @@
 .ws-note a { padding-inline: 0.15em; }
 .ws-notes { clear: both; margin-top: 2.5rem; padding-top: 1rem; font-size: 0.9375rem; border-top: 1px solid var(--ws-line); }
 
-@media (max-width: 640px) {
+@container ws-page (max-width: 600px) {
   .ws-page .ws-phone-hide { display: none; }
   .ws-page .ws-phone-stack:not(.ws-natural) { width: auto; }
   .ws-page .ws-infobox.ws-phone-stack { float: none; margin-inline: 0; }

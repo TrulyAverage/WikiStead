@@ -2,8 +2,9 @@ import {
   normalizeDocument, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type Settings, type TextNode,
 } from '@wikistead/document'
 import { escapeHtml, openTag, tag } from './html.ts'
+import { elementLook, settingsOf } from './look.ts'
 import { createSlugger, slugify } from './slugs.ts'
-import { styleClasses, StyleSheet } from './styles.ts'
+import { StyleSheet } from './styles.ts'
 
 export interface RenderOptions {
   registry: ElementRegistry
@@ -63,7 +64,7 @@ class Renderer {
   }
 
   private block(node: ElementNode): string {
-    const settings = this.settingsOf(node)
+    const settings = settingsOf(node, this.options.registry)
     const children = node.children ?? []
     switch (node.type) {
       case 'paragraph':
@@ -88,26 +89,26 @@ class Renderer {
       case 'table':
         return this.table(children as ElementNode[])
       case 'image':
-        return this.figure(settings)
+        return this.figure(node, settings)
       case 'gallery':
-        return tag('div', { class: this.classes('ws-gallery', settings) }, this.blocks(children))
+        return tag('div', { class: this.classes(node) }, this.blocks(children))
       case 'columns':
-        return tag('div', { class: this.classes('ws-columns', settings) }, this.columns(children as ElementNode[]))
+        return tag('div', { class: this.classes(node) }, this.columns(children as ElementNode[]))
       case 'box':
-        return tag('div', { class: this.classes('ws-box', settings) }, title(settings) + this.blocks(children))
+        return tag('div', { class: this.classes(node) }, title(settings) + this.blocks(children))
       case 'infobox': {
         const image = settings.image ? this.image(String(settings.image), String(settings.title)) : ''
-        const attributes = { class: this.classes('ws-infobox', settings), 'aria-label': String(settings.title) || undefined }
+        const attributes = { class: this.classes(node), 'aria-label': String(settings.title) || undefined }
         return tag('aside', attributes, title(settings) + image + this.blocks(children))
       }
       case 'tabs': {
         const tabs = (children as ElementNode[]).map((tab) =>
           tag('section', { class: 'ws-tab' }, title(tab.settings ?? {}) + this.blocks(tab.children)))
-        return tag('div', { class: this.classes('ws-tabs', settings) }, tabs.join(''))
+        return tag('div', { class: this.classes(node) }, tabs.join(''))
       }
       case 'collapsible': {
         const summary = tag('summary', {}, escapeHtml(String(settings.title)))
-        const attributes = { class: this.classes('ws-collapsible', settings), open: settings.open === true }
+        const attributes = { class: this.classes(node), open: settings.open === true }
         return tag('details', attributes, summary + this.blocks(children))
       }
       case 'toc':
@@ -117,22 +118,13 @@ class Renderer {
     }
   }
 
-  /** All settings of an element, with defaults filled in. */
-  private settingsOf(node: ElementNode): Settings {
-    const declared = Object.entries(this.options.registry.get(node.type)?.settings ?? {})
-    return { ...Object.fromEntries(declared.map(([name, { default: value }]) => [name, value])), ...node.settings }
-  }
-
-  private classes(name: string, settings: Settings): string {
-    return [name, ...styleClasses(settings, this.sheet)].join(' ')
+  private classes(node: ElementNode, naturalWidth?: number): string {
+    return elementLook(node, this.options.registry, naturalWidth)
+      .map((part) => (typeof part === 'string' ? part : this.sheet.add(`${part.property}:${part.value}`))).join(' ')
   }
 
   private columns(nodes: ElementNode[]): string {
-    return nodes.map((node) => {
-      const width = node.settings?.width
-      const classes = width ? `ws-column ws-fixed ${this.sheet.add(`width:${width}`)}` : 'ws-column'
-      return tag('div', { class: classes }, this.blocks(node.children))
-    }).join('')
+    return nodes.map((node) => tag('div', { class: this.classes(node) }, this.blocks(node.children))).join('')
   }
 
   private table(rows: ElementNode[]): string {
@@ -148,11 +140,8 @@ class Renderer {
     return tag('div', { class: 'ws-table', tabindex: 0, role: 'region', 'aria-label': 'Table' }, tag('table', {}, content))
   }
 
-  private figure(settings: Settings): string {
-    const file = this.options.resolveFile(String(settings.file))
-    // Without a width setting the figure takes the width of its picture, so that a long caption cannot widen it.
-    const natural = !settings.width && file !== null
-    const classes = this.classes('ws-image', settings) + (natural ? ` ws-natural ${this.sheet.add(`width:${file.width}px`)}` : '')
+  private figure(node: ElementNode, settings: Settings): string {
+    const classes = this.classes(node, this.options.resolveFile(String(settings.file))?.width)
     const caption = settings.caption ? tag('figcaption', {}, escapeHtml(String(settings.caption))) : ''
     const image = this.image(String(settings.file), String(settings.alt))
     return tag('figure', { class: classes }, image + caption)
