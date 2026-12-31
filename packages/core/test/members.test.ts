@@ -248,7 +248,7 @@ describe('who may do what', () => {
       await world.db.delete(schema.joinRequests)
       await world.db.insert(schema.joinRequests).values({ wikiId: wiki, accountId: target.accountId })
     }
-    const settings = async () => ({ name: 'Skerry', description: '', lettering: 'wide', license: 'cc0-1.0', joinPolicy: 'request', permissions: PRESETS.members.permissions,
+    const settings = async () => ({ name: 'Skerry', description: '', lettering: 'wide', license: 'cc0-1.0', joinPolicy: 'request', approvals: 0, permissions: PRESETS.members.permissions,
       version: (await world.db.select().from(schema.wikis))[0]!.settingsVersion })
     const { core } = world
 

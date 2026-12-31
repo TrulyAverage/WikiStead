@@ -12,7 +12,9 @@ import type { PageEntryInList } from './pages.ts'
 import { can } from './permissions.ts'
 import { Problem } from './problem.ts'
 import { type Author, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
+import { waits } from './standing.ts'
 import type { Comparison, Content } from './versions.ts'
+import { submitRestored } from './waiting.ts'
 
 const { accounts, categories, files, fileVersions, pageContents, pages, revisions } = schema
 
@@ -104,20 +106,24 @@ export function createHistory(context: Context, heavy: Heavy) {
     },
 
     /** Brings an old version back as a new revision. `base` is the revision the person saw as the current one. */
-    async restore(actor: Actor | null, pageId: string, number: number, input: { summary: string; base: number }): Promise<{ revision: number }> {
+    async restore(actor: Actor | null, pageId: string, number: number, input: { summary: string; base: number }): Promise<{ revision: number; waiting: boolean }> {
       const summary = checkSummary(input.summary)
       const entry = await enterPage(db, actor, pageId, 'edit')
       const person = requireVerified(actor)
       await countChange(context, person, entry)
       return db.transaction(async (tx) => {
         await holdPerson(tx, entry.wiki.id, person.accountId, 'change')
-        const { page } = await enterPage(tx, actor, pageId, 'edit', { lock: true })
+        const { page, ...now } = await enterPage(tx, actor, pageId, 'edit', { lock: true })
         const found = await findRevision(tx, pageId, number)
         if (!found) throw new Problem('no-revision', 'This page has no such version.')
         if (found.content.hidden) throw new Problem('hidden', 'This version is hidden. A moderator has to show it again before it can be restored.')
         if (input.base !== page.revision) throw new Problem('conflict', 'Someone else changed this page in the meantime. Look at the newest version first.')
-        if (found.content.id === page.contentId) return { revision: page.revision }
-        return { revision: await revise(context, tx, person, page, { kind: 'restore', summary, contentId: found.content.id, restoredFrom: number }) }
+        if (found.content.id === page.contentId) return { revision: page.revision, waiting: false }
+        if (await waits(tx, now, person.accountId)) {
+          await submitRestored(context, tx, page, person.accountId, found.content, summary)
+          return { revision: page.revision, waiting: true }
+        }
+        return { revision: await revise(context, tx, person, page, { kind: 'restore', summary, contentId: found.content.id, restoredFrom: number }), waiting: false }
       })
     },
 

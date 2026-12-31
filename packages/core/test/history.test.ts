@@ -60,10 +60,10 @@ describe('history', () => {
     const id = await write('tides', ['1', '2', '3', '4', '5'])
     await expect(history.restore(null, id, 2, { summary: '', base: 5 })).rejects.toEqual(problem('signed-out'))
     await expect(history.restore(bea, id, 2, { summary: '', base: 4 })).rejects.toEqual(problem('conflict'))
-    expect(await history.restore(bea, id, 2, { summary: 'Better', base: 5 })).toEqual({ revision: 6 })
+    expect(await history.restore(bea, id, 2, { summary: 'Better', base: 5 })).toEqual({ revision: 6, waiting: false })
     expect(textsOf(await history.read(ana, id, 6))).toEqual(['2'])
     expect((await history.list(ana, id)).revisions[0]).toMatchObject({ number: 6, kind: 'restore', restoredFrom: 2, summary: 'Better', author: { name: 'bea' } })
-    expect(await history.restore(bea, id, 2, { summary: '', base: 6 })).toEqual({ revision: 6 })
+    expect(await history.restore(bea, id, 2, { summary: '', base: 6 })).toEqual({ revision: 6, waiting: false })
   })
 })
 

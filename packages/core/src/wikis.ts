@@ -6,6 +6,7 @@ import { checkAddress, checkLine } from './names.ts'
 import { addStarterPages } from './pages.ts'
 import { type Action, ACTIONS, can, checkPermissions, type JoinPolicy, type MemberRole, type Permissions, PRESETS, type Role } from './permissions.ts'
 import { invalid, Problem } from './problem.ts'
+import { type Standing, standingOf } from './standing.ts'
 
 const { accounts, blocks, members, wikis } = schema
 
@@ -39,6 +40,8 @@ export interface WikiView extends WikiRef {
   requested: boolean
   /** Why this person may not take part, if they are blocked. */
   block: Block | null
+  /** Null for people whose work never waits here. */
+  standing: Standing | null
   can: Record<Action, boolean>
 }
 
@@ -48,6 +51,8 @@ export interface WikiSettings {
   lettering: Lettering
   license: License
   joinPolicy: JoinPolicy
+  /** How many edits of a new member a moderator has to approve. Zero lets everything through. */
+  approvals: number
   permissions: Permissions
   version: number
 }
@@ -56,7 +61,7 @@ const refOf = ({ id, address, status, contentLicense }: Pick<WikiRow, 'id' | 'ad
   ({ id, address, status, license: contentLicense })
 const settingsOf = (wiki: WikiRow): WikiSettings => ({
   name: wiki.name, description: wiki.description, lettering: wiki.lettering as Lettering, license: wiki.contentLicense, joinPolicy: wiki.joinPolicy,
-  permissions: wiki.permissions, version: wiki.settingsVersion,
+  approvals: wiki.approvals, permissions: wiki.permissions, version: wiki.settingsVersion,
 })
 
 function checkLicense(value: string): License {
@@ -121,6 +126,7 @@ export function createWikis(context: Context) {
       const { name, description, lettering, joinPolicy } = settingsOf(wiki)
       return {
         ...refOf(wiki), name, description, lettering, joinPolicy, role, member, block,
+        standing: actor ? await standingOf(db, wiki, role, actor.accountId) : null,
         requested: !member && await hasRequested(db, wiki, actor),
         can: Object.fromEntries(ACTIONS.map((action) => [action, can(role, action, wiki.permissions)])) as Record<Action, boolean>,
       }
@@ -146,7 +152,7 @@ export function createWikis(context: Context) {
 
     /** Saves settings. `version` is the one the form was opened with, so that nobody's change is overwritten unseen. */
     async updateSettings(actor: Actor | null, wikiId: string, input: {
-      name: string; description: string; lettering: string; license: string; joinPolicy: string; permissions: unknown; version: number
+      name: string; description: string; lettering: string; license: string; joinPolicy: string; approvals: number; permissions: unknown; version: number
     }): Promise<void> {
       await db.transaction(async (tx) => {
         const { wiki } = await enter(tx, actor, wikiId, 'manage', { lock: true })
@@ -158,19 +164,21 @@ export function createWikis(context: Context) {
         const joinPolicy = JOIN_POLICIES.find((policy) => policy === input.joinPolicy)
         if (!lettering) throw invalid('lettering', 'Choose one of the styles.')
         if (!joinPolicy) throw invalid('joinPolicy', 'Choose how people join.')
+        if (!Number.isInteger(input.approvals) || input.approvals < 0 || input.approvals > 50) throw invalid('approvals', 'Choose a number from 0 to 50.')
         const after = {
           name: checkLine('name', input.name, { min: 1, max: 80 }),
           description: checkLine('description', input.description, { min: 0, max: 300 }),
           lettering,
           license: checkLicense(input.license),
           joinPolicy,
+          approvals: input.approvals,
           permissions: checkPermissions(input.permissions),
         }
         const { license: contentLicense, ...rest } = after
         await tx.update(wikis).set({ ...rest, contentLicense, settingsVersion: before.version + 1 }).where(eq(wikis.id, wikiId))
 
         const changes: Record<string, unknown> = {}
-        for (const key of ['name', 'description', 'lettering', 'license', 'joinPolicy'] as const) {
+        for (const key of ['name', 'description', 'lettering', 'license', 'joinPolicy', 'approvals'] as const) {
           if (before[key] !== after[key]) changes[key] = [before[key], after[key]]
         }
         for (const action of ACTIONS) {

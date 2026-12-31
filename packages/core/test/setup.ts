@@ -26,9 +26,14 @@ export interface World {
   close(): Promise<void>
 }
 
-/** A core on its own database, with a clock and a mailbox the test controls. */
-export async function createWorld(options: Partial<CoreOptions> = {}): Promise<World> {
+/**
+ * A core on its own database, with a clock and a mailbox the test controls. With `approval`, new wikis let work by
+ * newcomers wait, as they do outside of tests.
+ */
+export async function createWorld({ approval = false, ...options }: Partial<CoreOptions> & { approval?: boolean } = {}): Promise<World> {
   const database = await createTestDatabase()
+  // Most tests are about something else, so work by newcomers does not wait there.
+  if (!approval) await database.db.execute('alter table wikis alter column approvals set default 0')
   const mails: Mail[] = []
   const folder = await mkdtemp(join(tmpdir(), 'wikistead-files-'))
   let clock = Date.now()

@@ -31,6 +31,7 @@ export const CHANGES: Call[] = [
   ['history.restore', (core, actor, { page }) => core.history.restore(actor, page, 1, { summary: '', base: 2 })],
   ['history.hide', (core, actor, { page }) => core.history.hide(actor, page, 1, { content: true, summary: false, reason: 'x' })],
   ['files.upload', async (core, actor, { wikiId }) => core.files.upload(actor, wikiId, { pageId: null, name: 'b.png', description: '', data: await picture, replace: false })],
+  ['waiting.declineAll', (core, actor, { wikiId, member }) => core.waiting.declineAll(actor, wikiId, member.accountId, '')],
   ['files.restore', (core, actor, { file }) => core.files.restore(actor, file, 1)],
   ['files.delete', (core, actor, { file }) => core.files.delete(actor, file)],
   ['members.setRole', (core, actor, { wikiId, member }) => core.members.setRole(actor, wikiId, member.accountId, 'trusted')],

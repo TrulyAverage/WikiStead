@@ -84,7 +84,7 @@ describe('creating a wiki', () => {
 
 describe('settings', () => {
   const settings = (more: object = {}) => ({
-    name: 'Skerry', description: 'An island', lettering: 'wide', license: 'cc-by-4.0', joinPolicy: 'automatic', permissions: PRESETS.open.permissions, version: 1, ...more,
+    name: 'Skerry', description: 'An island', lettering: 'wide', license: 'cc-by-4.0', joinPolicy: 'automatic', approvals: 5, permissions: PRESETS.open.permissions, version: 1, ...more,
   })
 
   test('are saved and logged', async () => {
@@ -93,7 +93,7 @@ describe('settings', () => {
     await world.core.wikis.updateSettings(ana, id, settings())
     expect(await world.core.wikis.open(null, id)).toMatchObject({ name: 'Skerry', description: 'An island', lettering: 'wide', joinPolicy: 'automatic' })
     expect(await world.db.select().from(schema.moderationLog)).toEqual([
-      expect.objectContaining({ action: 'settings', actorId: ana.accountId, details: expect.objectContaining({ name: ['The skerry', 'Skerry'] }) }),
+      expect.objectContaining({ action: 'settings', actorId: ana.accountId, details: expect.objectContaining({ name: ['The skerry', 'Skerry'], approvals: [0, 5] }) }),
     ])
   })
 
@@ -113,7 +113,7 @@ describe('settings', () => {
     const { id } = await create(ana)
     const wrong: [string, object][] = [
       ['name', { name: '' }], ['description', { description: 'x'.repeat(301) }], ['lettering', { lettering: 'comic' }],
-      ['joinPolicy', { joinPolicy: 'never' }], ['edit', { permissions: { ...PRESETS.open.permissions, edit: 'visitor' } }],
+      ['joinPolicy', { joinPolicy: 'never' }], ['approvals', { approvals: 51 }], ['approvals', { approvals: -1 }], ['approvals', { approvals: 1.5 }], ['edit', { permissions: { ...PRESETS.open.permissions, edit: 'visitor' } }],
     ]
     for (const [field, more] of wrong) {
       await expect(world.core.wikis.updateSettings(ana, id, settings(more)), field).rejects.toEqual(problem('invalid', { field }))

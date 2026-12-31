@@ -15,6 +15,7 @@ import { createPages } from './pages.ts'
 import { describe } from './problem.ts'
 import { countAttempt } from './rate-limits.ts'
 import { createSessions } from './sessions.ts'
+import { createWaiting, forgetDeclined } from './waiting.ts'
 import { createWikis } from './wikis.ts'
 
 export type { Block } from './access.ts'
@@ -32,6 +33,8 @@ export type { Change, FileChange, PageChange, RevisionView } from './history.ts'
 export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
+export type { Standing } from './standing.ts'
+export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
 export { type Lettering, LETTERINGS, type License, LICENSES, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
 
@@ -68,6 +71,7 @@ export function createCore(options: CoreOptions) {
     members: createMembers(context),
     blocks: createBlocks(context),
     pages,
+    waiting: createWaiting(context, saving, reading),
     history: createHistory(context, reading),
     files,
     operator: createOperator(context),
@@ -92,6 +96,7 @@ export function createCore(options: CoreOptions) {
       await context.db.delete(sessions).where(lte(sessions.expiresAt, now))
       await context.db.delete(accounts).where(and(isNull(accounts.emailVerifiedAt), isNull(accounts.deletedAt), lte(accounts.createdAt, later(context, -UNCONFIRMED_LIFETIME))))
       await context.db.delete(blocks).where(lte(blocks.expiresAt, later(context, -DAY)))
+      await forgetDeclined(context)
       await removeDiscarded(context)
     },
 

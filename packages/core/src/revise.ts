@@ -8,6 +8,7 @@ import { can } from './permissions.ts'
 import { countAttempt } from './rate-limits.ts'
 import type { Entry } from './access.ts'
 import type { Content } from './versions.ts'
+import type { License } from './wikis.ts'
 import { DAY, MINUTE } from './context.ts'
 
 const { accounts, pageContents, pages, revisions } = schema
@@ -45,19 +46,19 @@ export async function findRevision(queries: Queries, pageId: string, number: num
   return row ? { ...row, content: storedContent(row.content) } : null
 }
 
-export async function addContent(queries: Queries, pageId: string, { title, tags, document }: Content, id: string = randomUUID()): Promise<string> {
+export async function addContent(queries: Queries, pageId: string, { title, tags, document }: Content, { id = randomUUID() as string, license }: { id?: string; license?: License } = {}): Promise<string> {
   await queries.insert(pageContents).values({
     id, pageId, title, tags, document,
-    license: sql`(select w.content_license from wikis w join pages p on p.wiki_id = w.id where p.id = ${pageId})`,
+    license: license ?? sql`(select w.content_license from wikis w join pages p on p.wiki_id = w.id where p.id = ${pageId})`,
   })
   return id
 }
 
 /** Adds a revision and makes it the current one. The page has to be locked. */
-export async function revise(context: Context, queries: Queries, actor: Actor, page: PageRow, change: {
-  kind: RevisionKind; summary: string; contentId?: string; address?: PageName; restoredFrom?: number; deletedAt?: Date | null
+export async function revise(context: Context, queries: Queries, author: Pick<Actor, 'accountId'>, page: PageRow, change: {
+  kind: RevisionKind; summary: string; contentId?: string; address?: PageName; restoredFrom?: number; deletedAt?: Date | null; approvedBy?: string
 }): Promise<number> {
-  const { kind, summary, restoredFrom } = change
+  const { kind, summary, restoredFrom, approvedBy } = change
   const { category, name } = change.address ?? page
   const number = page.revision + 1
   const contentId = change.contentId ?? page.contentId
@@ -65,7 +66,7 @@ export async function revise(context: Context, queries: Queries, actor: Actor, p
   const deletedAt = change.deletedAt === undefined ? page.deletedAt : change.deletedAt
   await queries.update(pages).set({ category, name, contentId, revision: number, changedAt: at, deletedAt }).where(eq(pages.id, page.id))
   await queries.insert(revisions).values({
-    wikiId: page.wikiId, pageId: page.id, number, kind, contentId, category, name, authorId: actor.accountId, summary, restoredFrom, deleted: deletedAt !== null, createdAt: at,
+    wikiId: page.wikiId, pageId: page.id, number, kind, contentId, category, name, authorId: author.accountId, approvedBy, summary, restoredFrom, deleted: deletedAt !== null, createdAt: at,
   })
   return number
 }
