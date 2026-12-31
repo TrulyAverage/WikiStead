@@ -7,6 +7,7 @@ import type { Node, Schema } from 'prosemirror-model'
 import { type Command, EditorState, NodeSelection, Plugin, Selection, TextSelection, type Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
 import { Assets, type Ask } from './assets.ts'
+import { clipboard } from './clipboard.ts'
 import { currentElement, describeMove, elementsAround, moveElement } from './commands.ts'
 import { type FromEditor, fromEditor, toEditor } from './convert.ts'
 import { handle } from './handle.ts'
@@ -14,6 +15,7 @@ import { addBelow, KEYS, textIn } from './keys.ts'
 import { createSchema, settingsIn } from './schema.ts'
 import { keepShape } from './shape.ts'
 import { insertMenu, type InsertMenu } from './insert-menu.ts'
+import { clearCells } from './tables.ts'
 import { typing } from './typing.ts'
 import { overview, tabs, views } from './views.ts'
 
@@ -48,6 +50,8 @@ export interface VisualOptions {
   link(): void
   /** Tells people who cannot see the page what happened. */
   say(text: string): void
+  /** Something the person should know, such as that a pasted image was left out. */
+  notice(text: string): void
   /** The list that `/` opens has to be shown, changed or closed. */
   menu(menu: InsertMenu | null): void
   /** They want an image or gallery and have to choose the image. */
@@ -116,7 +120,7 @@ const hints = new Plugin({
 const typeInside = new Plugin({
   props: {
     handleTextInput(view, _, __, text) {
-      if (!leaveNodeSelection(view)) return false
+      if (!leaveNodeSelection(view) && !clearCells(view.state, view.dispatch)) return false
       view.dispatch(view.state.tr.insertText(text))
       return true
     },
@@ -152,14 +156,7 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
   const selected = () => options.selected(elementsAround(view.state).map(({ type, position }) => ({
     type, position, label: registry.get(type)!.label, settings: settingsIn(view.state.doc.nodeAt(position)!),
   })), view.state.selection instanceof NodeSelection)
-  /** Takes over if someone pastes or drops an image. Text that comes along, as from a spreadsheet, wins. */
-  const takeImage = (data: DataTransfer | null) => {
-    const image = [...data?.files ?? []].find(({ type }) => type.startsWith('image/'))
-    if (!image || data!.types.includes('text/plain') || data!.types.includes('text/html')) return false
-    options.image(image)
-    return true
-  }
-
+  const clips = clipboard(options)
   const move = (direction: 'up' | 'down', at?: number): Command => (state, dispatch) => {
     const position = at ?? currentElement(state)
     if (position === null) return false
@@ -192,13 +189,11 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       if (tr.getMeta('added') === 'footnote') setTimeout(options.note)
       if (tr.docChanged || !before.selection.eq(view.state.selection)) selected()
     },
-    handlePaste: (_, event) => takeImage(event.clipboardData),
     handleDrop(view, event, _, moved) {
-      if (moved) return false
+      if (moved || !event.dataTransfer) return false
       const place = view.posAtCoords({ left: event.clientX, top: event.clientY })
-      if (!takeImage(event.dataTransfer)) return false
       if (place) view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(place.pos))))
-      return true
+      return clips.drop(view, event.dataTransfer)
     },
     handleKeyDown(view, event) {
       const { selection } = view.state
@@ -223,6 +218,13 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       return false
     },
     handleDOMEvents: {
+      copy: clips.copy,
+      cut: clips.cut,
+      paste: clips.paste,
+      keydown(_, event) {
+        clips.keydown(event)
+        return false
+      },
       dragstart(_, event) {
         // Selected text can be dragged. Elements have their handle, which knows where they fit.
         if (event.target instanceof Element) event.preventDefault()
@@ -243,6 +245,14 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       },
     },
   })
+
+  // With an image selected, browsers send these to the body, although the text has the focus.
+  const outside = new AbortController()
+  for (const type of ['copy', 'cut', 'paste'] as const) {
+    document.addEventListener(type, (event) => {
+      if (document.activeElement === view.dom && !view.dom.contains(event.target as Element)) clips[type](view, event)
+    }, { signal: outside.signal })
+  }
 
   /** The cursor in the text of an element, or the element itself if it has none. */
   const placeAt = (doc: Node, position: number): Selection => {
@@ -293,6 +303,7 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
     can: (command) => command(view.state),
     focus: () => view.focus(),
     destroy() {
+      outside.abort()
       assets.close()
       view.destroy()
     },

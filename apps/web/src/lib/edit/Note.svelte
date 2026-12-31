@@ -13,7 +13,7 @@
 
   function host(element: HTMLElement) {
     const { view, assets } = untrack(() => writing.visual!)
-    const created = createNoteEditor(element, view, assets, { label: 'Text of the footnote', changed: () => { version++ }, link: () => link(created.view) })
+    const created = createNoteEditor(element, view, assets, { label: 'Text of the footnote', changed: () => { version++ }, link: () => link(created.view), notice: (text) => { writing.note = text } })
     note = created
     return () => {
       created.destroy()

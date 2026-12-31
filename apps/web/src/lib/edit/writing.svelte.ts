@@ -216,6 +216,7 @@ export class Writing {
         lookUp, image: this.options.image, title: this.options.title, pick: this.options.pick, note: this.options.note, link: this.options.link,
         menu: (menu) => { this.menu = menu },
         changed: () => this.edited('visual'),
+        notice: (text) => { this.note = text },
         say: (text) => { this.said = text },
         selected: (elements, chosen) => {
           this.selected = elements

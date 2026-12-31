@@ -1,11 +1,12 @@
 <script lang="ts">
   import { coreRegistry, type SettingValue } from '@wikistead/document'
-  import { addChild, changeSettings, duplicateElementAt, insertNodes, moveElement, removeElementAt, removeInline } from '@wikistead/editor'
+  import { addChild, changeSettings, duplicateElementAt, insertNodes, moveElement, placeInTable, removeElementAt, removeInline } from '@wikistead/editor'
   import type { SelectedElement, VisualEditor } from '@wikistead/editor/visual'
   import { colorWarning } from '@wikistead/render'
   import { tick } from 'svelte'
   import Note from './Note.svelte'
   import Setting from './Setting.svelte'
+  import Table from './Table.svelte'
   import type { Writing } from './writing.svelte.ts'
 
   type EditorView = VisualEditor['view']
@@ -26,11 +27,13 @@
   let open = $state(false)
 
   const settingsOf = (type: string) => Object.entries(coreRegistry.get(type)!.settings)
+  const table = $derived(writing.version >= 0 && writing.visual ? placeInTable(writing.visual.view.state) : null)
   /** The selected element, or else the closest one around the cursor that has something to set. */
   const current: SelectedElement | undefined = $derived(writing.chosen
     ? writing.selected.at(-1)
-    : writing.selected.findLast(({ type }) => settingsOf(type).length > 0) ?? writing.selected.at(-1))
-  const declared = $derived(current ? settingsOf(current.type) : [])
+    : writing.selected.findLast(({ type }) => (table ? type === 'table' : settingsOf(type).length > 0)) ?? writing.selected.at(-1))
+  // How a cell is aligned belongs to its column.
+  const declared = $derived(current && current.type !== 'tableCell' ? settingsOf(current.type) : [])
   const mayMove = $derived(current !== undefined && !PARTS_OF_TABLES.includes(current.type) && coreRegistry.get(current.type)!.placement !== 'inline')
 
   /** The kind of part that can be added here, such as another tab. */
@@ -109,9 +112,10 @@
     {/key}
   {:else if current?.type === 'footnote' && writing.chosen}
     {#key current.position}<Note {writing} {link} />{/key}
-  {:else}
+  {:else if !table}
     <p class="help">Select a box, an image or another element to change how it looks.</p>
   {/if}
+  {#if table && current?.type !== 'footnote'}<Table {writing} place={table} />{/if}
   {#if current}
     <div class="actions" role="group" aria-label="Change {current.label.toLowerCase()}">
       {#if part}<button type="button" class="button quiet" onclick={addPart}>Add {part.label.toLowerCase()}</button>{/if}

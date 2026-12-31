@@ -36,6 +36,8 @@
     "prosemirror-view": "^1.46.0"
   },
   "devDependencies": {
-    "fast-check": "^5.0.1"
+    "@types/jsdom": "^30.0.0",
+    "fast-check": "^5.0.1",
+    "jsdom": "^31.3.0"
   }
 }

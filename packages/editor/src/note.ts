@@ -5,6 +5,7 @@ import { type Command, EditorState, NodeSelection, type Transaction } from 'pros
 import { StepMap } from 'prosemirror-transform'
 import { EditorView } from 'prosemirror-view'
 import type { Assets } from './assets.ts'
+import { clipboard } from './clipboard.ts'
 import { insertElement, toggleMark } from './commands.ts'
 import { linkView } from './views.ts'
 
@@ -19,13 +20,14 @@ export interface NoteEditor {
  * Edits the text of the selected footnote. Its changes become changes of the page, so both share what can be undone.
  * `changed` is called after every change and movement of the cursor.
  */
-export function createNoteEditor(host: HTMLElement, outer: EditorView, assets: Assets, options: { label: string; changed(): void; link(): void }): NoteEditor {
+export function createNoteEditor(host: HTMLElement, outer: EditorView, assets: Assets, options: { label: string; changed(): void; link(): void; notice(text: string): void }): NoteEditor {
   const selected = (): { node: Node; position: number } | null => {
     const { selection } = outer.state
     return selection instanceof NodeSelection && selection.node.type.name === 'footnote' ? { node: selection.node, position: selection.from } : null
   }
   const onPage = (command: Command): Command => () => command(outer.state, outer.dispatch)
   let started = false
+  const clips = clipboard(options)
   const view = new EditorView({ mount: host.appendChild(document.createElement('div')) }, {
     state: EditorState.create({
       doc: selected()!.node,
@@ -44,6 +46,13 @@ export function createNoteEditor(host: HTMLElement, outer: EditorView, assets: A
     attributes: { class: 'ws-page note', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, spellcheck: 'true' },
     markViews: { linkMark: (mark) => linkView(mark, assets) },
     handleDOMEvents: {
+      copy: clips.copy,
+      cut: clips.cut,
+      paste: clips.paste,
+      keydown(_, event) {
+        clips.keydown(event)
+        return false
+      },
       click: (_, event) => {
         if ((event.target as Element).closest('a')) event.preventDefault()
         return false

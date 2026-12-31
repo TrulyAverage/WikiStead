@@ -87,6 +87,11 @@ test('every setting of every element has a control', async ({ app, person }) => 
     await expect(settings(page).getByRole('heading', { name: label, exact: true })).toBeVisible()
     for (const declaration of Object.values(declared)) {
       const name = declaration.label
+      // Alignment belongs to a whole column.
+      if (type === 'tableCell') {
+        await expect(settings(page).getByLabel('Alignment of the column')).toBeVisible()
+        continue
+      }
       const roles = { text: 'textbox', number: 'spinbutton', toggle: 'checkbox', color: 'group', length: 'textbox', image: 'group' } as const
       const role = declaration.kind === 'choice' ? 'group' : roles[declaration.kind]
       await expect(settings(page).getByRole(role, { name, exact: true }), `${type}: ${name}`).toBeVisible()

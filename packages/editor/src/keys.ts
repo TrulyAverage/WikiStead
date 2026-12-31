@@ -5,6 +5,7 @@ import { splitListItem } from 'prosemirror-schema-list'
 import { type Command, NodeSelection, Selection, TextSelection } from 'prosemirror-state'
 import { indent, insertElement, outdent, selectAround, setBlock, toggleMark } from './commands.ts'
 import { registryOf } from './schema.ts'
+import { clearCells, nextRow, stepCell, stepRow } from './tables.ts'
 
 /** Leaves a box or list from an empty last paragraph. In the middle, a new line must not cut the element in two. */
 const leaveContainer: Command = (state, dispatch, view) => {
@@ -78,22 +79,29 @@ function depthOf($position: ResolvedPos, type: string): number {
   return -1
 }
 
+/** Between cells and out of the table, from the edge of the text in a cell. */
+const throughCells = (key: 'up' | 'down' | 'left' | 'right'): Command => (state, dispatch, view) => {
+  const { selection } = state
+  if (!(selection instanceof TextSelection) || !selection.empty || selection.$from.parent.type.name !== 'tableCell' || !view?.endOfTextblock(key)) return false
+  return (key === 'up' || key === 'down' ? stepRow(key) : stepCell(key === 'right' ? 'next' : 'back'))(state, dispatch)
+}
+
 const redoing: Command = (state, dispatch) => redo(state, dispatch)
 
 /** Tab is left alone, so that people who use the keyboard can get out again. */
 export const KEYS: Record<string, Command> = {
   ...baseKeymap,
-  Enter: chainCommands(enterSelected, newlineInCode, (state, dispatch, view) => splitListItem(state.schema.nodes.listItem!)(state, dispatch, view), createParagraphNear, leaveContainer, splitBlock),
+  Enter: chainCommands(enterSelected, newlineInCode, nextRow, (state, dispatch, view) => splitListItem(state.schema.nodes.listItem!)(state, dispatch, view), createParagraphNear, leaveContainer, splitBlock),
   'Mod-Enter': addBelow,
   'Mod-Shift-Enter': addAbove,
   'Shift-Enter': chainCommands(newlineInCode, insertElement('break')),
-  Backspace: chainCommands(deleteSelection, joinBackward, selectNodeBackward),
-  Delete: chainCommands(deleteSelection, joinForward, selectNodeForward),
+  Backspace: chainCommands(clearCells, deleteSelection, joinBackward, selectNodeBackward),
+  Delete: chainCommands(clearCells, deleteSelection, joinForward, selectNodeForward),
   Escape: selectAround,
-  ArrowUp: throughTabs('up'),
-  ArrowDown: throughTabs('down'),
-  ArrowLeft: throughTabs('left'),
-  ArrowRight: throughTabs('right'),
+  ArrowUp: chainCommands(throughCells('up'), throughTabs('up')),
+  ArrowDown: chainCommands(throughCells('down'), throughTabs('down')),
+  ArrowLeft: chainCommands(throughCells('left'), throughTabs('left')),
+  ArrowRight: chainCommands(throughCells('right'), throughTabs('right')),
   'Mod-z': undo,
   'Mod-Shift-z': redoing,
   'Mod-y': redoing,
