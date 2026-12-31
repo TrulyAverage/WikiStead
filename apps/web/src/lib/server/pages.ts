@@ -13,10 +13,13 @@ export interface Rendered {
   css: string
 }
 
-/** Renders a page as this person sees it: links and images they may not see look as if they did not exist. */
-export async function render(actor: Actor | null, wikiId: string, document: PageDocument): Promise<Rendered> {
+/**
+ * Renders a page as this person sees it: links and images they may not see look as if they did not exist. The options
+ * say which waiting images to show, as in `files.resolve`.
+ */
+export async function render(actor: Actor | null, wikiId: string, document: PageDocument, options: { published?: boolean; change?: string } = {}): Promise<Rendered> {
   const [pages, images] = await Promise.all([
-    core.pages.existing(actor, wikiId, linksOf(document)), core.files.resolve(actor, wikiId, imagesOf(document)),
+    core.pages.existing(actor, wikiId, linksOf(document)), core.files.resolve(actor, wikiId, imagesOf(document), options),
   ])
   return renderDocument(document, {
     registry: coreRegistry,
@@ -42,13 +45,15 @@ export function readAddress(event: Pick<RequestEvent, 'url' | 'params'>, pathOf:
 export async function readPage(event: RequestEvent, address: PageName) {
   const { actor } = event.locals
   const { id } = await currentWiki(event)
-  const found = await core.pages.find(actor, id, address)
+  const published = event.url.searchParams.has('published')
+  const found = await core.pages.find(actor, id, address, { published })
   if (found.kind === 'redirect') redirect(302, pagePath(found.to))
+  if (found.kind === 'waiting') redirect(302, `/-/waiting/${found.change.id}`)
   if (found.kind === 'missing') {
     error(404, { message: 'There is no page at this address yet.', code: 'no-page', details: { mayCreate: found.mayCreate, page: formatPageName(address) } })
   }
   const { document, ...page } = found.page
-  const body = await render(actor, id, document)
+  const body = await render(actor, id, document, { published })
   event.locals.pageCss = body.css || null
   return { page, body, excerpt: excerptOf(document, 200), merged: await readMerge(event, page.id) }
 }
@@ -66,7 +71,8 @@ async function readMerge(event: RequestEvent, pageId: string): Promise<{ names: 
 export async function findPage(event: RequestEvent, tool: string, rest = '') {
   const address = readAddress(event, (page) => toolPath(tool, page, rest))
   const { id } = await currentWiki(event)
-  const found = await core.pages.find(event.locals.actor, id, address)
+  const found = await core.pages.find(event.locals.actor, id, address, { published: true })
+  if (found.kind === 'waiting') redirect(302, `/-/waiting/${found.change.id}`)
   if (found.kind === 'redirect') redirect(302, toolPath(tool, found.to, rest) + event.url.search)
   if (found.kind === 'missing') error(404, { message: 'There is no page at this address.', code: 'no-page', details: { mayCreate: found.mayCreate, page: formatPageName(address) } })
   return found.page
@@ -90,3 +96,7 @@ export async function openWiki(event: Pick<RequestEvent, 'locals'>): Promise<Wik
     throw problem
   }
 }
+
+/** The numbers in the menu for moderators. Null for everyone else. */
+export const countsFor = async (event: Pick<RequestEvent, 'locals'>, wiki: WikiView | null) =>
+  (wiki?.can.moderate ? core.moderation.counts(event.locals.actor, wiki.id) : null)

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { Change } from '@wikistead/core'
+  import type { Author as Person, Change } from '@wikistead/core'
   import Day from '#lib/look/Day.svelte'
   import When from '#lib/look/When.svelte'
-  import { eventName, FILE_EVENTS } from '#lib/page/revisions.ts'
+  import { eventName, FILE_EVENTS, waitingName } from '#lib/page/revisions.ts'
   import Author from '#lib/page/Author.svelte'
   import Summary from '#lib/page/Summary.svelte'
   import { pagePath, toolPath } from '#lib/page-path.ts'
@@ -19,7 +19,8 @@
     }
     return days
   })
-  const older = $derived(new URLSearchParams({ person: data.person, category: data.category ?? '*', before: data.next ?? '' }))
+  const STATES = [['', 'All'], ['waiting', 'Waiting'], ['approved', 'Approved by a moderator'], ['direct', 'Not needed']] as const
+  const older = $derived(new URLSearchParams({ person: data.person, category: data.category ?? '*', approval: data.state ?? '', before: data.next ?? '' }))
 </script>
 
 <svelte:head>
@@ -37,6 +38,11 @@
         {#each data.categories as { name } (name)}<option value={name} selected={data.category === name}>{name || 'No category'}</option>{/each}
       </select>
     </label>
+    <label>Approval
+      <select class="select" name="approval" value={data.state ?? ''}>
+        {#each STATES as [value, label] (value)}<option {value} selected={(data.state ?? '') === value}>{label}</option>{/each}
+      </select>
+    </label>
     <button class="button quiet">Filter</button>
   </form>
 
@@ -50,14 +56,16 @@
             <span class="time"><When date={change.at} timeOnly /></span>
             {#if change.on === 'page'}
               <div>
-                <p><a class="what" href={change.page.deleted ? `/-/deleted/${change.page.id}` : pagePath(change.page)}>{change.page.title}</a> {eventName(change)} by <Author author={change.author} /></p>
+                <p><a class="what" href={change.page.deleted ? `/-/deleted/${change.page.id}` : pagePath(change.page)}>{change.page.title}</a> {eventName(change)} by <Author author={change.author} />{@render approval(change.approvedBy)}</p>
                 <p class="more">
                   {#if change.number > 1 && !change.page.deleted && change.kind !== 'rename'}<a href={toolPath('compare', change.page, `?from=${change.number - 1}&to=${change.number}`)}>Compare</a>{/if}
                   <Summary revision={change} />
                 </p>
               </div>
+            {:else if change.on === 'waiting'}
+              <p><a class="what" href="/-/waiting/{change.id}">{change.title}</a> {waitingName(change)} by <Author author={change.author} /></p>
             {:else}
-              <p><a class="what" href={change.file.deleted ? '/-/files?deleted' : `/-/files/view/${encodeURIComponent(change.file.name)}`}>{change.file.name}</a> {FILE_EVENTS[change.kind]} by <Author author={change.author} /></p>
+              <p><a class="what" href={change.file.deleted ? '/-/files?deleted' : `/-/files/view/${encodeURIComponent(change.file.name)}`}>{change.file.name}</a> {FILE_EVENTS[change.kind]} by <Author author={change.author} />{@render approval(change.approvedBy)}</p>
             {/if}
           </li>
         {/each}
@@ -67,9 +75,11 @@
   {#if data.next}<a class="button quiet" href="?{older}">Older changes</a>{/if}
 </div>
 
+{#snippet approval(moderator: Person | null)}{#if moderator}<span class="faint">, approved by {moderator.name}</span>{/if}{/snippet}
+
 <style>
   form { gap: 12px 24px; }
-  label { display: flex; gap: 10px; align-items: center; font-weight: 650; }
+  label { display: flex; flex-wrap: wrap; max-width: 100%; gap: 10px; align-items: center; font-weight: 650; }
   .input { width: auto; min-width: 0; font-weight: 400; }
   .select { padding: 9px 8px; font-weight: 400; }
   section { margin-top: 36px; }

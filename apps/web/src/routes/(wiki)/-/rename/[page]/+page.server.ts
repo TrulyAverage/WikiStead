@@ -20,10 +20,10 @@ function readAddress(field: Fields) {
 export const actions: Actions = {
   rename: formAction(async (event, field) => {
     const to = readAddress(field)
-    await core.pages.rename(event.locals.actor, readId(field, 'pageId'), {
+    const { waiting } = await core.pages.rename(event.locals.actor, readId(field, 'pageId'), {
       to, keepRedirect: field('keep') === 'on', summary: field('summary'), viewers: field('viewers') as Role || undefined,
     })
-    redirect(303, pagePath(to))
+    redirect(303, waiting ? pagePath(parsePageName(event.params.page) ?? to) : pagePath(to))
   }),
   forget: formAction(async (event, field) => {
     await core.pages.removeOldAddress(event.locals.actor, readId(field, 'pageId'), readAddress(field))

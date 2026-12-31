@@ -5,7 +5,8 @@
   import Menu from '#lib/look/Menu.svelte'
   import { LICENSE_NAMES } from '#lib/licenses.ts'
   import Notice from '#lib/look/Notice.svelte'
-  import { pagePath, toolPath } from '#lib/page-path.ts'
+  import { nameOf, pagePath, toolPath } from '#lib/page-path.ts'
+  import { submit } from '#lib/submit.ts'
   import PageBody from './PageBody.svelte'
 
   interface Props {
@@ -20,6 +21,8 @@
   }
   let { page, body, excerpt, merged = null, wiki, before, after }: Props = $props()
 
+  const own = $derived(page.waiting.find(({ kind }) => kind === 'edit'))
+  const move = $derived(page.waiting.find(({ kind }) => kind === 'rename'))
   const home = $derived(pagePath(page) === '/')
   const more = $derived([
     ...(page.can.rename && !home ? [{ label: 'Rename', tool: 'rename' }] : []),
@@ -43,6 +46,27 @@
       <p>Saved together with changes by {new Intl.ListFormat('en-GB').format(merged.names)}.</p>
       <a href={toolPath('compare', page, `?from=${merged.from}&to=${merged.to}`)}>See what changed</a>
     </Notice></div>
+  {/if}
+  {#if own || move}
+    <div class="own">
+      {#if own && page.shown === 'waiting'}
+        <Notice>
+          <p>Waiting for a moderator. Only you and moderators see this version.</p>
+          <div class="actions">
+            <a href="?published">See the published version</a>
+            <form method="post" action="/-/waiting/{own.id}?/withdraw" {@attach submit()}><button class="button quiet">Withdraw your version</button></form>
+          </div>
+        </Notice>
+      {:else if own}
+        <Notice><p>This is what everyone else sees.</p><a href={pagePath(page)}>See your waiting version</a></Notice>
+      {/if}
+      {#if move?.to}
+        <Notice>
+          <p>The new address {nameOf(move.to)} waits for a moderator.</p>
+          <form method="post" action="/-/waiting/{move.id}?/withdraw" {@attach submit()}><button class="button quiet">Withdraw the new address</button></form>
+        </Notice>
+      {/if}
+    </div>
   {/if}
   {@render before?.()}
   <article>
@@ -80,7 +104,8 @@
 <style>
   .screen { max-width: calc(64rem + 2 * var(--edge)); }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 32px; margin-bottom: 24px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-  .merged { margin-bottom: 28px; }
+  .merged, .own { margin-bottom: 28px; }
+  .own { display: grid; gap: 12px; }
   h1 { flex: 1 1 16rem; min-width: 0; }
   nav { display: flex; gap: 20px; }
   footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--faint); font-size: 15px; }

@@ -356,3 +356,31 @@ describe('approving', () => {
     expect(id).toBeTruthy()
   })
 })
+
+describe('recent changes', () => {
+  test('can be filtered by approval, as far as someone may know about it', async () => {
+    const people = await cast(world, wikiId)
+    const { id } = await create('tides', 'one')
+    await save(id, 1, 'two')
+    await approveAll()
+    await save(id, 2, 'three', people.member!)
+    await create('bay', 'x', people.member!)
+    const list = async (actor: Actor | null, state?: 'waiting' | 'approved' | 'direct') => {
+      const { changes } = await world.core.history.changes(actor, wikiId, { state })
+      return changes.flatMap((change) => (change.on === 'waiting' ? [`waiting ${change.title}`] : change.on === 'page' && !['home', 'guide'].includes(change.page.name) ? [`${change.page.name} ${change.number}`] : []))
+    }
+    for (const [role, person] of Object.entries(people) as [Role, Actor | null][]) {
+      const moderates = ['moderator', 'admin', 'owner'].includes(role)
+      expect([role, await list(person)]).toEqual([role, ['tides 2', 'tides 1']])
+      expect([role, await list(person, 'approved')]).toEqual([role, ['tides 2']])
+      expect([role, await list(person, 'direct')]).toEqual([role, ['tides 1']])
+      expect([role, await list(person, 'waiting')]).toEqual([role, moderates || role === 'member' ? ['waiting Tides', 'waiting Tides'] : []])
+      const { changes } = await world.core.history.changes(person, wikiId, { state: 'approved' })
+      expect([role, changes[0]!.on === 'page' && changes[0]!.approvedBy?.name]).toEqual([role, moderates ? 'mod' : undefined])
+      expect([role, (await world.core.history.list(person, id)).revisions[0]!.approvedBy?.name]).toEqual([role, moderates ? 'mod' : undefined])
+      expect([role, await world.core.moderation.counts(person, wikiId)]).toEqual([role, moderates ? { waiting: 2, reports: 0 } : null])
+    }
+    await override(world, wikiId, { page: id }, { view: 'admin' })
+    expect(await world.core.moderation.counts(mod, wikiId)).toMatchObject({ waiting: 1 })
+  })
+})

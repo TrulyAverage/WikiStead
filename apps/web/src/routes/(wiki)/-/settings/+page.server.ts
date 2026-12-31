@@ -15,6 +15,7 @@ export const actions: Actions = {
   default: formAction(async (event, field) => {
     await core.wikis.updateSettings(event.locals.actor, (await currentWiki(event)).id, {
       name: field('name'), description: field('description'), lettering: field('lettering'), license: field('license'), joinPolicy: field('joinPolicy'),
+      approvals: field('approvals').trim() === '' ? Number.NaN : Number(field('approvals')),
       permissions: Object.fromEntries(ACTIONS.map((action) => [action, field(action)])), version: Number(field('version')),
     })
   }),

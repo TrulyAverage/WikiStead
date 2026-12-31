@@ -128,7 +128,7 @@ describe('versions', () => {
     world.pass({ seconds: 1 })
     await upload('open.png', {}, bea)
     const names = async (actor: Actor | null, filter = {}) =>
-      (await world.core.history.changes(actor, wikiId, filter)).changes.map((change) => change.on === 'file' ? change.file.name : change.page.name)
+      (await world.core.history.changes(actor, wikiId, filter)).changes.map((change) => change.on === 'file' ? change.file.name : change.page?.name)
     expect(await names(null)).toEqual(expect.arrayContaining(['open.png', 'secret.png', 'plans', 'home', 'guide']))
     expect((await names(null)).slice(0, 3)).toEqual(['open.png', 'secret.png', 'plans'])
     expect(await names(null, { person: 'bea' })).toEqual(['open.png'])

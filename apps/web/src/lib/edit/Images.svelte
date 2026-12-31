@@ -15,8 +15,10 @@
     mayUpload: boolean
     action: string
     existing: boolean
+    /** Whether images wait for a moderator. */
+    waits: boolean
   }
-  let { insert: take, leave, mayUpload, action, existing }: Props = $props()
+  let { insert: take, leave, mayUpload, action, existing, waits }: Props = $props()
 
   interface Listed { files: FileView[]; next: string | null; limit: number }
   let dialog: HTMLDialogElement
@@ -148,7 +150,8 @@
         <Field label="Name" name="name" bind:value={name} {result} maxlength={200} autocomplete="off" />
         {#if mayReplace}<label class="check"><input type="checkbox" bind:checked={replace}> Replace the image with this name</label>{/if}
         <Field label="Description" name="description" bind:value={description} {result} maxlength={500} autocomplete="off" help={DESCRIPTION_HELP} />
-        {#if !existing}<p class="help">Until this page is saved, everyone who can read the wiki can see its images.</p>{/if}
+        {#if waits}<p class="help">A moderator checks the image before others see it.</p>
+        {:else if !existing}<p class="help">Until this page is saved, everyone who can read the wiki can see its images.</p>{/if}
         <button class="button">Add image</button>
       </form>
     {/if}

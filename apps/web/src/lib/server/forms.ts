@@ -1,5 +1,5 @@
 import { type ActionFailure, fail, isRedirect, type RequestEvent } from '@sveltejs/kit'
-import { Problem } from '@wikistead/core'
+import { Problem, type Seen } from '@wikistead/core'
 
 /** What a form gets back. `values` are the answers to show again. */
 export interface FormResult {
@@ -14,7 +14,7 @@ export type Fields = (name: string) => string
 
 const STATUS: Record<string, number> = {
   'signed-out': 401, hidden: 403, 'viewers-change': 409, 'not-allowed': 403, private: 403, unverified: 403, 'wiki-pending': 403, 'no-wiki': 404, 'too-many-attempts': 429,
-  'mail-failed': 502, 'no-page': 404, 'no-file': 404, 'no-revision': 404, conflict: 409, 'page-exists': 409, 'old-address': 409, 'file-exists': 409, 'settings-changed': 409, busy: 503,
+  'mail-failed': 502, 'no-page': 404, 'no-file': 404, 'no-revision': 404, conflict: 409, 'page-exists': 409, 'old-address': 409, 'file-exists': 409, 'settings-changed': 409, 'change-outdated': 409, 'waiting-exists': 409, 'no-change': 404, blocked: 403, newcomer: 403, 'wiki-suspended': 403, busy: 503,
   'file-too-large': 413, 'storage-full': 507,
 }
 export const statusOf = (problem: Problem) => STATUS[problem.code] ?? 400
@@ -43,7 +43,14 @@ export function formAction<Event extends RequestEvent>(run: (event: Event, field
   }
 }
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+/** Reads a waiting change and its version, as `writeSeen` writes them. */
+export function readSeen(text: string): Seen | undefined {
+  const [id = '', version = ''] = text.split(':')
+  return UUID.test(id) && /^\d{1,9}$/.test(version) ? { id, version: Number(version) } : undefined
+}
+export const writeSeen = ({ id, version }: Seen) => `${id}:${version}`
 
 /** Reads an id from a form. Forms made by WikiStead always contain a valid one. */
 export function readId(fields: Fields, name: string): string {

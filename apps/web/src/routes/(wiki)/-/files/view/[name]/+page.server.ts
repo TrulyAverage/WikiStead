@@ -17,6 +17,7 @@ export const actions: Actions = {
   replace: formAction(async (event, field, data) => {
     const file = await core.files.find(event.locals.actor, (await currentWiki(event)).id, event.params.name)
     const replaced = await storeUpload(event, field, data, { pageId: file.page?.id ?? null, name: file.name, replace: true })
+    if (replaced.waiting) redirect(303, `/-/waiting/${replaced.id}`)
     // A picture of another kind gets another ending, and with it a name of its own.
     if (replaced.name !== file.name) redirect(303, viewPath(replaced.name))
   }),

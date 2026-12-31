@@ -1,5 +1,5 @@
 import { schema } from '@wikistead/db'
-import { and, type Column, desc, eq, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
+import { and, type Column, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
 import { enter, type Entry, holdPerson, requireVerified, writeLog } from './access.ts'
 import { checkSummary } from './content.ts'
 import type { Actor, Context } from './context.ts'
@@ -11,10 +11,10 @@ import { formatPageName, type PageName } from './page-names.ts'
 import type { PageEntryInList } from './pages.ts'
 import { can } from './permissions.ts'
 import { Problem } from './problem.ts'
-import { type Author, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
+import { approverColumns, approvers, type Author, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
 import { waits } from './standing.ts'
 import type { Comparison, Content } from './versions.ts'
-import { submitRestored } from './waiting.ts'
+import { type createWaiting, submitRestored, type WaitingChange } from './waiting.ts'
 
 const { accounts, categories, files, fileVersions, pageContents, pages, revisions } = schema
 
@@ -32,6 +32,8 @@ export interface RevisionView {
   contentHidden: boolean
   summaryHidden: boolean
   restoredFrom: number | null
+  /** Who let it through, if it had to wait. Only moderators learn that. */
+  approvedBy: Author | null
 }
 
 export interface PageChange extends RevisionView {
@@ -44,24 +46,41 @@ export interface FileChange {
   id: string
   kind: FileEventKind
   author: Author
+  approvedBy: Author | null
   at: Date
   file: { id: string; name: string; deleted: boolean }
   page: (PageName & { id: string }) | null
 }
 
-export type Change = PageChange | FileChange
+export interface WaitingItem extends WaitingChange {
+  on: 'waiting'
+}
 
-const columns = { revision: revisions, author: authorColumns, hiddenAt: pageContents.hiddenAt }
+export type Change = PageChange | FileChange | WaitingItem
 
-function show(row: { revision: typeof revisions.$inferSelect; author: { username: string; deletedAt: Date | null }; hiddenAt: Date | null }, moderates: boolean): RevisionView {
+export interface ChangeFilter {
+  person?: string
+  category?: string
+  before?: string
+  /** Without it, everything that happened. What waits has not happened yet. */
+  state?: 'waiting' | 'approved' | 'direct'
+}
+
+const columns = { revision: revisions, author: authorColumns, approver: approverColumns, hiddenAt: pageContents.hiddenAt }
+
+interface Person { username: string; deletedAt: Date | null }
+
+function show(row: { revision: typeof revisions.$inferSelect; author: Person; approver: Person | null; hiddenAt: Date | null }, moderates: boolean): RevisionView {
   const { id, number, kind, category, name, summary, summaryHiddenAt, restoredFrom, createdAt } = row.revision
   const visible = summaryHiddenAt === null || moderates
   return {
-    id, number, kind, restoredFrom, at: createdAt, author: authorOf(row.author),
+    id, number, kind, restoredFrom, at: createdAt, author: authorOf(row.author), approvedBy: moderates && row.approver ? authorOf(row.approver) : null,
     address: visible ? { category, name } : null, summary: visible ? summary : null,
     contentHidden: row.hiddenAt !== null, summaryHidden: summaryHiddenAt !== null,
   }
 }
+
+const stateIs = (approvedBy: Column, { state }: ChangeFilter) => (state === 'approved' ? isNotNull(approvedBy) : state === 'direct' ? isNull(approvedBy) : undefined)
 
 const CURSOR = /^(\d{1,15})_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
 export const cursorOf = (at: Date, id: string) => `${at.getTime()}_${id}`
@@ -71,7 +90,7 @@ export function olderThan(at: Column, id: Column, cursor: string | undefined): S
   return last ? sql`(${at}, ${id}) < (${new Date(Number(time)).toISOString()}::timestamptz, ${last}::uuid)` : undefined
 }
 
-export function createHistory(context: Context, heavy: Heavy) {
+export function createHistory(context: Context, heavy: Heavy, waiting: ReturnType<typeof createWaiting>) {
   const { db } = context
 
   /** A revision with its content, if this person may read it. */
@@ -88,6 +107,7 @@ export function createHistory(context: Context, heavy: Heavy) {
       const { may } = await enterPage(db, actor, pageId, 'view', { deleted: true })
       const rows = await db.select(columns).from(revisions)
         .innerJoin(accounts, eq(accounts.id, revisions.authorId))
+        .leftJoin(approvers, eq(approvers.id, revisions.approvedBy))
         .innerJoin(pageContents, eq(pageContents.id, revisions.contentId))
         .where(and(eq(revisions.pageId, pageId), before ? lt(revisions.number, before) : undefined))
         .orderBy(desc(revisions.number)).limit(PART + 1)
@@ -155,12 +175,19 @@ export function createHistory(context: Context, heavy: Heavy) {
     },
 
     /** Everything that happened on a wiki lately, as far as someone may see the pages concerned. */
-    async changes(actor: Actor | null, wikiId: string, filter: { person?: string; category?: string; before?: string }): Promise<{ changes: Change[]; next: string | null }> {
+    async changes(actor: Actor | null, wikiId: string, filter: ChangeFilter): Promise<{ changes: Change[]; next: string | null }> {
       const entry = await enter(db, actor, wikiId, 'view')
+      if (filter.state === 'waiting') {
+        if (!actor) return { changes: [], next: null }
+        const { person, category, before } = filter
+        const { changes, next } = await waiting.list(actor, wikiId, { person, category, before, newest: true })
+        return { changes: changes.map((change) => ({ on: 'waiting', ...change })), next }
+      }
       const rows = await db.select({
         ...columns, page: { id: pages.id, category: pages.category, name: pages.name }, contentId: pages.contentId, deletedAt: pages.deletedAt,
       }).from(revisions)
         .innerJoin(accounts, eq(accounts.id, revisions.authorId))
+        .leftJoin(approvers, eq(approvers.id, revisions.approvedBy))
         .innerJoin(pageContents, eq(pageContents.id, revisions.contentId))
         .innerJoin(pages, eq(pages.id, revisions.pageId))
         .leftJoin(categories, categoryOfPage)
@@ -168,7 +195,7 @@ export function createHistory(context: Context, heavy: Heavy) {
           eq(revisions.wikiId, wikiId), pagesOpenFor(entry), or(isNull(pages.deletedAt), pagesOpenFor(entry, 'delete')),
           filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
           filter.category === undefined ? undefined : eq(pages.category, filter.category),
-          olderThan(revisions.createdAt, revisions.id, filter.before),
+          stateIs(revisions.approvedBy, filter), olderThan(revisions.createdAt, revisions.id, filter.before),
         ))
         .orderBy(desc(revisions.createdAt), desc(revisions.id)).limit(PART + 1)
       const events = await fileChanges(entry, filter)
@@ -193,23 +220,26 @@ export function createHistory(context: Context, heavy: Heavy) {
   }
 
   /** The same for images, one more than fits into a part. */
-  async function fileChanges(entry: Entry, filter: { person?: string; category?: string; before?: string }): Promise<FileChange[]> {
+  async function fileChanges(entry: Entry, filter: ChangeFilter): Promise<FileChange[]> {
+    const moderates = can(entry.role, 'moderate', entry.wiki.permissions)
     const mayDelete = can(entry.role, 'delete', entry.wiki.permissions)
     const rows = await db.select({
-      version: fileVersions, author: authorColumns, file: files, page: { id: pages.id, category: pages.category, name: pages.name },
+      version: fileVersions, author: authorColumns, approver: approverColumns, file: files, page: { id: pages.id, category: pages.category, name: pages.name },
     }).from(fileVersions)
       .innerJoin(files, eq(files.id, fileVersions.fileId))
       .innerJoin(accounts, eq(accounts.id, fileVersions.authorId))
+      .leftJoin(approvers, eq(approvers.id, fileVersions.approvedBy))
       .leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
       .where(and(
         eq(fileVersions.wikiId, entry.wiki.id), visibleFiles(entry), mayDelete ? undefined : isNull(files.deletedAt),
         filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
         filter.category === undefined ? undefined : eq(sql`coalesce(${pages.category}, '')`, filter.category),
-        olderThan(fileVersions.createdAt, fileVersions.id, filter.before),
+        stateIs(fileVersions.approvedBy, filter), olderThan(fileVersions.createdAt, fileVersions.id, filter.before),
       ))
       .orderBy(desc(fileVersions.createdAt), desc(fileVersions.id)).limit(PART + 1)
-    return rows.map(({ version, author, file, page }) => ({
+    return rows.map(({ version, author, approver, file, page }) => ({
       on: 'file', id: version.id, kind: version.kind, author: authorOf(author), at: version.createdAt,
+      approvedBy: moderates && approver ? authorOf(approver) : null,
       file: { id: file.id, name: file.name, deleted: file.deletedAt !== null }, page,
     }))
   }

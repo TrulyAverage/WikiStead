@@ -15,7 +15,7 @@ import { can, type Overrides, type Permissions, type Role } from './permissions.
 import { Problem, violatedConstraint } from './problem.ts'
 import { type Author, authorColumns, authorOf, countChange } from './revise.ts'
 import { requireStanding, waits } from './standing.ts'
-import { bytesWaiting, submitImage, visibleChanges, waitingImage } from './waiting.ts'
+import { bytesWaiting, categoryOfChange, submitImage, visibleChanges, waitingImage } from './waiting.ts'
 
 const { accounts, categories, fileRemovals, files, fileVersions, pages, waitingChanges, wikis } = schema
 
@@ -355,7 +355,7 @@ export function createFiles(context: Context, { addressOf, isSigned, ofWaiting }
   async function waitingOf(entry: Entry, actor: Actor, change?: string) {
     const visible = visibleChanges(entry, actor)
     const find = (which: SQL) => db.select({ change: waitingChanges }).from(waitingChanges).leftJoin(pages, eq(pages.id, waitingChanges.pageId))
-      .leftJoin(categories, and(eq(categories.wikiId, waitingChanges.wikiId), eq(categories.name, sql`coalesce(${pages.category}, ${waitingChanges.category})`)))
+      .leftJoin(categories, categoryOfChange)
       .where(and(visible, which))
     const authorId = change ? (await find(eq(waitingChanges.id, change)))[0]?.change.authorId : actor.accountId
     return authorId ? (await find(and(eq(waitingChanges.authorId, authorId), waitingImage)!)).map(({ change }) => change) : []

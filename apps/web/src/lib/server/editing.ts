@@ -1,9 +1,9 @@
 import type { RequestEvent } from '@sveltejs/kit'
-import { type Author, checkTags, type Content, type MergePart, Problem } from '@wikistead/core'
+import { type Author, checkTags, type Content, type MergePart, Problem, type Seen } from '@wikistead/core'
 import { coreRegistry, type ElementNode, type PageDocument, validateDocument } from '@wikistead/document'
 import { serializeMarkup } from '@wikistead/markup'
 import { core } from './app.ts'
-import type { Fields } from './forms.ts'
+import { type Fields, readSeen } from './forms.ts'
 import { render, type Rendered } from './pages.ts'
 import { currentWiki } from './place.ts'
 
@@ -12,6 +12,8 @@ export interface Draft {
   pageId: string
   /** The revision the person started from. */
   base: string
+  /** Their waiting change that they go on with, and its version. */
+  own: string
   address: string
   title: string
   text: string
@@ -20,7 +22,8 @@ export interface Draft {
 }
 
 export interface ConflictView {
-  by: Author
+  /** Who saved the page last. */
+  by?: Author
   revision: number
   title: string | { mine: string; theirs: string }
   tags: string
@@ -29,17 +32,17 @@ export interface ConflictView {
   parts: ({ source: string } & ({ kind: 'settled' } | { kind: 'conflict'; mine: string; theirs: string }))[]
 }
 
-const NAMES = ['pageId', 'base', 'address', 'title', 'text', 'tags', 'summary'] as const
+const NAMES = ['pageId', 'base', 'own', 'address', 'title', 'text', 'tags', 'summary'] as const
 
 export const readDraft = (field: Fields) => Object.fromEntries(NAMES.map((name) => [name, field(name)])) as unknown as Draft
 
-export async function readInput(event: RequestEvent, { title, text, tags, summary }: Draft): Promise<Content & { summary: string }> {
+export async function readInput(event: RequestEvent, { title, text, tags, summary, own }: Draft): Promise<Content & { summary: string; own?: Seen }> {
   const result = await core.pages.parse(event.locals.actor, text)
   if (!result.ok) {
     const count = result.problems.length
     throw new Problem('markup', `The text has ${count === 1 ? 'a mistake' : `${count} mistakes`}. Nothing is saved yet.`, { field: 'text', details: { problems: result.problems.slice(0, 50) } })
   }
-  return { title, tags: checkTags(tags), document: result.document, summary }
+  return { title, tags: checkTags(tags), document: result.document, summary, own: readSeen(own) }
 }
 
 /** Counts images that people who cannot see them would know nothing about. */
@@ -57,13 +60,13 @@ export function missingDescriptions(document: PageDocument): number {
 
 const documentOf = (children: ElementNode[]): PageDocument => ({ version: 1, children })
 
-/** Prepares the choices after two people changed the same part. */
-export async function showConflict(event: RequestEvent, details: Record<string, unknown>): Promise<ConflictView> {
+/** Prepares the choices after two people changed the same part. `change` is the waiting change they are about, if any. */
+export async function showConflict(event: RequestEvent, details: Record<string, unknown>, change?: string): Promise<ConflictView> {
   const { parts, title, tags, revision, by } = details as { parts: MergePart[]; title: ConflictView['title']; tags: string[]; revision: number; by: Author }
   const { id } = await currentWiki(event)
   const sides = parts.flatMap((part) => (part.kind === 'conflict' ? [part.mine, part.theirs] : []))
   // Rendered as one page, so that they share one set of rules. Every side then gets its own piece of it.
-  const rendered = await renderPieces(event, id, sides)
+  const rendered = await renderPieces(event, id, sides, change)
   let next = 0
   return {
     by, revision, title, tags: tags.join(', '), css: rendered.css,
@@ -73,9 +76,9 @@ export async function showConflict(event: RequestEvent, details: Record<string, 
   }
 }
 
-async function renderPieces(event: RequestEvent, wikiId: string, pieces: ElementNode[][]): Promise<{ css: string; pieces: string[] }> {
+async function renderPieces(event: RequestEvent, wikiId: string, pieces: ElementNode[][], change?: string): Promise<{ css: string; pieces: string[] }> {
   const results: Rendered[] = []
-  for (const piece of pieces) results.push(await render(event.locals.actor, wikiId, documentOf(piece)))
+  for (const piece of pieces) results.push(await render(event.locals.actor, wikiId, documentOf(piece), { change }))
   // Rules are numbered for each page, so every piece gets a name of its own.
   return {
     pieces: results.map(({ html }, index) => html.replace(/ class="[^"]*"/g, (names) => names.replace(/\bws-v(\d+)/g, `ws-v${index}-$1`)).replace(/ (id|href)="(#?)([srn]-)/g, ` $1="$2p${index}-$3`)),

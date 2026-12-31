@@ -26,7 +26,7 @@
   interface Preview { html: string; css: string; title: string; undescribed: number }
   const result = $derived(form as FormResult | null)
   const sent = () => (result?.values ?? result?.done?.values) as Draft | undefined
-  const empty: Draft = { pageId: '', base: '', address: '', title: '', text: '', tags: '', summary: '' }
+  const empty: Draft = { pageId: '', base: '', own: '', address: '', title: '', text: '', tags: '', summary: '' }
 
   let draft: Draft = $state(untrack(() => ({ ...empty, ...data.draft, ...sent() })))
   const existing = $derived(draft.pageId !== '')
@@ -83,7 +83,8 @@
   function restore(offer: Kept): void {
     const now = current()
     offers = [...(changed && !same(now, original) ? [{ draft: now, at: Date.now() }] : []), ...offers.filter((other) => other !== offer)]
-    put(offer.draft)
+    // Whatever waits is on this screen, too, so the person knows what they are replacing.
+    put({ ...offer.draft, own: original.own })
     changed = true
     store()
   }
@@ -161,6 +162,7 @@
   const MODES: { mode: Mode; name: string }[] = [{ mode: 'visual', name: 'Visual' }, { mode: 'code', name: 'Code' }]
   const time = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' })
   const terms = $derived(LICENSE_NAMES[data.license])
+  const waits = $derived(data.standing?.waits ?? false)
   const heading = $derived(existing ? `Edit ${original.title || draft.title}` : 'Write a new page')
 </script>
 
@@ -189,6 +191,11 @@
   <form class="stack" method="post" action="?/save" enctype="multipart/form-data" hidden={conflict !== null || (preview !== null && ready)} {@attach enhance} oninput={typed}
     onformdata={(event) => { if (writing.mode) event.formData.set('text', writing.text()) }}>
     <h1>{heading}</h1>
+    {#if waits && data.standing}
+      <Notice>
+        <p>Your first {data.standing.needed === 1 ? 'change' : `${data.standing.needed} changes`} on this wiki {data.standing.needed === 1 ? 'is' : 'are'} checked by a moderator before others see {data.standing.needed === 1 ? 'it' : 'them'}.{#if data.standing.approved > 0}{' '}So far {data.standing.approved} {data.standing.approved === 1 ? 'is' : 'are'} approved.{/if}</p>
+      </Notice>
+    {/if}
     {#if offers.length > 0}
       <Notice>
         <p>You have unsaved work from an earlier visit.</p>
@@ -216,6 +223,7 @@
 
     <input type="hidden" name="pageId" value={draft.pageId}>
     <input type="hidden" name="base" value={draft.base}>
+    <input type="hidden" name="own" value={draft.own}>
     <div class="top">
       <Field label="Title" name="title" bind:value={draft.title} {result} required maxlength={200} autocomplete="off" />
       {#if existing}
@@ -270,11 +278,11 @@
       {:else}By saving, you let this wiki show your text. Apart from that, you keep all rights to it.{/if}
     </p>
     <div class="actions">
-      <button class="button">Save</button>
+      <button class="button">{waits ? 'Send for approval' : 'Save'}</button>
       <button class="button quiet" formaction="?/preview" formnovalidate>Preview</button>
     </div>
   </form>
-  {#if writing.mode || writing.busy}<Images bind:this={images} insert={insertImage} leave={() => writing.focus()} mayUpload={data.mayUpload} action={uploadPath} {existing} />{/if}
+  {#if writing.mode || writing.busy}<Images bind:this={images} insert={insertImage} leave={() => writing.focus()} mayUpload={data.mayUpload} action={uploadPath} {existing} {waits} />{/if}
 </div>
 
 <form id="settings" onsubmit={(event) => event.preventDefault()}></form>

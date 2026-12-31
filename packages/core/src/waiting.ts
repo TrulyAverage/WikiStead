@@ -62,6 +62,10 @@ export interface WaitingChange extends Seen {
   to: PageName | null
   /** Why it was declined. */
   reason: string | null
+  /** The revision an edit starts from. */
+  base: number | null
+  /** Whether it belongs to the person who asks. */
+  own: boolean
 }
 
 export interface WaitingDetail extends WaitingChange {
@@ -110,8 +114,18 @@ export const visibleChanges = (entry: Entry, actor: Actor): SQL => and(
   can(entry.role, 'moderate', entry.wiki.permissions) ? undefined : eq(waitingChanges.authorId, actor.accountId),
 )!
 
+/** For new pages, the rules of the category in their address count. */
+export const categoryOfChange = and(eq(categories.wikiId, waitingChanges.wikiId), eq(categories.name, sql`coalesce(${pages.category}, ${waitingChanges.category})`))!
+
 const isImage = sql`${waitingChanges.kind} in ('upload', 'replace')`
 export const waitingImage = and(isImage, eq(waitingChanges.status, 'waiting'))!
+
+/** How many changes wait that someone may decide about. */
+export async function countWaiting(queries: Queries, entry: Entry, actor: Actor): Promise<number> {
+  const [found] = await queries.select({ number: count() }).from(waitingChanges).leftJoin(pages, eq(pages.id, waitingChanges.pageId)).leftJoin(categories, categoryOfChange)
+    .where(and(visibleChanges(entry, actor), eq(waitingChanges.status, 'waiting')))
+  return found!.number
+}
 
 /** Someone's own waiting changes to a page. */
 export async function ownChanges(queries: Queries, pageId: string, accountId: string): Promise<WaitingRow[]> {
@@ -134,6 +148,8 @@ export async function ownPage(queries: Queries, wikiId: string, accountId: strin
 
 export const contentOf = ({ content }: Pick<WaitingRow, 'content'>): Content => content as Content
 
+const sentTwice = () => new Problem('change-outdated', 'You sent another version of this meanwhile, for example from another tab. Reload this page to go on from there.')
+
 /**
  * Finds the waiting or declined change someone goes on with. Throws if they had an older version of it on their screen, so
  * that a forgotten tab cannot undo what they wrote since.
@@ -142,14 +158,14 @@ async function ownBefore(tx: Queries, accountId: string, seen: Seen | undefined,
   const mine = and(eq(waitingChanges.authorId, accountId), here)
   const [waiting] = await tx.select().from(waitingChanges).where(and(mine, eq(waitingChanges.status, 'waiting'))).for('update')
   if (!seen) {
-    if (waiting) throw outdated()
+    if (waiting) throw sentTwice()
     return null
   }
-  if (waiting && waiting.id !== seen.id) throw outdated()
+  if (waiting && waiting.id !== seen.id) throw sentTwice()
   const [row] = waiting ? [waiting] : await tx.select().from(waitingChanges).where(and(eq(waitingChanges.authorId, accountId), eq(waitingChanges.id, seen.id))).for('update')
   // It was approved, declined or withdrawn meanwhile. Whatever the person sends now is a new change.
   if (!row) return null
-  if (row.version !== seen.version) throw outdated()
+  if (row.version !== seen.version) throw sentTwice()
   return row
 }
 
@@ -192,7 +208,7 @@ export async function submitPage(context: Context, tx: Queries, wikiId: string, 
   let before: WaitingRow | null = null
   if (seen) {
     const [row] = await tx.select().from(waitingChanges).where(and(eq(waitingChanges.id, seen.id), eq(waitingChanges.authorId, accountId), eq(waitingChanges.kind, 'create'))).for('update')
-    if (row && row.version !== seen.version) throw outdated()
+    if (row && row.version !== seen.version) throw sentTwice()
     before = row ?? null
   } else {
     const [row] = await tx.select().from(waitingChanges).where(and(here, eq(waitingChanges.authorId, accountId), eq(waitingChanges.status, 'waiting')))
@@ -229,7 +245,7 @@ export async function dropEdit(tx: Queries, pageId: string, accountId: string, s
 export async function dropPage(tx: Queries, accountId: string, seen?: Seen): Promise<void> {
   if (!seen) return
   const [row] = await tx.delete(waitingChanges).where(and(eq(waitingChanges.id, seen.id), eq(waitingChanges.authorId, accountId), eq(waitingChanges.kind, 'create'))).returning()
-  if (row && row.version !== seen.version) throw outdated()
+  if (row && row.version !== seen.version) throw sentTwice()
 }
 
 export async function submitRename(context: Context, tx: Queries, page: { id: string; wikiId: string }, accountId: string, input: { to: PageName; keepRedirect: boolean; summary: string }): Promise<void> {
@@ -292,12 +308,13 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
     .innerJoin(accounts, eq(accounts.id, waitingChanges.authorId))
     .leftJoin(pages, eq(pages.id, waitingChanges.pageId))
     .leftJoin(pageContents, eq(pageContents.id, pages.contentId))
-    .leftJoin(categories, and(eq(categories.wikiId, waitingChanges.wikiId), eq(categories.name, sql`coalesce(${pages.category}, ${waitingChanges.category})`)))
+    .leftJoin(categories, categoryOfChange)
 
-  function show({ change, author, page, title }: Joined): WaitingChange {
+  function show({ change, author, page, title }: Joined, actor: Actor): WaitingChange {
     const { id, version, kind, status, category, name, createdAt, summary, reason } = change
     return {
       id, version, kind, status, author: authorOf(author), at: createdAt, summary, reason: status === 'declined' ? reason ?? '' : null, page,
+      base: change.base, own: change.authorId === actor.accountId,
       title: kind === 'create' || kind === 'edit' ? contentOf(change).title : kind === 'rename' ? title! : name,
       to: kind === 'create' || kind === 'rename' ? { category, name } : null,
     }
@@ -406,8 +423,11 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
   }
 
   return {
-    /** What waits on a wiki, the oldest first, or what was declined lately. People who do not moderate see their own. */
-    async list(actor: Actor | null, wikiId: string, filter: { person?: string; status?: 'waiting' | 'declined'; before?: string }): Promise<{ changes: WaitingChange[]; next: string | null }> {
+    /**
+     * What waits on a wiki, the oldest first unless `newest` is set, or what was declined lately. People who do not
+     * moderate see their own.
+     */
+    async list(actor: Actor | null, wikiId: string, filter: { person?: string; category?: string; status?: 'waiting' | 'declined'; newest?: boolean; before?: string }): Promise<{ changes: WaitingChange[]; next: string | null }> {
       const person = requireActor(actor)
       const entry = await enter(db, actor, wikiId, 'view')
       const status = filter.status ?? 'waiting'
@@ -415,14 +435,16 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
       // Times in the database are finer than those in a cursor.
       const place = sql`(date_trunc('milliseconds', ${waitingChanges.createdAt}), ${waitingChanges.id})`
       const start = last ? sql`(${new Date(Number(time)).toISOString()}::timestamptz, ${last}::uuid)` : null
-      const order = status === 'waiting' ? asc : desc
+      const upward = status === 'waiting' && !filter.newest
+      const order = upward ? asc : desc
       const rows = await select().where(and(
         visibleChanges(entry, person), eq(waitingChanges.status, status), filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
-        start ? (status === 'waiting' ? sql`${place} > ${start}` : sql`${place} < ${start}`) : undefined,
+        filter.category === undefined ? undefined : eq(sql`coalesce(${pages.category}, ${waitingChanges.category})`, filter.category),
+        start ? (upward ? sql`${place} > ${start}` : sql`${place} < ${start}`) : undefined,
       )).orderBy(order(sql`date_trunc('milliseconds', ${waitingChanges.createdAt})`), order(waitingChanges.id)).limit(PART + 1)
       const shown = rows.slice(0, PART)
       const end = shown.at(-1)?.change
-      return { changes: shown.map(show), next: rows.length > PART ? `${end!.createdAt.getTime()}_${end!.id}` : null }
+      return { changes: shown.map((row) => show(row, person)), next: rows.length > PART ? `${end!.createdAt.getTime()}_${end!.id}` : null }
     },
 
     /** One change with everything someone needs to decide about it. */
@@ -431,7 +453,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
       const { entry, row } = await find(db, person, id)
       const { change } = row
       const detail: WaitingDetail = {
-        ...show(row), content: null, comparison: null, conflict: null, viewers: null,
+        ...show(row, person), content: null, comparison: null, conflict: null, viewers: null,
         images: change.kind === 'rename' ? [] : change.content ? await imagesFor(entry, person, change) : [await describeImage(change)],
         mayDecide: change.status === 'waiting' && can(entry.role, 'moderate', entry.wiki.permissions) && await mayMake(db, entry, change),
       }

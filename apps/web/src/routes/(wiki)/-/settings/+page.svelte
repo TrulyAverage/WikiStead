@@ -22,6 +22,7 @@
     return {
       name: values.name ?? '', description: values.description ?? '', lettering: values.lettering as WikiSettings['lettering'],
       license: values.license as License, joinPolicy: values.joinPolicy as JoinPolicy,
+      approvals: Number(values.approvals),
       permissions: Object.fromEntries(data.actions.map(({ action }) => [action, values[action]])) as Permissions,
     }
   }
@@ -58,7 +59,7 @@
     <h1>Settings</h1>
     <input type="hidden" name="version" value={saved?.version ?? data.settings.version}>
     {#if form?.done}<Notice status><p>Settings saved.</p></Notice>{/if}
-    <Problem result={form} fields={['name', 'description', 'lettering', 'license', 'joinPolicy', ...data.actions.map(({ action }) => action)]} />
+    <Problem result={form} fields={['name', 'description', 'lettering', 'license', 'joinPolicy', 'approvals', ...data.actions.map(({ action }) => action)]} />
     {#if saved}<p>What they saved is shown below wherever it differs from your choice. Saving again uses your choices.</p>{/if}
 
     <div class="narrow stack">
@@ -98,6 +99,12 @@
     <div class="narrow">
       <Choices legend="How people join" name="joinPolicy" bind:value={settings.joinPolicy} options={JOINING} result={form} />
       {@render other(!!saved && saved.joinPolicy !== settings.joinPolicy, saved ? joiningName(saved.joinPolicy) : undefined)}
+    </div>
+
+    <div class="narrow">
+      <Field label="Changes a newcomer needs approved" name="approvals" type="number" min={0} max={50} required result={form} value={String(settings.approvals)}
+        oninput={(event) => { settings.approvals = event.currentTarget.valueAsNumber }} help="A moderator checks what new members change until this many of their changes are approved. 0 turns this off." />
+      {@render other(!!saved && saved.approvals !== settings.approvals, saved ? String(saved.approvals) : undefined)}
     </div>
 
     <h3>Who may do what</h3>

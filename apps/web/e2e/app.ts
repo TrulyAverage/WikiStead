@@ -39,6 +39,8 @@ export interface App {
 /** Starts the built server with its own database and mailbox. */
 export async function startApp(env: Record<string, string> = {}): Promise<App> {
   const database = await createTestDatabase()
+  // Most tests are about something else, so work by newcomers does not wait there.
+  await database.db.execute('alter table wikis alter column approvals set default 0')
   const mails: App['mails'] = []
   const smtp = new SMTPServer({
     authOptional: true, disabledCommands: ['STARTTLS', 'AUTH'],
@@ -86,7 +88,7 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
       const input = { title, tags, document: result.document, summary }
       const found = await core.pages.find(actor, wikiId, parsePageName(path)!)
       if (found.kind !== 'page') return (await core.pages.create(actor, wikiId, parsePageName(path)!, input)).id
-      await core.pages.save(actor, found.page.id, { ...input, base: found.page.revision })
+      await core.pages.save(actor, found.page.id, { ...input, base: found.page.revision, own: found.page.waiting.find(({ kind }) => kind === 'edit') })
       return found.page.id
     },
     url,

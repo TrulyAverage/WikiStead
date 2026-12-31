@@ -11,6 +11,7 @@ import { createHeavy } from './heavy.ts'
 import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
 import { createOperator, frontPage } from './operator.ts'
+import { createModeration } from './moderation.ts'
 import type { PageName } from './page-names.ts'
 import { createPages } from './pages.ts'
 import { describe } from './problem.ts'
@@ -30,7 +31,7 @@ export * from './permissions.ts'
 export { excerptOf, imageName, imagesOf, linksOf, pageOfLink } from './content.ts'
 export { diskStore, type FileStore } from './file-store.ts'
 export { type FileEventKind, type FileVersion, type FileView } from './files.ts'
-export type { Change, FileChange, PageChange, RevisionView } from './history.ts'
+export type { Change, ChangeFilter, FileChange, PageChange, RevisionView, WaitingItem } from './history.ts'
 export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
@@ -65,6 +66,7 @@ export function createCore(options: CoreOptions) {
   const pages = createPages(context, saving)
   const addresses = createFileAddresses(context)
   const files = createFiles(context, addresses)
+  const waiting = createWaiting(context, saving, reading, addresses)
 
   return {
     accounts: createAccounts(context),
@@ -73,8 +75,9 @@ export function createCore(options: CoreOptions) {
     members: createMembers(context),
     blocks: createBlocks(context),
     pages,
-    waiting: createWaiting(context, saving, reading, addresses),
-    history: createHistory(context, reading),
+    waiting,
+    history: createHistory(context, reading, waiting),
+    moderation: createModeration(context),
     files,
     operator: createOperator(context),
     frontPage: () => frontPage(context),

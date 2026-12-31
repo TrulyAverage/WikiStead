@@ -9,7 +9,7 @@ import { belongs, findPlace } from '#lib/server/place.ts'
 
 export const init: ServerInit = () => start(process.env)
 
-const FILE_PATH = /^\/-\/files\/[0-9a-f]{8}-[0-9a-f-]{27}\//
+const FILE_PATH = /^\/-\/files\/(waiting\/)?[0-9a-f]{8}-[0-9a-f-]{27}\//
 const plain = (status: number, text: string) => new Response(text, { status, headers: { 'content-type': 'text/plain', 'x-content-type-options': 'nosniff' } })
 
 /** The largest request for some screens, and the largest file. */

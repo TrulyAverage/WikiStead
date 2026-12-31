@@ -10,9 +10,10 @@ export const load: PageServerLoad = async (event) => {
   const text = searchParams.get('category') ?? '*'
   const category = text === '*' ? undefined : text && (parseCategory(text) ?? text)
   const person = searchParams.get('person')?.trim() ?? ''
+  const state = (['waiting', 'approved', 'direct'] as const).find((state) => state === searchParams.get('approval'))
   const [list, categories] = await Promise.all([
-    core.history.changes(actor, id, { person: person || undefined, category, before: searchParams.get('before') ?? undefined }),
+    core.history.changes(actor, id, { person: person || undefined, category, state, before: searchParams.get('before') ?? undefined }),
     core.pages.categories(actor, id),
   ])
-  return { ...list, categories, category, person }
+  return { ...list, categories, category, person, state }
 }

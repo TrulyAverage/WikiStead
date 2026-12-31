@@ -5,7 +5,7 @@ import type { Fields } from './forms.ts'
 import { currentWiki } from './place.ts'
 
 /** Stores the image a form contains. */
-export async function storeUpload(event: RequestEvent, field: Fields, data: FormData, more: { pageId: string | null; name?: string; replace?: boolean }): Promise<FileView> {
+export async function storeUpload(event: RequestEvent, field: Fields, data: FormData, more: { pageId: string | null; name?: string; replace?: boolean }): Promise<FileView & { waiting: boolean }> {
   const file = data.get('file')
   if (!(file instanceof File) || file.size === 0) throw new Problem('invalid', 'Choose a file.', { field: 'file' })
   return core.files.upload(event.locals.actor, (await currentWiki(event)).id, {

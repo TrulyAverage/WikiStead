@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
 import { and, eq, sql } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
 import type { Actor, Context } from './context.ts'
 import type { PageRow } from './page-access.ts'
 import type { PageName } from './page-names.ts'
@@ -24,6 +25,9 @@ export interface Author {
   deleted: boolean
 }
 export const authorColumns = { username: accounts.username, deletedAt: accounts.deletedAt }
+/** For joining the moderator who approved something. */
+export const approvers = alias(accounts, 'approver')
+export const approverColumns = { username: approvers.username, deletedAt: approvers.deletedAt }
 export const authorOf = ({ username, deletedAt }: { username: string; deletedAt: Date | null }): Author =>
   ({ name: deletedAt ? 'Deleted account' : username, username, deleted: deletedAt !== null })
 
@@ -39,8 +43,9 @@ export const storedContent = (row: typeof pageContents.$inferSelect): StoredCont
 
 export async function findRevision(queries: Queries, pageId: string, number: number) {
   if (!Number.isInteger(number) || number < 1 || number > 2 ** 31 - 1) return null
-  const [row] = await queries.select({ revision: revisions, author: authorColumns, content: pageContents }).from(revisions)
+  const [row] = await queries.select({ revision: revisions, author: authorColumns, approver: approverColumns, content: pageContents }).from(revisions)
     .innerJoin(accounts, eq(accounts.id, revisions.authorId))
+    .leftJoin(approvers, eq(approvers.id, revisions.approvedBy))
     .innerJoin(pageContents, eq(pageContents.id, revisions.contentId))
     .where(and(eq(revisions.pageId, pageId), eq(revisions.number, number)))
   return row ? { ...row, content: storedContent(row.content) } : null

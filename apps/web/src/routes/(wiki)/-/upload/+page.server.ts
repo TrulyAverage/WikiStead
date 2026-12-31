@@ -28,6 +28,6 @@ export const actions: Actions = {
   default: formAction(async (event, field, data) => {
     const file = await storeUpload(event, field, data, { pageId: (await findTarget(event))?.id ?? null })
     if (field('stay') === 'on') return { file }
-    redirect(303, viewPath(file.name))
+    redirect(303, file.waiting ? `/-/waiting/${file.id}` : viewPath(file.name))
   }),
 }

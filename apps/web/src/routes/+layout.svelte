@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte'
   import { page } from '$app/state'
   import '#lib/look/look.css'
+  import Menu from '#lib/look/Menu.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import { submit } from '#lib/submit.ts'
   import type { LayoutData } from './$types'
@@ -9,6 +10,8 @@
   let { data, children }: { data: LayoutData; children: Snippet } = $props()
 
   const wiki = $derived(page.data.wiki ?? null)
+  const counts = $derived(page.data.counts ?? null)
+  const numbered = (label: string, number: number) => (number > 0 ? `${label} (${number})` : label)
   /** A page is open to this person although the wiki around it is not. */
   const hidden = $derived(!wiki && page.data.page !== undefined)
   const onSite = $derived(data.place === 'site')
@@ -25,6 +28,13 @@
       <a href="/-/pages" aria-current={current('/-/pages')}>Pages</a>
       <a href="/-/changes" aria-current={current('/-/changes')}>Recent changes</a>
       <a href="/-/members" aria-current={current('/-/members')}>Members</a>
+      {#if counts}
+        <Menu label={numbered('Moderate', counts.waiting + counts.reports)}>
+          <li><a href="/-/waiting" aria-current={current('/-/waiting')}>{numbered('Waiting', counts.waiting)}</a></li>
+        </Menu>
+      {:else if wiki.standing?.waits}
+        <a href="/-/waiting" aria-current={current('/-/waiting')}>Your changes</a>
+      {/if}
       {#if wiki.can.manage}<a href="/-/settings" aria-current={current('/-/settings')}>Settings</a>{/if}
     </nav>
   {:else if hidden}
