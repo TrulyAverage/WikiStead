@@ -10,6 +10,7 @@ import { registryOf } from './schema.ts'
 const leaveContainer: Command = (state, dispatch, view) => {
   const { $from, empty } = state.selection
   if (!empty || $from.parent.type.name !== 'paragraph' || $from.parent.content.size > 0 || $from.depth < 2) return false
+  if ($from.node(-1).type.name === 'listItem' && $from.index(-1) === 0) return outdent(state, dispatch, view)
   const container = $from.node(-1)
   if (container.childCount < 2 || $from.index(-1) !== container.childCount - 1) return false
   return lift(state, dispatch, view)

@@ -195,9 +195,9 @@ export async function createWiki(page: Page, app: App, address: string, { name =
   await page.waitForURL(`${app.wiki(address)}/`)
 }
 
-/** Fails if a screen has known accessibility problems or scrolls sideways at 320 pixels. */
-export async function checkScreen(page: Page, name: string): Promise<void> {
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze()
+/** Fails if a screen has known accessibility problems or scrolls sideways at 320 pixels. `except` names rules that do not fit it. */
+export async function checkScreen(page: Page, name: string, except: string[] = []): Promise<void> {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).disableRules(except).analyze()
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.html).join(' ')}`), name).toEqual([])
   const size = page.viewportSize()!
   await page.setViewportSize({ width: 320, height: 700 })

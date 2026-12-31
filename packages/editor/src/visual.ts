@@ -12,8 +12,11 @@ import { type FromEditor, fromEditor, toEditor } from './convert.ts'
 import { addBelow, KEYS, textIn } from './keys.ts'
 import { createSchema, settingsIn } from './schema.ts'
 import { keepShape } from './shape.ts'
+import { insertMenu, type InsertMenu } from './insert-menu.ts'
+import { typing } from './typing.ts'
 import { overview, tabs, views } from './views.ts'
 
+export { allEntries, elementEntries, type Entry, entryId, type InsertMenu, openInsertMenu } from './insert-menu.ts'
 export type { Assets, LookUp, Picture } from './assets.ts'
 
 export interface SelectedElement {
@@ -37,6 +40,10 @@ export interface VisualOptions {
   selected(elements: SelectedElement[], chosen: boolean): void
   /** Someone wants to change a title, which is a setting. */
   title(): void
+  /** The list that `/` opens has to be shown, changed or closed. */
+  menu(menu: InsertMenu | null): void
+  /** They want an image or gallery and have to choose the image. */
+  pick(kind: 'image' | 'gallery'): void
   /** Someone pasted or dropped an image. */
   image(file: File): void
 }
@@ -146,7 +153,7 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
   const view = new EditorView({ mount: host.appendChild(document.createElement('div')) }, {
     state: EditorState.create({
       doc: withTrailing(toEditor(options.document, schema)),
-      plugins: [typeInside, keymap(KEYS), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor()],
+      plugins: [insertMenu(registry, options), typeInside, ...typing(schema), keymap(KEYS), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor()],
     }),
     ...views(assets, live),
     attributes: { class: 'ws-page editing', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true' },

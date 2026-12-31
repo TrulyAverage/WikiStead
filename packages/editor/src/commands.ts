@@ -41,7 +41,7 @@ function finish(tr: Transaction, dispatch: ((tr: Transaction) => void) | undefin
   return true
 }
 
-function tooDeep(tr: Transaction): boolean {
+export function tooDeep(tr: Transaction): boolean {
   let start = Infinity
   let end = -1
   for (const [index, map] of tr.mapping.maps.entries()) {
@@ -162,6 +162,42 @@ export const setBlock = (type: 'paragraph' | 'heading' | 'code', settings: Setti
 
 export const toggleMark = (type: Mark['type'], attributes?: { href: string }): Command => (state, dispatch) =>
   toggle(state.schema.marks[markName(type)]!, attributes)(state, dispatch)
+
+export interface Formats {
+  marks: ReadonlySet<Mark['type']>
+  /** The kind of text at the cursor. */
+  block: string | null
+  level: number | null
+  list: 'plain' | 'ordered' | null
+}
+
+/** What applies to the text at the cursor, or to all of the selected text. */
+export function formatsOf(state: EditorState): Formats {
+  const { selection, schema, doc } = state
+  const { $from, from, to, empty } = selection
+  const marks = new Set<Mark['type']>()
+  for (const type of ['bold', 'italic', 'strike', 'code', 'link'] as const) {
+    const mark = schema.marks[markName(type)]!
+    if (empty) {
+      if (mark.isInSet(state.storedMarks ?? $from.marks())) marks.add(type)
+      continue
+    }
+    let all = true
+    let some = false
+    doc.nodesBetween(from, to, (node) => {
+      if (!node.isText) return
+      some = true
+      if (!mark.isInSet(node.marks)) all = false
+    })
+    if (some && all) marks.add(type)
+  }
+  const block = $from.parent.isTextblock && $from.sameParent(selection.$to) ? $from.parent : null
+  const list = elementsAround(state).findLast(({ type }) => type === 'list')
+  return {
+    marks, block: block?.type.name ?? null, level: block?.type.name === 'heading' ? Number(settingsIn(block).level ?? 2) : null,
+    list: list ? (settingsIn(doc.nodeAt(list.position)!).ordered ? 'ordered' : 'plain') : null,
+  }
+}
 
 /** Turns text into a list, a list into the other kind, and a list of the same kind back into text. */
 export const toggleList = (ordered: boolean): Command => (state, dispatch) => {

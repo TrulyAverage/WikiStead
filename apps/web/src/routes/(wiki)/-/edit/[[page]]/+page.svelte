@@ -34,7 +34,9 @@
   const original: Draft = untrack(() => ({ ...empty, ...data.draft }))
   const same = (a: Draft, b: Draft) => (['address', 'title', 'text', 'tags', 'summary'] as const).every((name) => a[name] === b[name])
 
-  const writing = new Writing({ changed: edited, image: (file) => images?.open(file), title: () => void panel?.show('title') })
+  const writing = new Writing({
+    changed: edited, pick, image: (file) => images?.open(file), title: () => void panel?.show('title'),
+  })
   let panel: ReturnType<NonNullable<typeof writing.parts>['Settings']> | null = $state.raw(null)
   let images: ReturnType<typeof Images> | null = $state.raw(null)
   /** Images added to a page that does not exist yet belong to the whole wiki. */
@@ -95,14 +97,19 @@
     }
   }
 
-  async function insertImage({ name, description }: { name: string; description: string }, quiet: boolean): Promise<void> {
+  /** Adds what needs an image to begin with. */
+  function pick(kind: 'image' | 'gallery'): void {
+    images?.open(undefined, kind === 'gallery' ? (image) => void insertImage(image, false, true) : undefined)
+  }
+
+  async function insertImage({ name, description }: { name: string; description: string }, quiet: boolean, inGallery = false): Promise<void> {
     if (writing.mode === 'code') {
       const { imageMarkup } = await import('@wikistead/markup')
       return writing.code!.insertBlock(imageMarkup(name, description), { quiet })
     }
     const { insertNodes } = await import('@wikistead/editor')
-    const settings = { file: name, ...(description ? { alt: description } : {}) }
-    const command = insertNodes([{ type: 'image', settings }], { keepSelection: quiet })
+    const image = { type: 'image', settings: { file: name, ...(description ? { alt: description } : {}) } }
+    const command = insertNodes([inGallery ? { type: 'gallery', children: [image] } : image], { keepSelection: quiet })
     if (quiet) command(writing.visual!.view.state, writing.visual!.view.dispatch)
     else writing.visual!.run(command)
   }
@@ -229,12 +236,13 @@
       <div inert={writing.busy}>
         {#if writing.mode === 'code'}<Toolbar editor={writing.code!} elements={writing.elements} image={() => images?.open()} />{/if}
         <div class={{ sides: writing.mode === 'visual' }}>
-          <div>
-            {#if writing.mode === 'visual' && writing.parts}<writing.parts.VisualToolbar settings={() => panel?.show()} />{/if}
+          <div class="text">
+            {#if writing.mode === 'visual' && writing.parts}<writing.parts.VisualToolbar {writing} {pick} settings={() => panel?.show()} />{/if}
             <div {@attach host}>
               <div class="canvas" hidden={writing.mode !== 'visual'}></div>
               <div hidden={writing.mode !== 'code'}></div>
             </div>
+            {#if writing.mode === 'visual' && writing.parts}<writing.parts.InsertList {writing} />{/if}
           </div>
           {#if writing.mode === 'visual' && writing.parts}<writing.parts.Settings bind:this={panel} {writing} chooseImage={(take) => images?.open(undefined, take)} />{/if}
         </div>
@@ -280,7 +288,8 @@
   .note { margin: 0; font-weight: 600; color: var(--red); }
   .note:not(:empty) { margin-bottom: 10px; }
   @media (min-width: 1100px) { .sides { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 24px; align-items: start; } }
-  .canvas { container: ws-canvas / inline-size; border: 2px solid var(--ink); background: var(--paper); }
+  .text { position: relative; }
+  .canvas { margin-top: -2px; container: ws-canvas / inline-size; border: 2px solid var(--ink); background: var(--paper); }
   .canvas:focus-within { outline: 3px solid var(--red); outline-offset: 2px; }
   textarea { display: block; min-height: 22rem; font: 15px/1.6 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; resize: vertical; }
   textarea[hidden] { display: none; }

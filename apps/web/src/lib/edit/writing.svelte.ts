@@ -1,7 +1,7 @@
 import { coreRegistry, type PageDocument } from '@wikistead/document'
 import type { Editor } from '@wikistead/editor/code'
 import type { ELEMENTS } from '@wikistead/editor/samples'
-import type { LookUp, SelectedElement, VisualEditor } from '@wikistead/editor/visual'
+import type { InsertMenu, LookUp, SelectedElement, VisualEditor } from '@wikistead/editor/visual'
 import type { ElementPosition } from '@wikistead/markup'
 import { tick } from 'svelte'
 import { createChecker, type Found } from './check.ts'
@@ -17,6 +17,8 @@ interface Options {
   changed(): void
   /** They pasted or dropped an image. */
   image(file: File): void
+  /** They want an image or a gallery. */
+  pick(kind: 'image' | 'gallery'): void
   /** They want to change a title in the page. */
   title(): void
 }
@@ -34,6 +36,7 @@ export class Writing {
   chosen = $state.raw(false)
   /** Grows with every change in the visual editor, for buttons that depend on it. */
   version = $state.raw(0)
+  menu: InsertMenu | null = $state.raw(null)
   code: Editor | null = $state.raw(null)
   visual: VisualEditor | null = $state.raw(null)
   elements: typeof ELEMENTS = $state.raw([])
@@ -204,7 +207,8 @@ export class Writing {
       if (this.closed) return
       this.visual = createVisualEditor(this.hosts!.visual, {
         document, label: 'Text', describedBy: 'Press Tab to leave the text. Press Escape to select the element around the cursor.',
-        lookUp, image: this.options.image, title: this.options.title,
+        lookUp, image: this.options.image, title: this.options.title, pick: this.options.pick,
+        menu: (menu) => { this.menu = menu },
         changed: () => this.edited('visual'),
         selected: (elements, chosen) => {
           this.selected = elements
