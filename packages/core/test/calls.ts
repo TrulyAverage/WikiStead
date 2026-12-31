@@ -44,6 +44,9 @@ export const CHANGES: Call[] = [
   ['members.cancelInvitation', (core, actor, { wikiId, member }) => core.members.cancelInvitation(actor, wikiId, member.accountId)],
   ['wikis.updateSettings', (core, actor, { wikiId }) => core.wikis.updateSettings(actor, wikiId, settings)],
   ['blocks.block', (core, actor, { wikiId, member }) => core.blocks.block(actor, wikiId, member.accountId, { reason: 'x', until: null })],
+  ['reverts.preview', (core, actor, { wikiId, member }) => core.reverts.preview(actor, wikiId, member.accountId, { since: null, until: null })],
+  ['reverts.revert', (core, actor, { wikiId, member }) => core.reverts.revert(actor, wikiId, member.accountId, { since: null, until: null })],
+  ['reverts.list', (core, actor, { wikiId, member }) => core.reverts.list(actor, wikiId, member.accountId)],
   ['blocks.unblock', (core, actor, { wikiId, member }) => core.blocks.unblock(actor, wikiId, member.accountId)],
 ]
 

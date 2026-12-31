@@ -12,6 +12,7 @@ import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
 import { createOperator, frontPage } from './operator.ts'
 import { createModeration } from './moderation.ts'
+import { createReverts } from './reverts.ts'
 import type { PageName } from './page-names.ts'
 import { createPages } from './pages.ts'
 import { describe } from './problem.ts'
@@ -31,6 +32,7 @@ export * from './permissions.ts'
 export { excerptOf, imageName, imagesOf, linksOf, pageOfLink } from './content.ts'
 export { diskStore, type FileStore } from './file-store.ts'
 export { type FileEventKind, type FileVersion, type FileView } from './files.ts'
+export type { LeftReason, RevertCounts, RevertItem, RevertPreview, RevertRange, RevertSummary, RevertView } from './reverts.ts'
 export type { Change, ChangeFilter, FileChange, PageChange, RevisionView, WaitingItem } from './history.ts'
 export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
@@ -78,6 +80,7 @@ export function createCore(options: CoreOptions) {
     waiting,
     history: createHistory(context, reading, waiting),
     moderation: createModeration(context),
+    reverts: createReverts(context),
     files,
     operator: createOperator(context),
     frontPage: () => frontPage(context),
