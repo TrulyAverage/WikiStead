@@ -101,7 +101,7 @@ export const insertElement = (type: string, settings?: Settings): Command => (st
   const { $from, $to } = selection
   if (!$from.sameParent($to) || !$from.parent.inlineContent || !$from.parent.canReplaceWith($from.index(), $to.indexAfter(), node.type)) return false
   const tr = state.tr.replaceSelectionWith(node, false)
-  if (type !== 'break') tr.setSelection(NodeSelection.create(tr.doc, selection.from))
+  if (type !== 'break') tr.setSelection(NodeSelection.create(tr.doc, selection.from)).setMeta('added', type)
   return finish(tr, dispatch)
 }
 

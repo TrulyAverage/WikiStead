@@ -12,6 +12,7 @@
     ['/', 'Add an element'],
     [`${mod} B`, 'Bold'],
     [`${mod} I`, 'Italic'],
+    [`${mod} K`, 'Link'],
     [`${mod} E`, 'Code in text'],
     [`${mod} ${alt} 2 to 4`, 'Heading'],
     [`${mod} ${alt} 0`, 'Paragraph'],

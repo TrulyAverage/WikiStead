@@ -348,6 +348,22 @@ export function createPages(context: Context, heavy: Heavy) {
       return new Set([...direct, ...former].map(formatPageName))
     },
 
+    /** Pages with a text in their title or address, for someone who writes a link. */
+    async suggest(actor: Actor | null, wikiId: string, text: string): Promise<(PageName & { title: string })[]> {
+      const { accountId } = requireVerified(actor)
+      const wanted = text.normalize('NFC').trim().slice(0, 200)
+      if (wanted === '' || !wanted.isWellFormed() || wanted.includes('\0')) return []
+      await countAttempt(context, { key: `suggest:${accountId}`, count: 300, period: 60_000 })
+      const entry = await enter(db, actor, wikiId, 'view')
+      const pattern = wanted.replace(/[\\%_]/g, '\\$&')
+      const address = sql`case when ${pages.category} = '' then ${pages.name} else ${pages.category} || ':' || ${pages.name} end`
+      const like = (pattern: string) => sql`(${pageContents.title} ilike ${pattern} or ${address} ilike ${pattern})`
+      return db.select({ category: pages.category, name: pages.name, title: pageContents.title }).from(pages)
+        .innerJoin(pageContents, eq(pageContents.id, pages.contentId)).leftJoin(categories, categoryOfPage)
+        .where(and(eq(pages.wikiId, wikiId), visiblePages(entry), like(`%${pattern}%`)))
+        .orderBy(sql`${like(`${pattern}%`)} desc`, sql`char_length(${pageContents.title})`, asc(pages.category), asc(pages.name)).limit(10)
+    },
+
     /** The text of a page for the code editor. */
     async markup(actor: Actor | null, pageId: string): Promise<string> {
       const { page } = await enterPage(db, actor, pageId, 'view')

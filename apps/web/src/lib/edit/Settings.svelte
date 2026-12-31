@@ -1,14 +1,22 @@
 <script lang="ts">
   import { coreRegistry, type SettingValue } from '@wikistead/document'
-  import { addChild, changeSettings, duplicateElementAt, insertNodes, moveElement, removeElementAt } from '@wikistead/editor'
-  import type { SelectedElement } from '@wikistead/editor/visual'
+  import { addChild, changeSettings, duplicateElementAt, insertNodes, moveElement, removeElementAt, removeInline } from '@wikistead/editor'
+  import type { SelectedElement, VisualEditor } from '@wikistead/editor/visual'
   import { colorWarning } from '@wikistead/render'
   import { tick } from 'svelte'
+  import Note from './Note.svelte'
   import Setting from './Setting.svelte'
   import type { Writing } from './writing.svelte.ts'
 
+  type EditorView = VisualEditor['view']
   type Chosen = { name: string; description: string }
-  let { writing, chooseImage }: { writing: Writing; chooseImage(take: (image: Chosen) => void): void } = $props()
+  interface Props {
+    writing: Writing
+    chooseImage(take: (image: Chosen) => void): void
+    /** Adds or changes a link in the text of a footnote. */
+    link(view: EditorView): void
+  }
+  let { writing, chooseImage, link }: Props = $props()
 
   const DESCRIBE = 'Describe this image for people who cannot see it. Leave this empty if it is only decoration.'
   const PARTS_OF_TABLES = ['tableRow', 'tableCell']
@@ -63,7 +71,7 @@
   export async function show(name?: string): Promise<void> {
     open = true
     await tick()
-    const field = name && panel.querySelector<HTMLElement>(`[data-setting="${name}"] :is(input, select, button)`)
+    const field = name && panel.querySelector<HTMLElement>(`[data-setting="${name}"] :is(input, select, [contenteditable])`)
     if (field) field.focus()
     else panel.focus()
     if (current && getComputedStyle(panel).position === 'fixed') visual.reveal(current.position, panel.offsetHeight)
@@ -99,6 +107,8 @@
         {/each}
       </div>
     {/key}
+  {:else if current?.type === 'footnote' && writing.chosen}
+    {#key current.position}<Note {writing} {link} />{/key}
   {:else}
     <p class="help">Select a box, an image or another element to change how it looks.</p>
   {/if}
@@ -110,6 +120,8 @@
         <button type="button" class="button quiet" disabled={!can(moveElement('down', current.position))} onclick={() => visual.run(moveElement('down', current.position))}>Move down</button>
         <button type="button" class="button quiet" disabled={!can(duplicateElementAt(current.position))} onclick={() => visual.run(duplicateElementAt(current.position))}>Duplicate</button>
         <button type="button" class="button quiet" onclick={() => visual.run(removeElementAt(current.position))}>Remove</button>
+      {:else if current.type === 'footnote'}
+        <button type="button" class="button quiet" onclick={() => visual.run(removeInline)}>Remove</button>
       {/if}
       <button type="button" class="button link" onclick={editCode}>Edit its code</button>
     </div>

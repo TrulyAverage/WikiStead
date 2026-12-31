@@ -16,6 +16,7 @@ import { insertMenu, type InsertMenu } from './insert-menu.ts'
 import { typing } from './typing.ts'
 import { overview, tabs, views } from './views.ts'
 
+export { createNoteEditor, type NoteEditor } from './note.ts'
 export { allEntries, elementEntries, type Entry, entryId, type InsertMenu, openInsertMenu } from './insert-menu.ts'
 export type { Assets, LookUp, Picture } from './assets.ts'
 
@@ -40,6 +41,10 @@ export interface VisualOptions {
   selected(elements: SelectedElement[], chosen: boolean): void
   /** Someone wants to change a title, which is a setting. */
   title(): void
+  /** Someone wants to write the text of the selected footnote. */
+  note(): void
+  /** Someone wants to add or change a link. */
+  link(): void
   /** The list that `/` opens has to be shown, changed or closed. */
   menu(menu: InsertMenu | null): void
   /** They want an image or gallery and have to choose the image. */
@@ -153,7 +158,13 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
   const view = new EditorView({ mount: host.appendChild(document.createElement('div')) }, {
     state: EditorState.create({
       doc: withTrailing(toEditor(options.document, schema)),
-      plugins: [insertMenu(registry, options), typeInside, ...typing(schema), keymap(KEYS), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor()],
+      plugins: [insertMenu(registry, options), typeInside, ...typing(schema), keymap({
+        ...KEYS,
+        'Mod-k': () => {
+          options.link()
+          return true
+        },
+      }), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor()],
     }),
     ...views(assets, live),
     attributes: { class: 'ws-page editing', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true' },
@@ -161,6 +172,8 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       const before = view.state
       view.updateState(before.apply(tr))
       if (tr.docChanged) options.changed()
+      // After the command is done, which gives the focus back to the page.
+      if (tr.getMeta('added') === 'footnote') setTimeout(options.note)
       if (tr.docChanged || !before.selection.eq(view.state.selection)) selected()
     },
     handlePaste: (_, event) => takeImage(event.clipboardData),
@@ -171,8 +184,21 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
       if (place) view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(place.pos))))
       return true
     },
+    handleKeyDown(view, event) {
+      const { selection } = view.state
+      if (event.key === 'Enter' && selection instanceof NodeSelection && selection.node.type.name === 'footnote') {
+        options.note()
+        return true
+      }
+      return false
+    },
     handleClickOn(view, _, node, position, event, direct) {
       const target = event.target as Element
+      if (direct && node.type.name === 'footnote') {
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)))
+        options.note()
+        return true
+      }
       if (direct && (target.classList.contains('ws-title') || target.closest('summary')) && 'title' in settingsIn(node)) {
         view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)))
         options.title()

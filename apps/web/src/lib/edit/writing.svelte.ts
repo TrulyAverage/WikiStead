@@ -17,6 +17,10 @@ interface Options {
   changed(): void
   /** They pasted or dropped an image. */
   image(file: File): void
+  /** They want to write the text of the selected footnote. */
+  note(): void
+  /** They want to add or change a link. */
+  link(): void
   /** They want an image or a gallery. */
   pick(kind: 'image' | 'gallery'): void
   /** They want to change a title in the page. */
@@ -207,7 +211,7 @@ export class Writing {
       if (this.closed) return
       this.visual = createVisualEditor(this.hosts!.visual, {
         document, label: 'Text', describedBy: 'Press Tab to leave the text. Press Escape to select the element around the cursor.',
-        lookUp, image: this.options.image, title: this.options.title, pick: this.options.pick,
+        lookUp, image: this.options.image, title: this.options.title, pick: this.options.pick, note: this.options.note, link: this.options.link,
         menu: (menu) => { this.menu = menu },
         changed: () => this.edited('visual'),
         selected: (elements, chosen) => {

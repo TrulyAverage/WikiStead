@@ -35,8 +35,9 @@
   const same = (a: Draft, b: Draft) => (['address', 'title', 'text', 'tags', 'summary'] as const).every((name) => a[name] === b[name])
 
   const writing = new Writing({
-    changed: edited, pick, image: (file) => images?.open(file), title: () => void panel?.show('title'),
+    changed: edited, pick, image: (file) => images?.open(file), title: () => void panel?.show('title'), note: () => void panel?.show('note'), link: () => link?.open(),
   })
+  let link: ReturnType<NonNullable<typeof writing.parts>['Link']> | null = $state.raw(null)
   let panel: ReturnType<NonNullable<typeof writing.parts>['Settings']> | null = $state.raw(null)
   let images: ReturnType<typeof Images> | null = $state.raw(null)
   /** Images added to a page that does not exist yet belong to the whole wiki. */
@@ -237,14 +238,14 @@
         {#if writing.mode === 'code'}<Toolbar editor={writing.code!} elements={writing.elements} image={() => images?.open()} />{/if}
         <div class={{ sides: writing.mode === 'visual' }}>
           <div class="text">
-            {#if writing.mode === 'visual' && writing.parts}<writing.parts.VisualToolbar {writing} {pick} settings={() => panel?.show()} />{/if}
+            {#if writing.mode === 'visual' && writing.parts}<writing.parts.VisualToolbar {writing} {pick} link={() => link?.open()} settings={() => panel?.show()} />{/if}
             <div {@attach host}>
               <div class="canvas" hidden={writing.mode !== 'visual'}></div>
               <div hidden={writing.mode !== 'code'}></div>
             </div>
-            {#if writing.mode === 'visual' && writing.parts}<writing.parts.InsertList {writing} />{/if}
+            {#if writing.mode === 'visual' && writing.parts}<writing.parts.InsertList {writing} /><writing.parts.Link bind:this={link} {writing} />{/if}
           </div>
-          {#if writing.mode === 'visual' && writing.parts}<writing.parts.Settings bind:this={panel} {writing} chooseImage={(take) => images?.open(undefined, take)} />{/if}
+          {#if writing.mode === 'visual' && writing.parts}<writing.parts.Settings bind:this={panel} {writing} link={(view) => link?.open(view)} chooseImage={(take) => images?.open(undefined, take)} />{/if}
         </div>
       </div>
       <textarea class="input" id="text" name="text" rows="20" hidden={writing.mode !== null || writing.busy} aria-invalid={problems.length > 0 ? 'true' : undefined} bind:value={draft.text}></textarea>

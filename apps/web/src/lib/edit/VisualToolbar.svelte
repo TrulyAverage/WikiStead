@@ -1,6 +1,6 @@
 <script lang="ts">
   import { coreRegistry } from '@wikistead/document'
-  import { formatsOf, indent, outdent, setBlock, toggleList, toggleMark } from '@wikistead/editor'
+  import { canLink, formatsOf, indent, outdent, setBlock, toggleList, toggleMark } from '@wikistead/editor'
   import { elementEntries } from '@wikistead/editor/visual'
   import Menu from '#lib/look/Menu.svelte'
   import Shortcuts from './Shortcuts.svelte'
@@ -9,10 +9,11 @@
   interface Props {
     writing: Writing
     pick(kind: 'image' | 'gallery'): void
+    link(): void
     /** Opens the settings where they have no place beside the text. */
     settings(): void
   }
-  let { writing, pick, settings }: Props = $props()
+  let { writing, pick, link, settings }: Props = $props()
 
   const visual = $derived(writing.visual!)
   type Command = Parameters<typeof visual.run>[0]
@@ -37,6 +38,7 @@
 <div class="toolbar" role="group" aria-label="Formatting" onmousedown={(event) => { if (!(event.target as Element).closest('summary')) event.preventDefault() }}>
   {@render button('Bold', toggleMark('bold'), formats?.marks.has('bold'))}
   {@render button('Italic', toggleMark('italic'), formats?.marks.has('italic'))}
+  <button type="button" aria-pressed={formats?.marks.has('link')} disabled={writing.version < 0 || !canLink(visual.view.state)} onclick={link}>Link</button>
   <Menu label="Text" name="Kinds of text">
     {#each kinds as { name, block, level, command } (name)}
       <li>{@render button(name, command, formats?.block === block && (level === undefined || formats.level === level))}</li>

@@ -218,6 +218,9 @@ class TabsView extends ElementView {
   }
 }
 
+/** Footnotes in a heading are not part of its text. */
+const headingText = (node: Node) => node.children.map((child) => child.text ?? '').join('')
+
 /** Shows headings as they are at the moment. */
 class ContentsView extends ElementView {
   show(headings: HeadingEntry[]): void {
@@ -261,7 +264,7 @@ export function overview(live: Set<ContentsView | NoteView>): Plugin {
         const contents: ContentsView[] = []
         const byDom = new Map<globalThis.Node, ContentsView | NoteView>(Array.from(live, (item) => [item.dom, item]))
         view.state.doc.descendants((node, position) => {
-          if (node.type.name === 'heading') headings.push({ level: Number(settingsIn(node).level ?? 2), id: '', text: node.textContent })
+          if (node.type.name === 'heading') headings.push({ level: Number(settingsIn(node).level ?? 2), id: '', text: headingText(node) })
           const item = node.type.name === 'footnote' || node.type.name === 'toc' ? byDom.get(view.nodeDOM(position)!) : undefined
           if (item instanceof NoteView) item.show(++notes)
           if (item instanceof ContentsView) contents.push(item)
@@ -279,7 +282,7 @@ export function overview(live: Set<ContentsView | NoteView>): Plugin {
 }
 
 /** Links look different if there is no page behind them. */
-function linkView(mark: Mark, assets: Assets) {
+export function linkView(mark: Mark, assets: Assets) {
   const dom = document.createElement('a')
   dom.href = String(mark.attrs.href)
   const show = () => { dom.classList.toggle('ws-missing', assets.isMissing(String(mark.attrs.href))) }
