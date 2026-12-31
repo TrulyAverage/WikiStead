@@ -7,8 +7,8 @@ const LAST_POSITION = 16_383
 /** How often a word counts at most. More would only make searching slower. */
 const MOST_PLACES = 20
 const MOST_WORDS_IN_QUERY = 10
-/** How far to look for a match that can be shown, in characters. */
-const FARTHEST = 200_000
+/** How far to look for a match that can be shown, in characters. Everyone waits while the server looks. */
+const FARTHEST = 20_000
 
 const segmenter = new Intl.Segmenter('en', { granularity: 'word' })
 

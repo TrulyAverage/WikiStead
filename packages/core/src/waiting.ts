@@ -1,6 +1,6 @@
 import { type Queries, schema, type WaitingFile } from '@wikistead/db'
 import { and, asc, count, desc, eq, inArray, isNull, lte, or, type SQL, sql, sum } from 'drizzle-orm'
-import { type Entry, enter, findEntry, isOpen, notAllowed, requireActor, requireOpen, writeLog } from './access.ts'
+import { type Entry, enter, findEntry, holdPerson, isOpen, notAllowed, requireActor, requireOpen, writeLog } from './access.ts'
 import {
   applyCreate, applyEdit, applyImage, applyRename, changeAs, conflict, join, mayCreate, mayMove, type Origin, pageAt, pageExists, plain, same, sameAddress, takeAddress, viewersAfter,
 } from './apply.ts'
@@ -71,7 +71,7 @@ export interface WaitingChange extends Seen {
 export interface WaitingDetail extends WaitingChange {
   /** What the page would say. Null for renames, for images, and while a conflict is open. */
   content: Content | null
-  /** The difference to what the page says now. */
+  /** The difference to what the page says now. While a conflict is open, everything that is taken whatever a moderator chooses. */
   comparison: Comparison | null
   conflict: { parts: MergePart[]; title: string | { mine: string; theirs: string }; tags: string[]; revision: number } | null
   /** Who can read the page before and after a move, if that changes. */
@@ -162,7 +162,7 @@ async function ownBefore(tx: Queries, accountId: string, seen: Seen | undefined,
     return null
   }
   if (waiting && waiting.id !== seen.id) throw sentTwice()
-  const [row] = waiting ? [waiting] : await tx.select().from(waitingChanges).where(and(eq(waitingChanges.authorId, accountId), eq(waitingChanges.id, seen.id))).for('update')
+  const [row] = waiting ? [waiting] : await tx.select().from(waitingChanges).where(and(mine, eq(waitingChanges.id, seen.id))).for('update')
   // It was approved, declined or withdrawn meanwhile. Whatever the person sends now is a new change.
   if (!row) return null
   if (row.version !== seen.version) throw sentTwice()
@@ -174,16 +174,15 @@ type NewRow = typeof waitingChanges.$inferInsert
 /** Stores a change, in place of the one the person goes on with. */
 async function put(context: Context, tx: Queries, before: WaitingRow | null, row: Omit<NewRow, 'status' | 'version'>): Promise<string> {
   const at = context.now()
-  const fresh = { status: 'waiting' as const, reason: null, decidedBy: null, decidedAt: null, revertId: null, changedAt: at }
+  const license = row.content ? sql`(select w.content_license from ${wikis} w where w.id = ${row.wikiId})` : null
+  const fresh = { status: 'waiting' as const, reason: null, decidedBy: null, decidedAt: null, revertId: null, changedAt: at, license }
   if (before?.status !== 'waiting') await requireRoom(tx, row.wikiId, row.authorId)
   try {
     if (before) {
       await tx.update(waitingChanges).set({ ...row, ...fresh, version: before.version + 1, ...(before.status === 'declined' && { createdAt: at }) }).where(eq(waitingChanges.id, before.id))
       return before.id
     } else {
-      const [added] = await tx.insert(waitingChanges).values({
-        ...row, ...fresh, createdAt: at, license: row.content ? sql`(select w.content_license from ${wikis} w where w.id = ${row.wikiId})` : null,
-      }).returning()
+      const [added] = await tx.insert(waitingChanges).values({ ...row, ...fresh, createdAt: at }).returning()
       return added!.id
     }
   } catch (error) {
@@ -195,8 +194,9 @@ async function put(context: Context, tx: Queries, before: WaitingRow | null, row
 async function requireRoom(tx: Queries, wikiId: string, accountId: string): Promise<void> {
   // Several requests at once could otherwise get past the limit together.
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`waiting ${wikiId} ${accountId}`}, 0))`)
-  const [found] = await tx.select({ number: count() }).from(waitingChanges)
-    .where(and(eq(waitingChanges.wikiId, wikiId), eq(waitingChanges.authorId, accountId), eq(waitingChanges.status, 'waiting')))
+  // Nobody can decide about changes to a deleted page.
+  const [found] = await tx.select({ number: count() }).from(waitingChanges).leftJoin(pages, eq(pages.id, waitingChanges.pageId))
+    .where(and(eq(waitingChanges.wikiId, wikiId), eq(waitingChanges.authorId, accountId), eq(waitingChanges.status, 'waiting'), isNull(pages.deletedAt)))
   if (found!.number >= MOST_WAITING) {
     throw new Problem('too-many-waiting', `You have ${MOST_WAITING} changes waiting for a moderator. Wait until some of them are decided, or withdraw one.`)
   }
@@ -207,7 +207,8 @@ export async function submitPage(context: Context, tx: Queries, wikiId: string, 
   const here = and(eq(waitingChanges.wikiId, wikiId), eq(waitingChanges.kind, 'create'), eq(waitingChanges.category, address.category), eq(waitingChanges.name, address.name))!
   let before: WaitingRow | null = null
   if (seen) {
-    const [row] = await tx.select().from(waitingChanges).where(and(eq(waitingChanges.id, seen.id), eq(waitingChanges.authorId, accountId), eq(waitingChanges.kind, 'create'))).for('update')
+    const [row] = await tx.select().from(waitingChanges)
+      .where(and(eq(waitingChanges.id, seen.id), eq(waitingChanges.wikiId, wikiId), eq(waitingChanges.authorId, accountId), eq(waitingChanges.kind, 'create'))).for('update')
     if (row && row.version !== seen.version) throw sentTwice()
     before = row ?? null
   } else {
@@ -242,9 +243,10 @@ export async function dropEdit(tx: Queries, pageId: string, accountId: string, s
 }
 
 /** Removes the waiting page someone goes on with, because it is created directly now. */
-export async function dropPage(tx: Queries, accountId: string, seen?: Seen): Promise<void> {
+export async function dropPage(tx: Queries, wikiId: string, accountId: string, seen?: Seen): Promise<void> {
   if (!seen) return
-  const [row] = await tx.delete(waitingChanges).where(and(eq(waitingChanges.id, seen.id), eq(waitingChanges.authorId, accountId), eq(waitingChanges.kind, 'create'))).returning()
+  const [row] = await tx.delete(waitingChanges)
+    .where(and(eq(waitingChanges.id, seen.id), eq(waitingChanges.wikiId, wikiId), eq(waitingChanges.authorId, accountId), eq(waitingChanges.kind, 'create'))).returning()
   if (row && row.version !== seen.version) throw sentTwice()
 }
 
@@ -369,6 +371,8 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
 
   /** Puts waiting images on the wiki. The person has to be allowed to do that themselves, and the author held. */
   async function approveImages(tx: Queries, actor: Actor, wikiId: string, authorId: string | null, images: Seen[]): Promise<void> {
+    // The author is held already. The moderator could be blocked at this moment as well.
+    await holdPerson(tx, wikiId, actor.accountId, 'change')
     const entry = await enter(tx, actor, wikiId, 'moderate')
     // In a fixed order, so that two moderators cannot wait for each other.
     for (const seen of [...images].sort((a, b) => (a.id < b.id ? -1 : 1))) {
@@ -431,14 +435,14 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
       const person = requireActor(actor)
       const entry = await enter(db, actor, wikiId, 'view')
       const status = filter.status ?? 'waiting'
-      const [, time, last] = /^(\d{1,15})_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(filter.before ?? '') ?? []
+      const [, time, last] = /^(\d{1,13})_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.exec(filter.before ?? '') ?? []
       // Times in the database are finer than those in a cursor.
       const place = sql`(date_trunc('milliseconds', ${waitingChanges.createdAt}), ${waitingChanges.id})`
       const start = last ? sql`(${new Date(Number(time)).toISOString()}::timestamptz, ${last}::uuid)` : null
       const upward = status === 'waiting' && !filter.newest
       const order = upward ? asc : desc
       const rows = await select().where(and(
-        visibleChanges(entry, person), eq(waitingChanges.status, status), filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
+        visibleChanges(entry, person), eq(waitingChanges.status, status), filter.person ? eq(accounts.username, filter.person.trim().toLowerCase().replaceAll('\0', '')) : undefined,
         filter.category === undefined ? undefined : eq(sql`coalesce(${pages.category}, ${waitingChanges.category})`, filter.category),
         start ? (upward ? sql`${place} > ${start}` : sql`${place} < ${start}`) : undefined,
       )).orderBy(order(sql`date_trunc('milliseconds', ${waitingChanges.createdAt})`), order(waitingChanges.id)).limit(PART + 1)
@@ -463,7 +467,16 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
       if (change.kind !== 'edit') return detail
       if (change.status === 'declined') return { ...detail, content: contentOf(change) }
       const { current, result } = await joined(page!.page, change)
-      if (!result.ok) return { ...detail, conflict: { parts: result.parts, title: result.title, tags: result.tags, revision: page!.page.revision } }
+      if (!result.ok) {
+        const settled: Content = {
+          title: typeof result.title === 'string' ? result.title : result.title.theirs, tags: result.tags,
+          document: { version: 1, children: result.parts.flatMap((part) => (part.kind === 'settled' ? part.elements : part.theirs)) },
+        }
+        return {
+          ...detail, conflict: { parts: result.parts, title: result.title, tags: result.tags, revision: page!.page.revision },
+          comparison: same(settled, current) ? null : await reading.compare(current, settled),
+        }
+      }
       return { ...detail, content: result.content, comparison: await reading.compare(current, result.content) }
     },
 

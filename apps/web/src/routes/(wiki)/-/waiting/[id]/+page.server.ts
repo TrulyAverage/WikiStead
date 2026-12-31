@@ -26,9 +26,15 @@ function idOf({ params }: Pick<RequestEvent, 'params'>): string {
   return params.id
 }
 
-/** On to what waits next, so that a moderator can work through the list. */
-async function goOn(event: RequestEvent, done: 'approved' | 'declined'): Promise<never> {
-  const { changes } = await core.waiting.list(event.locals.actor, (await currentWiki(event)).id, {})
+/** Where a change is in the list. Read before it is decided. */
+const placeOf = async (event: RequestEvent) => {
+  const { id, at } = await core.waiting.read(event.locals.actor, idOf(event))
+  return `${at.getTime()}_${id}`
+}
+
+/** On to what came after it, so that a moderator can work through the list and leave out what they do not want to decide. */
+async function goOn(event: RequestEvent, done: 'approved' | 'declined', before: string): Promise<never> {
+  const { changes } = await core.waiting.list(event.locals.actor, (await currentWiki(event)).id, { before })
   redirect(303, `/-/waiting${changes[0] ? `/${changes[0].id}` : ''}?done=${done}`)
 }
 
@@ -40,6 +46,7 @@ function readPicks(field: Fields) {
 
 export const actions: Actions = {
   approve: formAction(async (event, field, data) => {
+    const place = await placeOf(event)
     try {
       await core.waiting.approve(event.locals.actor, idOf(event), {
         version: Number(field('version')), picks: readPicks(field), viewers: field('viewers') as Role || undefined,
@@ -51,14 +58,16 @@ export const actions: Actions = {
       const { by } = problem.details as { by: Author }
       throw new Problem('conflict', `${by.name} saved this page in the meantime. Choose what to keep.`)
     }
-    return goOn(event, 'approved')
+    return goOn(event, 'approved', place)
   }),
   decline: formAction(async (event, field) => {
+    const place = await placeOf(event)
     await core.waiting.decline(event.locals.actor, idOf(event), { version: Number(field('version')), reason: field('reason') })
-    return goOn(event, 'declined')
+    return goOn(event, 'declined', place)
   }),
   withdraw: formAction(async (event) => {
-    const { page } = await core.waiting.read(event.locals.actor, idOf(event))
+    // Someone who was blocked since may take their change back, although they can no longer see it.
+    const page = await core.waiting.read(event.locals.actor, idOf(event)).then(({ page }) => page, () => null)
     await core.waiting.withdraw(event.locals.actor, idOf(event))
     redirect(303, page ? pagePath(page) : '/-/waiting')
   }),

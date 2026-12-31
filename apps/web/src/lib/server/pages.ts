@@ -86,13 +86,13 @@ export async function findPageFor(event: RequestEvent, tool: string, action: 're
   return page
 }
 
-/** The wiki around a page. Null if this person may read the page but not the wiki. */
+/** The wiki around a page. Null if this person may not read the wiki, although they may read the page or leave the wiki. */
 export async function openWiki(event: Pick<RequestEvent, 'locals'>): Promise<WikiView | null> {
   const { id } = await currentWiki(event)
   try {
     return await core.wikis.open(event.locals.actor, id)
   } catch (problem) {
-    if (problem instanceof Problem && problem.code === 'private') return null
+    if (problem instanceof Problem && ['private', 'blocked'].includes(problem.code)) return null
     throw problem
   }
 }

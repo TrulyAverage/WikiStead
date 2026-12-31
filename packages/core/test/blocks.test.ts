@@ -82,7 +82,7 @@ describe('a blocked person', () => {
     await world.db.update(schema.accounts).set({ createdAt: new Date(0) })
     const saves = Array.from({ length: 20 }, (_, index) => world.core.pages.create(place.member, place.wikiId, at(`page-${index}`), content('x')))
     const [, ...results] = await Promise.allSettled([block(place.member), ...saves])
-    for (const result of results) if (result.status === 'rejected') expect(result.reason).toEqual(problem('blocked'))
+    for (const result of results) if (result.status === 'rejected') expect(['blocked', 'busy']).toContain(result.reason.code)
     const count = async () => (await world.db.select().from(schema.pages)).length
     const before = await count()
     await expect(world.core.pages.create(place.member, place.wikiId, at('late'), content('x'))).rejects.toEqual(problem('blocked'))

@@ -10,7 +10,7 @@ const at = (time: number) => new Date(Date.now() + time)
 
 function readDate(text: string, field: string): Date {
   const date = new Date(`${text}T00:00:00Z`)
-  if (!/^\d{4}-\d\d-\d\d$/.test(text) || Number.isNaN(date.getTime())) throw new Problem('invalid', 'Choose a date.', { field })
+  if (!/^\d{4}-\d\d-\d\d$/.test(text) || Number.isNaN(date.getTime()) || text < '1970') throw new Problem('invalid', 'Choose a date.', { field })
   return date
 }
 

@@ -356,6 +356,8 @@ export const revertItems = pgTable('revert_items', {
   what: text().notNull().default(''),
   /** The revision or version the revert added. */
   number: integer(),
+  /** Addresses that led to the page because of what the person did. The revert took them away. */
+  redirects: jsonb().$type<{ category: string; name: string }[]>(),
 }, (table) => [index().on(table.revertId), index().on(table.pageId), index().on(table.fileId), index().on(table.changeId)])
 
 export const reports = pgTable('reports', {

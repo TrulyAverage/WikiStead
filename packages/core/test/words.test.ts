@@ -85,6 +85,8 @@ describe('matches', () => {
     expect(shown).toMatch(/^…(far|away) .*the lighthouse stands .*…$/)
     expect(parts.filter(({ match }) => match)).toEqual([{ text: 'lighthouse', match: true }])
     expect(markWords('short text', 'nothing', 200)).toEqual([{ text: 'short text', match: false }])
+    // Looking further would keep the server busy with one search of long texts.
+    expect(markWords(`${'far away '.repeat(3000)}lighthouse`, 'lighthouse', 200)[0]!.text).toMatch(/^far away/)
     const pair = markWords(`${'😀'.repeat(300)} rock ${'😀'.repeat(300)}`, 'rock', 200).map(({ text }) => text).join('')
     expect(pair.isWellFormed()).toBe(true)
   })

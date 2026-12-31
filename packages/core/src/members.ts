@@ -223,6 +223,7 @@ export function createMembers(context: Context) {
       if (email) await countAttempt(context, { key: mailKey(email), count: 3, period: DAY / 24 })
       const token = createToken()
       await db.transaction(async (tx) => {
+        await holdAccount(tx, actor!.accountId)
         await enter(tx, actor, wikiId, 'moderate', { lock: true })
         await tx.insert(invitations).values({
           wikiId, hash: hashToken(token), email, invitedBy: actor!.accountId, expiresAt: later(context, INVITATION_LIFETIME), createdAt: context.now(),

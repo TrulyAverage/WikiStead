@@ -6,7 +6,7 @@ import { addBlock, type BlockInput, checkBlock, judge, removeBlock } from './blo
 import type { Actor, Context } from './context.ts'
 import { visibleFiles } from './files.ts'
 import { categoryOfPage, pagesOpenFor } from './page-access.ts'
-import { formatPageName } from './page-names.ts'
+import { formatPageName, type PageName } from './page-names.ts'
 import { can } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { addressKey, type HistoryEntry, type PagePlan, type PageState, planPage, settleAddresses } from './revert-plan.ts'
@@ -102,6 +102,8 @@ interface Move {
   next: PageState
   source: string
   description: string
+  /** Addresses that only the person's work gave to the page. */
+  made: PageName[]
 }
 
 const DATA = '\n'
@@ -179,8 +181,32 @@ export function createReverts(context: Context) {
     return found
   }
 
-  const moveOf = ({ subject, now, plan }: Outcome): Move | null => (plan.do === 'set'
-    ? { id: subject.id, number: now.number, now, next: plan.state, source: plan.source.id, description: plan.source.description } : null)
+  function moveOf({ subject, now, plan }: Outcome): Move | null {
+    if (plan.do !== 'set') return null
+    const work = new Set(plan.work)
+    const others = new Set(subject.history.filter((step) => step.revertId === null && !work.has(step)).map(addressKey))
+    const made = subject.on === 'page' ? plan.work.filter((step) => !others.has(addressKey(step))).map(({ category, name }) => ({ category, name })) : []
+    return { id: subject.id, number: now.number, now, next: plan.state, source: plan.source.id, description: plan.source.description, made }
+  }
+
+  /** Stops the addresses a person made up from leading to these pages. Returns those that did. */
+  async function dropRedirects(tx: Queries, wikiId: string, moves: Move[]): Promise<Map<string, PageName[]>> {
+    const made = moves.flatMap(({ id, made }) => made.map((address) => ({ id, ...address })))
+    const dropped = new Map<string, PageName[]>()
+    if (made.length === 0) return dropped
+    const rows = await tx.execute<{ id: string; category: string; name: string }>(sql`delete from redirects r where r.wiki_id = ${wikiId}::uuid and (r.page_id, r.category, r.name) in (
+      select x.id, x.category, x.name from jsonb_to_recordset(${JSON.stringify(made)}::text::jsonb) as x(id uuid, category text, name text)) returning r.page_id as id, r.category, r.name`)
+    for (const { id, ...address } of rows) dropped.set(id, [...dropped.get(id) ?? [], address])
+    return dropped
+  }
+
+  async function restoreRedirects(tx: Queries, wikiId: string, redirects: (PageName & { id: string })[]): Promise<void> {
+    if (redirects.length === 0) return
+    await tx.execute(sql`insert into redirects (wiki_id, category, name, page_id)
+      select ${wikiId}::uuid, x.category, x.name, x.id from jsonb_to_recordset(${JSON.stringify(redirects)}::text::jsonb) as x(id uuid, category text, name text)
+      where not exists (select from pages p where p.wiki_id = ${wikiId}::uuid and p.category = x.category and p.name = x.name and p.deleted_at is null)
+      on conflict do nothing`)
+  }
 
   /** What reverting would do. Everything without anything to do is left out. */
   async function plan(queries: Queries, entry: Entry, accountId: string, range: RevertRange, lock = false): Promise<{ outcomes: Outcome[]; hidden: boolean }> {
@@ -309,12 +335,15 @@ export function createReverts(context: Context) {
   /** Everything a revert dealt with, and whether the moderator may see it. */
   async function itemsOf(queries: Queries, entry: Entry, actor: Actor, revertId: string) {
     const mayDelete = can(entry.role, 'delete', entry.wiki.permissions)
+    // What the revert itself deleted is no secret to those who could see it before.
     const ofPages = await queries.select({
-      item: revertItems, page: pages, title: pageContents.title, visible: sql<boolean>`${and(pagesOpenFor(entry), or(isNull(pages.deletedAt), pagesOpenFor(entry, 'delete')))}`,
+      item: revertItems, page: pages, title: pageContents.title,
+      visible: sql<boolean>`${and(pagesOpenFor(entry), or(isNull(pages.deletedAt), eq(pages.revision, revertItems.number), pagesOpenFor(entry, 'delete')))}`,
     }).from(revertItems).innerJoin(pages, eq(pages.id, revertItems.pageId)).innerJoin(pageContents, eq(pageContents.id, pages.contentId)).leftJoin(categories, categoryOfPage)
       .where(eq(revertItems.revertId, revertId)).orderBy(asc(pageContents.title), asc(pages.id))
     const ofFiles = await queries.select({
-      item: revertItems, file: files, visible: sql<boolean>`coalesce(${and(visibleFiles(entry), mayDelete ? undefined : isNull(files.deletedAt))}, false)`,
+      item: revertItems, file: files,
+      visible: sql<boolean>`coalesce(${and(visibleFiles(entry), mayDelete ? undefined : or(isNull(files.deletedAt), eq(files.version, revertItems.number)))}, false)`,
     }).from(revertItems).innerJoin(files, eq(files.id, revertItems.fileId)).leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
       .where(eq(revertItems.revertId, revertId)).orderBy(asc(files.name), asc(files.id))
     const ofChanges = await queries.select({ item: revertItems, change: waitingChanges, visible: sql<boolean>`coalesce(${visibleChanges(entry, actor)}, false)` })
@@ -358,16 +387,16 @@ export function createReverts(context: Context) {
         const at = context.now()
         const [added] = await tx.insert(reverts).values({ wikiId, targetId: accountId, actorId: person.accountId, since: checked.since, until: checked.until ?? at, createdAt: at }).returning()
         const revertId = added!.id
-        for (const on of ['page', 'file'] as const) {
-          await apply(tx, wikiId, person.accountId, revertId, on, outcomes.filter(({ subject, reason }) => subject.on === on && !reason).flatMap((outcome) => moveOf(outcome) ?? []))
-        }
+        const movesOf = (on: 'page' | 'file') => outcomes.filter(({ subject, reason }) => subject.on === on && !reason).flatMap((outcome) => moveOf(outcome) ?? [])
+        const redirects = await dropRedirects(tx, wikiId, movesOf('page'))
+        for (const on of ['page', 'file'] as const) await apply(tx, wikiId, person.accountId, revertId, on, movesOf(on))
         if (waiting.ids.length > 0) {
           await tx.update(waitingChanges).set({ status: 'declined', reason: '', decidedBy: person.accountId, decidedAt: at, revertId }).where(sql`${waitingChanges.id} in ${list(waiting.ids)}`)
         }
         await addItems(tx, [
           ...outcomes.map(({ subject, now, plan, reason }) => ({
             revertId, ...(subject.on === 'page' ? { pageId: subject.id } : { fileId: subject.id }), result: reason ? 'left' as const : 'reverted' as const, reason,
-            what: kinds(plan.work), number: reason ? null : now.number + 1,
+            what: kinds(plan.work), number: reason ? null : now.number + 1, redirects: redirects.get(subject.id),
           })),
           ...waiting.ids.map((changeId) => ({ revertId, changeId, result: 'reverted' as const })),
         ])
@@ -430,7 +459,7 @@ export function createReverts(context: Context) {
         for (const { item, page } of done) {
           const next = before.get(page.id)!
           if (page.revision !== item.number) problems.set(item.id, 'changed-since')
-          else pageMoves.push({ id: page.id, number: page.revision, now: { ...page, deleted: page.deletedAt !== null }, next, source: next.id, description: '' })
+          else pageMoves.push({ id: page.id, number: page.revision, now: { ...page, deleted: page.deletedAt !== null }, next, source: next.id, description: '', made: [] })
         }
         const fileMoves: Move[] = []
         const doneFiles = ofFiles.filter(({ item }) => item.result === 'reverted')
@@ -440,7 +469,7 @@ export function createReverts(context: Context) {
           const { id: source, description, deleted } = versions.get(file.id)!
           const place = { contentId: source, category: '', name: file.name }
           if (file.version !== item.number) problems.set(item.id, 'changed-since')
-          else fileMoves.push({ id: file.id, number: file.version, now: { ...place, deleted: file.deletedAt !== null }, next: { ...place, deleted }, source, description })
+          else fileMoves.push({ id: file.id, number: file.version, now: { ...place, deleted: file.deletedAt !== null }, next: { ...place, deleted }, source, description, made: [] })
         }
         for (const [on, moves, rows] of [['page', pageMoves, done], ['file', fileMoves, doneFiles]] as const) {
           const found = await obstacles(tx, wikiId, on, moves)
@@ -450,6 +479,8 @@ export function createReverts(context: Context) {
           }
           await apply(tx, wikiId, person.accountId, id, on, moves.filter((move) => !found.has(move.id)), { keepRedirects: true })
         }
+
+        await restoreRedirects(tx, wikiId, done.flatMap(({ item }) => (problems.has(item.id) ? [] : (item.redirects ?? []).map((address) => ({ id: item.pageId!, ...address })))))
 
         const again = new Set((await tx.execute<{ id: string }>(sql`update waiting_changes w set status = 'waiting', reason = null, decided_by = null, decided_at = null, revert_id = null
           where w.revert_id = ${id}::uuid and w.status = 'declined' and not exists (

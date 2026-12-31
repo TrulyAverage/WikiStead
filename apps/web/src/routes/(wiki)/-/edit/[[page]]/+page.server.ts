@@ -64,7 +64,8 @@ async function loadDraft(event: RequestEvent) {
 }
 
 /** Someone who was blocked while writing can still open the screen, because their browser keeps the text for it. */
-const isBlocked = async (event: RequestEvent) => (await openWiki(event))?.block != null
+const isBlocked = async (event: RequestEvent) => core.wikis.open(event.locals.actor, (await currentWiki(event)).id)
+  .then(({ block }) => block !== null, (problem) => problem instanceof Problem && problem.code === 'blocked')
 
 const save = async (event: RequestEvent, field: Fields) => {
   const { actor } = event.locals

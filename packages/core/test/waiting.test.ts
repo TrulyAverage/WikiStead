@@ -1,6 +1,7 @@
 import { schema } from '@wikistead/db'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { holdPerson } from '../src/access.ts'
 import type { Actor, Core, PageView, Role } from '../src/index.ts'
 import { appoint, at, cast, content, createWorld, override, problem, tally, textsOf, type World } from './setup.ts'
 
@@ -233,6 +234,48 @@ describe('a waiting change', () => {
     expect(await world.db.select().from(schema.waitingChanges)).toEqual([])
   })
 
+  test('stays on its own wiki, under the license of the day it is sent', async () => {
+    const other = (await world.core.wikis.create(ana, { name: 'Other', address: 'other', preset: 'open' })).id
+    const { id } = await create('bay', 'x', bea)
+    const { id: elsewhere } = await pages.create(bea, other, at('bay'), { ...content('y'), own: { id, version: 1 } })
+    expect(elsewhere).not.toBe(id)
+    expect(await queue()).toHaveLength(1)
+    await world.db.update(schema.wikis).set({ contentLicense: 'all-rights-reserved' }).where(eq(schema.wikis.id, wikiId))
+    await pages.create(bea, wikiId, at('bay'), { ...content('z'), own: { id, version: 1 } })
+    const [row] = await world.db.select().from(schema.waitingChanges).where(eq(schema.waitingChanges.id, id))
+    expect(row).toMatchObject({ license: 'all-rights-reserved', version: 2 })
+  })
+
+  test('on a deleted page takes up no room', async () => {
+    const { id } = await create('tides')
+    await save(id, 1, 'mine')
+    await pages.delete(ana, id, '')
+    for (let index = 0; index < 20; index++) {
+      if (index === 10) world.pass({ minutes: 11 })
+      await create(`p${index}`, 'x', bea)
+    }
+    expect(await queue()).toHaveLength(20)
+  })
+
+  test('does not go through a moderator who is blocked meanwhile', async () => {
+    await create('bay', 'x', bea)
+    const [change] = await queue()
+    await world.db.transaction(async (tx) => {
+      await holdPerson(tx, wikiId, mod.accountId, 'judge')
+      await expect(waiting.approve(mod, change!.id, { version: 1 })).rejects.toEqual(problem('busy'))
+    })
+    await waiting.approve(mod, change!.id, { version: 1 })
+  })
+
+  test('can be listed whatever the address asks for', async () => {
+    await create('bay', 'x', bea)
+    const before = '999999999999999_00000000-0000-4000-8000-000000000000'
+    expect(await queue(mod, { before })).toHaveLength(1)
+    expect(await queue(mod, { person: '\0' })).toEqual([])
+    expect((await world.core.history.changes(null, wikiId, { before })).changes).not.toEqual([])
+    expect((await world.core.history.changes(null, wikiId, { person: '\0' })).changes).toEqual([])
+  })
+
   test('restores an old version', async () => {
     const { id } = await create('tides', 'one')
     await save(id, 1, 'two', ana)
@@ -263,7 +306,8 @@ describe('approving', () => {
     await save(id, 1, ['one', 'two?', 'three?'], ana)
     const [change] = await queue()
     const { conflict, comparison } = await waiting.read(mod, change!.id)
-    expect(comparison).toBeNull()
+    // What is taken either way, so that nothing is approved unseen.
+    expect(comparison!.rows).toMatchObject([{ kind: 'changed', words: [{ kind: 'same', text: 'one' }, { kind: 'added', text: '!' }] }, { kind: 'same', count: 2 }])
     expect(conflict!.parts.map(({ kind }) => kind)).toEqual(['settled', 'conflict', 'settled'])
     const { id: changeId } = change!
     const approve = (picks?: Parameters<typeof waiting.approve>[2]['picks']) => waiting.approve(mod, changeId, { version: 1, picks })
@@ -272,6 +316,14 @@ describe('approving', () => {
     await expect(approve({ parts: [], revision: 2 })).rejects.toEqual(problem('invalid'))
     await approve({ parts: ['both'], revision: 2 })
     expect(textsOf(await read('tides', null))).toEqual(['one!', 'two!', 'two?', 'three?'])
+  })
+
+  test('shows tags and a title that come with a conflict elsewhere', async () => {
+    const { id } = await create('tides', ['one', 'two'])
+    await save(id, 1, ['one!', 'two'], bea, { title: 'Rubbish', tags: ['rude'] })
+    await save(id, 1, ['one?', 'two'], ana)
+    const { comparison } = await waiting.read(mod, (await queue())[0]!.id)
+    expect(comparison).toMatchObject({ title: { after: 'Rubbish' }, tags: { added: ['rude'] }, rows: [{ kind: 'same' }] })
   })
 
   test('lets the moderator choose a title', async () => {

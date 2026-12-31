@@ -188,7 +188,7 @@ export function createHistory(context: Context, heavy: Heavy, waiting: ReturnTyp
         .leftJoin(categories, categoryOfPage)
         .where(and(
           eq(revisions.wikiId, wikiId), pagesOpenFor(entry), or(isNull(pages.deletedAt), pagesOpenFor(entry, 'delete')),
-          filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
+          filter.person ? eq(accounts.username, filter.person.trim().toLowerCase().replaceAll('\0', '')) : undefined,
           filter.category === undefined ? undefined : eq(pages.category, filter.category),
           stateIs(revisions.approvedBy, filter), olderThan(revisions.createdAt, revisions.id, filter.before),
         ))
@@ -227,7 +227,7 @@ export function createHistory(context: Context, heavy: Heavy, waiting: ReturnTyp
       .leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
       .where(and(
         eq(fileVersions.wikiId, entry.wiki.id), visibleFiles(entry), mayDelete ? undefined : isNull(files.deletedAt),
-        filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
+        filter.person ? eq(accounts.username, filter.person.trim().toLowerCase().replaceAll('\0', '')) : undefined,
         filter.category === undefined ? undefined : eq(sql`coalesce(${pages.category}, '')`, filter.category),
         stateIs(fileVersions.approvedBy, filter), olderThan(fileVersions.createdAt, fileVersions.id, filter.before),
       ))

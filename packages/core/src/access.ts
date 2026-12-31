@@ -51,11 +51,16 @@ export const mayModerate = (own: Role, target: Role): boolean => own === 'owner'
 
 /**
  * Keeps changes by a person and judgments about them apart, until the transaction ends. Many changes can run at once. A
- * judgment waits for those that run and lets no new one begin. Except for accounts, take this before any other lock.
+ * judgment waits for those that run. A new one is refused meanwhile, because someone who sends many at once would
+ * otherwise take up every connection to the database until it is over. Except for accounts, take this before any other lock.
  */
 export async function holdPerson(tx: Queries, wikiId: string, accountId: string, mode: 'change' | 'judge'): Promise<void> {
   const key = sql`hashtextextended(${`${wikiId} ${accountId}`}, 0)`
-  await tx.execute(mode === 'judge' ? sql`select pg_advisory_xact_lock(${key})` : sql`select pg_advisory_xact_lock_shared(${key})`)
+  if (mode === 'judge') await tx.execute(sql`select pg_advisory_xact_lock(${key})`)
+  else {
+    const [held] = await tx.execute<{ free: boolean }>(sql`select pg_try_advisory_xact_lock_shared(${key}) as free`)
+    if (!held!.free) throw new Problem('busy', 'A moderator is working on this right now. Try again in a moment.')
+  }
 }
 
 /**

@@ -69,7 +69,7 @@
   {/if}
 
   {#if change.comparison}
-    <section class="stack"><h2>What changes</h2><Comparison comparison={change.comparison} /></section>
+    <section class="stack"><h2>{conflict ? 'What else changes' : 'What changes'}</h2>{#if conflict}<p>Approving takes these changes, whatever you choose below.</p>{/if}<Comparison comparison={change.comparison} /></section>
   {/if}
   {#if body}
     <section>

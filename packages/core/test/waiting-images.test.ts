@@ -176,6 +176,15 @@ test('data disappears when the change does, and counts toward the limit until th
   expect(await world.storedFiles()).toBe(0)
 })
 
+test('an image is not forgotten because a page is sent in its place', async () => {
+  const pageId = (await world.core.pages.create(ana, wikiId, at('tides'), content('x'))).id
+  await upload('map.png')
+  const { id, version } = (await queue())[0]!
+  await world.core.pages.save(bea, pageId, { ...content('x'), base: 1, own: { id, version } })
+  await world.core.pages.save(bea, pageId, { ...content('y'), base: 1, own: { id, version } })
+  expect((await queue()).map(({ kind }) => kind).sort()).toEqual(['edit', 'upload'])
+})
+
 test('newcomers cannot delete or restore images', async () => {
   await world.db.update(schema.wikis).set({ approvals: 0 })
   const { id } = await upload('map.png')

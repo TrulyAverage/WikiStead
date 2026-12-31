@@ -136,7 +136,7 @@ export function createPages(context: Context, heavy: Heavy) {
         }
         const page = await applyCreate(context, tx, entry, address, { author: person }, content, summary)
         if (page) {
-          await dropPage(tx, person.accountId, input.own)
+          await dropPage(tx, wikiId, person.accountId, input.own)
           return { ...refOf(page), waiting: false }
         }
         const existing = await pageAt(tx, entry, address)

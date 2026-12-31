@@ -195,6 +195,8 @@ export function createFiles(context: Context, { addressOf, isSigned, ofWaiting }
         const { id, waiting } = await db.transaction(async (tx) => {
           await holdPerson(tx, wikiId, person.accountId, 'change')
           const entry = await permitted(tx)
+          // An image comes before its wiki, as it does when someone's work is reverted.
+          await tx.select({ id: files.id }).from(files).where(and(eq(files.wikiId, wikiId), eq(files.name, name), isNull(files.deletedAt))).for('no key update')
           // Locked, so that several uploads at once cannot get past the limit.
           await tx.select({ id: wikis.id }).from(wikis).where(eq(wikis.id, wikiId)).for('no key update')
           const [used] = await tx.select({ bytes: sum(fileVersions.storedBytes) }).from(fileVersions).where(eq(fileVersions.wikiId, wikiId))

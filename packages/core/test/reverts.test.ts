@@ -2,6 +2,7 @@ import sharp from 'sharp'
 import { schema } from '@wikistead/db'
 import { asc, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { holdPerson } from '../src/access.ts'
 import type { Actor, Core } from '../src/index.ts'
 import { appoint, at, cast, content, createWorld, override, PASSWORD, problem, type World } from './setup.ts'
 
@@ -176,6 +177,33 @@ describe('what a revert leaves', () => {
     expect(names((await core.reverts.read(mod, id)).notUndone)).toEqual(['B: hidden-version'])
   })
 
+  test('every address someone gave a page', async () => {
+    const id = await create('tides', 'x', ana)
+    await rename(id, 'old-tides', ana)
+    await rename(id, 'tides', ana)
+    const list = async () => (await core.pages.oldAddresses(ana, id)).map(({ name }) => name).sort()
+    expect(await list()).toEqual(['old-tides'])
+    for (const name of ['rude-name', 'other-name', 'third']) await rename(id, name)
+    const damaged = await list()
+    const revertId = await revert()
+    expect(await list()).toEqual(['old-tides'])
+    await undo(revertId)
+    expect(await list()).toEqual(damaged)
+    await revert()
+    expect(await list()).toEqual(['old-tides'])
+  })
+
+  test('new pages and images, by a moderator who may not delete', async () => {
+    await create('spam', 'x', fen)
+    await upload('spam.png', 'red', fen)
+    await world.db.execute(`update wikis set permissions = permissions || '{"delete": "admin"}'`)
+    const id = await revert()
+    expect(await core.reverts.read(mod, id)).toMatchObject({ hidden: false, mayUndo: true, reverted: [{ deleted: true }, { deleted: true }] })
+    expect(await undo(id)).toEqual({ left: 0 })
+    expect((await core.pages.find(null, wikiId, at('spam'))).kind).toBe('page')
+    expect(await look()).toMatchObject({ images: [{}] })
+  })
+
   test('pages the moderator may not open, without naming them', async () => {
     const [a, b] = [await create('a', 'x', ana, { title: 'A' }), await create('b', 'x', ana, { title: 'B' })]
     await save(a, 'rubbish', fen, { title: 'A' })
@@ -253,6 +281,27 @@ describe('reverting', () => {
     await save(a, 'again')
     const log = await world.db.select().from(schema.moderationLog).orderBy(asc(schema.moderationLog.id))
     expect(log.map(({ action }) => action).filter((action) => /revert|block/.test(action))).toEqual(expect.arrayContaining(['reverted', 'blocked', 'revert-undone', 'unblocked']))
+  })
+
+  test('keeps nobody waiting while the person sends one change after the other', async () => {
+    const id = await create('tides')
+    await world.db.transaction(async (tx) => {
+      await holdPerson(tx, wikiId, fen.accountId, 'judge')
+      const results = await Promise.allSettled(Array.from({ length: 5 }, () => core.pages.save(fen, id, { ...content('x'), base: 1 })))
+      for (const result of results) expect(result).toMatchObject({ status: 'rejected', reason: { code: 'busy' } })
+    })
+  }, 3000)
+
+  test('waits for an image that is being replaced', async () => {
+    const id = await upload('a.png', 'teal')
+    let sent: Promise<unknown>
+    await world.db.transaction(async (tx) => {
+      await tx.select().from(schema.files).where(eq(schema.files.id, id)).for('no key update')
+      sent = upload('a.png', 'red', fen, { replace: true })
+      await expect.poll(async () => (await world.db.execute(`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).length).toBe(1)
+      await tx.select().from(schema.wikis).where(eq(schema.wikis.id, wikiId)).for('no key update')
+    })
+    await sent!
   })
 
   test('lets nothing slip through while the person goes on saving', async () => {

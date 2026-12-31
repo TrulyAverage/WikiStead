@@ -1,0 +1,1 @@
+ALTER TABLE "revert_items" ADD COLUMN "redirects" jsonb;

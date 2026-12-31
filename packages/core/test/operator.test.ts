@@ -271,3 +271,14 @@ describe('limits', () => {
     await sign(20)
   })
 })
+
+test('someone who is being suspended cannot leave an invitation behind', async () => {
+  const wikiId = (await core.wikis.create(ana, { name: 'Skerry', address: 'skerry', preset: 'members' })).id
+  let sent: Promise<unknown>
+  await world.db.transaction(async (tx) => {
+    await tx.update(schema.accounts).set({ suspendedAt: new Date() }).where(eq(schema.accounts.id, ana.accountId))
+    sent = core.members.invite(ana, wikiId).then(() => 'sent', () => 'refused')
+    await Promise.race([sent, new Promise((resolve) => setTimeout(resolve, 300))])
+  })
+  expect(await sent!).toBe('refused')
+})

@@ -99,3 +99,39 @@ test('a person nobody knows has no profile', async ({ app, page }) => {
   await expect(page.getByText('Member since')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Revert changes' })).toHaveCount(0)
 })
+
+test('someone who is blocked on a private wiki can report it, leave it and keeps their text', async ({ app, person }) => {
+  const rike = await app.actor('rike')
+  const { id } = await app.core.wikis.create(rike, { name: 'Harrow', address: 'block-private', preset: 'private' })
+  const { url } = await app.core.members.invite(rike, id)
+  const rune = await app.actor('roni')
+  await app.core.members.acceptInvitation(rune, new URL(url).searchParams.get('token')!)
+  const wiki = app.wiki('block-private')
+  const writer = await person('roni', { javaScript: false })
+  await writer.goto(`${wiki}/-/enter?to=${encodeURIComponent('/-/edit/tides')}`)
+  await writer.getByLabel('Text').fill('A long text I worked on.')
+  await app.core.blocks.block(rike, id, rune.accountId, { reason: 'Please talk to us first', until: null })
+  await writer.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(writer.getByRole('alert')).toContainText('Please talk to us first')
+  await expect(writer.getByLabel('Text')).toHaveValue('A long text I worked on.')
+
+  await writer.goto(`${wiki}/-/report`)
+  await writer.getByLabel('What is wrong?').fill('Threats')
+  await writer.getByRole('button', { name: 'Send report' }).click()
+  await expect(writer.getByText('Your report is sent.')).toBeVisible()
+  await writer.goto(`${wiki}/-/leave`)
+  await writer.getByRole('button', { name: /Leave/ }).click()
+  await writer.goto(`${wiki}/-/leave`)
+  await expect(writer.getByRole('button', { name: /^Leave/ })).toHaveCount(0)
+})
+
+test('odd addresses do not break the screens for moderators', async ({ app, person }) => {
+  await prepare(app, 'odd-addresses', 'runar', 'rurik')
+  const page = await person('runar')
+  const wiki = app.wiki('odd-addresses')
+  await page.goto(`${wiki}/-/enter?to=%2F`)
+  const before = '999999999999999_00000000-0000-4000-8000-000000000000'
+  for (const path of [`waiting?before=${before}`, `changes?before=${before}`, `log?before=${before}`, `reports?before=${before}`, 'changes?person=%00', 'waiting?person=%00', 'revert/rurik?range=dates&from=0000-01-01&to=2026-01-01']) {
+    expect((await page.goto(`${wiki}/-/${path}`))!.status(), path).toBeLessThan(500)
+  }
+})
