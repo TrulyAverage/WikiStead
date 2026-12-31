@@ -1,0 +1,41 @@
+{
+  "name": "@wikistead/editor",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    ".": "./src/index.ts",
+    "./code": "./src/code.ts",
+    "./samples": "./src/samples.ts",
+    "./visual": "./src/visual.ts",
+    "./editing.css": "./src/editing.css"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/highlight": "^1.2.1",
+    "@wikistead/document": "workspace:*",
+    "@wikistead/markup": "workspace:*",
+    "@wikistead/render": "workspace:*",
+    "prosemirror-commands": "^1.7.3",
+    "prosemirror-dropcursor": "^1.8.4",
+    "prosemirror-gapcursor": "^1.4.1",
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-inputrules": "^1.7.0",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.26.0",
+    "prosemirror-schema-list": "^1.6.1",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-transform": "^1.14.0",
+    "prosemirror-view": "^1.46.0"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1"
+  }
+}

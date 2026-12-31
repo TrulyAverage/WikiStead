@@ -1,7 +1,7 @@
 <script lang="ts">
   import Menu from '#lib/look/Menu.svelte'
-  import type { Editor } from './editor.ts'
-  import type { ELEMENTS } from './samples.ts'
+  import type { Editor } from '@wikistead/editor/code'
+  import type { ELEMENTS } from '@wikistead/editor/samples'
 
   let { editor, elements, image }: { editor: Editor; elements: typeof ELEMENTS; image(): void } = $props()
 

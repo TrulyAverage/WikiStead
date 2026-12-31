@@ -14,5 +14,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
+  "exclude": ["packages/editor"],
   "include": ["packages/*/src", "packages/*/test", "packages/*/scripts", "vitest.config.ts"]
 }

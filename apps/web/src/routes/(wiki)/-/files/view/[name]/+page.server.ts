@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit'
-import { imageMarkup } from '#lib/edit/samples.ts'
+import { imageMarkup } from '@wikistead/markup'
 import { core } from '#lib/server/app.ts'
 import { formAction, readId } from '#lib/server/forms.ts'
 import { currentWiki } from '#lib/server/place.ts'

@@ -34,18 +34,18 @@ describe('addresses of pages', () => {
     expect(parsePageName(`${'c'.repeat(50)}:${'a'.repeat(100)}`)).not.toBeNull()
   })
 
-  test('an address stays the same when read again', () => {
-    fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 30 }), (text) => {
+  test('an address stays the same when read again', async () => {
+    await fc.assert(fc.property(fc.string({ unit: 'binary', maxLength: 30 }), (text) => {
       const once = parsed(text)
       if (once !== null) expect(parsed(once)).toBe(once)
     }), { numRuns: 3000 })
   })
 
-  test('suggestions are always valid', () => {
+  test('suggestions are always valid', async () => {
     expect(suggestPageName('First steps, for everyone!')).toBe('first-steps-for-everyone')
     expect(suggestPageName('Re:Zero')).toBe('re-zero')
     expect(suggestPageName('!?')).toBe('page')
-    fc.assert(fc.property(fc.oneof(fc.string({ unit: 'binary', maxLength: 150 }), fc.string({ unit: 'grapheme', maxLength: 150 })), (title) => {
+    await fc.assert(fc.property(fc.oneof(fc.string({ unit: 'binary', maxLength: 150 }), fc.string({ unit: 'grapheme', maxLength: 150 })), (title) => {
       const suggestion = suggestPageName(title)
       expect(parsed(suggestion)).toBe(suggestion)
     }), { numRuns: 3000 })

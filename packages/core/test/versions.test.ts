@@ -68,16 +68,16 @@ describe('merging', () => {
     expect(result).toMatchObject({ ok: true, content: page([box({ color: 'teal', border: 'thin' })]) })
   })
 
-  test('merging with an unchanged side gives the other side', () => {
-    fc.assert(fc.property(contents, contents, (base, other) => {
+  test('merging with an unchanged side gives the other side', async () => {
+    await fc.assert(fc.property(contents, contents, (base, other) => {
       expect(mergeContents(base, base, other)).toEqual({ ok: true, content: other })
       expect(mergeContents(base, other, base)).toEqual({ ok: true, content: other })
       expect(mergeContents(base, other, other)).toEqual({ ok: true, content: other })
     }), { numRuns: 300 })
   })
 
-  test('a merged page is valid and conflicts keep everything', () => {
-    fc.assert(fc.property(contents, contents, contents, (base, mine, theirs) => {
+  test('a merged page is valid and conflicts keep everything', async () => {
+    await fc.assert(fc.property(contents, contents, contents, (base, mine, theirs) => {
       const result = mergeContents(base, mine, theirs)
       if (result.ok) expect(validateDocument(result.content.document, coreRegistry).ok).toBe(true)
       else {
@@ -93,8 +93,8 @@ describe('merging', () => {
 })
 
 describe('comparing', () => {
-  test('a page has no differences from itself', () => {
-    fc.assert(fc.property(contents, (content) => {
+  test('a page has no differences from itself', async () => {
+    await fc.assert(fc.property(contents, (content) => {
       const { title, tags, rows } = compareContents(content, structuredClone(content))
       expect(title).toBeNull()
       expect(tags).toEqual({ added: [], removed: [] })
@@ -102,8 +102,8 @@ describe('comparing', () => {
     }), { numRuns: 300 })
   })
 
-  test('any other page has some', () => {
-    fc.assert(fc.property(contents, contents, (before, after) => {
+  test('any other page has some', async () => {
+    await fc.assert(fc.property(contents, contents, (before, after) => {
       fc.pre(JSON.stringify(before.document) !== JSON.stringify(after.document))
       const different = (a: Content, b: Content) => compareContents(a, b).rows.some((row) => row.kind !== 'same')
       expect(different(before, after)).toBe(true)

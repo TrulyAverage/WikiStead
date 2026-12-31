@@ -4,7 +4,7 @@
   import Field from '#lib/look/Field.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import type { FormResult } from '#lib/server/forms.ts'
-  import type { Editor } from './editor.ts'
+  import type { Editor } from '@wikistead/editor/code'
   import { DESCRIPTION_HELP, IMAGE_TYPES } from './images.ts'
 
   /** Chooses an image of the wiki, or adds one, and puts it into the text. */
@@ -50,7 +50,7 @@
   }
 
   async function insert(image: Pick<FileView, 'name' | 'description'>, quiet = false): Promise<void> {
-    const { imageMarkup } = await import('./samples.ts')
+    const { imageMarkup } = await import('@wikistead/markup')
     dialog.close()
     editor.insertBlock(imageMarkup(image.name, image.description), { quiet })
   }

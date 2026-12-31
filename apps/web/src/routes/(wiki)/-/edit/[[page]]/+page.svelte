@@ -6,10 +6,10 @@
   import Conflict from '#lib/edit/Conflict.svelte'
   import Images from '#lib/edit/Images.svelte'
   import { type Kept, draftsOf } from '#lib/edit/drafts.ts'
-  import type { Editor } from '#lib/edit/editor.ts'
+  import type { Editor } from '@wikistead/editor/code'
   import PreviewFrame from '#lib/edit/PreviewFrame.svelte'
   import Problems from '#lib/edit/Problems.svelte'
-  import type { ELEMENTS } from '#lib/edit/samples.ts'
+  import type { ELEMENTS } from '@wikistead/editor/samples'
   import Toolbar from '#lib/edit/Toolbar.svelte'
   import { LICENSE_NAMES } from '#lib/licenses.ts'
   import Field from '#lib/look/Field.svelte'
@@ -89,7 +89,7 @@
   function host(element: HTMLElement) {
     let closed = false
     let close = () => {}
-    void Promise.all([import('#lib/edit/editor.ts'), import('#lib/edit/samples.ts'), import('#lib/edit/check.ts')]).then(([{ createEditor }, samples, { createChecker }]) => {
+    void Promise.all([import('@wikistead/editor/code'), import('@wikistead/editor/samples'), import('#lib/edit/check.ts')]).then(([{ createEditor }, samples, { createChecker }]) => {
       if (closed) return
       const checker = createChecker((problems) => {
         found = problems
