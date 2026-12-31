@@ -1,7 +1,9 @@
 <script lang="ts">
+  import type { License } from '@wikistead/core'
   import { untrack } from 'svelte'
   import Choices from '#lib/look/Choices.svelte'
   import Field from '#lib/look/Field.svelte'
+  import LicenseField from '#lib/look/LicenseField.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import { submit } from '#lib/submit.ts'
   import type { PageProps } from './$types'
@@ -11,6 +13,7 @@
   let name = $state(untrack(() => form?.values?.name ?? ''))
   let address = $state(untrack(() => form?.values?.address ?? data.address))
   let preset = $state(untrack(() => form?.values?.preset ?? 'members'))
+  let license = $state(untrack(() => (form?.values?.license ?? 'cc-by-sa-4.0') as License))
   /** The address follows the name until someone types an address. */
   let follows = $state(untrack(() => address === ''))
 
@@ -29,7 +32,7 @@
 <div class="screen">
   <form class="narrow stack" method="post" {@attach submit({ keep: true })}>
     <h1>Create a wiki</h1>
-    <Problem result={form} fields={['name', 'address', 'preset']} />
+    <Problem result={form} fields={['name', 'address', 'preset', 'license']} />
     <Field label="Name" name="name" bind:value={name} result={form} required maxlength={80} autocomplete="off"
       oninput={() => { if (follows) address = suggest(name) }} />
     {#if !data.singleWiki}
@@ -40,6 +43,7 @@
     {/if}
     <Choices legend="Who can take part" name="preset" bind:value={preset} options={presets} result={form} />
     <p class="help">You can change this later, in more detail.</p>
+    <LicenseField bind:value={license} result={form} />
     {#if data.needsApproval}<p>The people who run this installation check new wikis before they open to others.</p>{/if}
     <button class="button">Create wiki</button>
   </form>

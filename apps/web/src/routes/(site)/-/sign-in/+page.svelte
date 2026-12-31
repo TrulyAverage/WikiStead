@@ -16,6 +16,7 @@
     <h1>Sign in</h1>
     {#if data.confirmed}<Notice status><p>Your email address is confirmed. Sign in to continue.</p></Notice>{/if}
     {#if data.changed}<Notice status><p>Your password is changed. Sign in with the new one.</p></Notice>{/if}
+    {#if data.deleted}<Notice status><p>Your account is deleted.</p></Notice>{/if}
     <Problem result={form} />
     <Field label="Username or email address" name="login" value={form?.values?.login} autocomplete="username" autocapitalize="none" spellcheck="false" required />
     <Field label="Password" name="password" type="password" autocomplete="current-password" required />

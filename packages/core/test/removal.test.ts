@@ -1,0 +1,99 @@
+import { schema } from '@wikistead/db'
+import { sql } from 'drizzle-orm'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import type { Actor } from '../src/index.ts'
+import { appoint, at, content, createWorld, PASSWORD, problem, type World } from './setup.ts'
+
+let world: World
+let ana: Actor
+let bea: Actor
+let wikiId: string
+beforeEach(async () => {
+  world = await createWorld()
+  ana = await world.person('ana')
+  wikiId = (await world.core.wikis.create(ana, { name: 'Skerry', address: 'skerry', preset: 'members' })).id
+  bea = await appoint(world, wikiId, await world.person('beatrix'), 'admin')
+})
+afterEach(() => world.close())
+
+const remove = (actor: Actor, password = PASSWORD) => world.core.accounts.remove(actor, password)
+
+/** Everything in the database as text. */
+async function dump(): Promise<string> {
+  const tables = await world.db.execute<{ name: string }>(sql`select table_name as name from information_schema.tables where table_schema = 'public'`)
+  const parts = await Promise.all(tables.map(({ name }) => world.db.execute<{ row: string }>(sql`select to_jsonb(t)::text as row from ${sql.identifier(name)} t`)))
+  return parts.flat().map(({ row }) => row).join('\n')
+}
+
+describe('deleting an account', () => {
+  test('needs the password', async () => {
+    await expect(remove(bea, 'something else')).rejects.toEqual(problem('wrong-password', { field: 'current' }))
+    expect((await world.signIn('beatrix')).actor).toMatchObject({ accountId: bea.accountId })
+  })
+
+  test('is refused for the only owner of a wiki', async () => {
+    await expect(remove(ana)).rejects.toEqual(problem('only-owner', { details: { wikis: [{ address: 'skerry', name: 'Skerry' }] } }))
+    expect(await world.core.accounts.onlyOwnerOf(ana)).toEqual([{ address: 'skerry', name: 'Skerry' }])
+    await appoint(world, wikiId, bea, 'owner')
+    expect(await world.core.accounts.onlyOwnerOf(ana)).toEqual([])
+    await remove(ana)
+  })
+
+  test('two owners cannot both leave at once', async () => {
+    await appoint(world, wikiId, bea, 'owner')
+    const results = await Promise.allSettled([remove(ana), remove(bea)])
+    expect(results.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected'])
+  })
+
+  test('leaves the name and address nowhere', async () => {
+    await world.core.pages.create(bea, wikiId, at('tides'), content('Noon'))
+    await world.core.members.invite(ana, wikiId, 'beatrix@example.org')
+    await world.core.members.invite(bea, wikiId, 'someone@example.org')
+    await world.core.accounts.changeEmail(bea, PASSWORD, 'beatrix-new@example.org')
+    await world.core.accounts.requestReset({ email: 'beatrix@example.org', ip: '10.0.0.9' })
+    await world.core.settled()
+    expect(await dump()).toContain('beatrix')
+    const { key } = await world.signIn('beatrix')
+    await remove(bea)
+    expect(await dump()).not.toContain('beatrix')
+    expect(await world.core.sessions.read(key, null)).toBeNull()
+    expect(await world.db.select().from(schema.invitations)).toEqual([])
+    expect((await world.core.members.list(ana, wikiId, {})).members).toHaveLength(1)
+  })
+
+  test('frees the address but not the name', async () => {
+    await remove(bea)
+    const signUp = (username: string) => world.core.accounts.signUp({ username, email: 'beatrix@example.org', password: PASSWORD, ip: '10.0.0.7' })
+    await expect(signUp('beatrix')).rejects.toEqual(problem('username-taken'))
+    await expect(signUp('deleted-abcdefgh')).rejects.toEqual(problem('invalid', { field: 'username' }))
+    const { accountId } = await signUp('bea-again')
+    expect(await world.core.accounts.verifyEmail(world.lastMail('beatrix@example.org').token)).toEqual({ accountId })
+    await expect(world.core.accounts.checkPassword({ login: 'beatrix', password: PASSWORD, ip: '10.0.0.7' })).rejects.toEqual(problem('wrong-login'))
+  })
+
+  test('keeps the edits, which still share one author', async () => {
+    const id = (await world.core.pages.create(bea, wikiId, at('tides'), content('Noon'))).id
+    await world.core.pages.save(bea, id, { ...content('Midnight'), base: 1 })
+    const cy = await appoint(world, wikiId, await world.person('cyr'), 'member')
+    await world.core.pages.save(cy, id, { ...content('Dawn'), base: 2 })
+    await remove(bea)
+    await remove(cy)
+    world.pass({ days: 8 })
+    await world.core.cleanUp()
+    const { revisions } = await world.core.history.list(null, id)
+    const [third, second, first] = revisions.map(({ author }) => author)
+    expect(first).toEqual({ name: 'Deleted account', username: expect.stringMatching(/^deleted-[a-z0-9]{8}$/), deleted: true })
+    expect(second).toEqual(first)
+    expect(third!.username).not.toBe(first!.username)
+    const { changes } = await world.core.history.changes(null, wikiId, { person: first!.username })
+    expect(changes).toHaveLength(2)
+    await expect(world.core.accounts.checkPassword({ login: first!.username, password: PASSWORD, ip: '10.0.0.7' })).rejects.toEqual(problem('wrong-login'))
+    expect((await world.core.pages.find(null, wikiId, at('tides')))).toMatchObject({ page: { changedBy: { deleted: true } } })
+  })
+
+  test('stops requests that were already under way', async () => {
+    await remove(bea)
+    await expect(world.core.wikis.create(bea, { name: 'New', address: 'new-one', preset: 'open' })).rejects.toEqual(problem('signed-out'))
+    await expect(remove(bea)).rejects.toEqual(problem('signed-out'))
+  })
+})

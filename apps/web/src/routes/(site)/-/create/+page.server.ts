@@ -15,7 +15,7 @@ export const load: PageServerLoad = (event) => {
 export const actions: Actions = {
   default: formAction(async (event, field) => {
     const { address } = await core.wikis.create(event.locals.actor, {
-      name: field('name'), address: field('address'), preset: field('preset') as keyof typeof PRESETS,
+      name: field('name'), address: field('address'), preset: field('preset') as keyof typeof PRESETS, license: field('license'),
     })
     enterWiki(address)
   }),

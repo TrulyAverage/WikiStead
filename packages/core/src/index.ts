@@ -27,7 +27,7 @@ export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
 export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
-export { type Lettering, LETTERINGS, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
+export { type Lettering, LETTERINGS, type License, LICENSES, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
 
 export type Core = ReturnType<typeof createCore>
 
@@ -72,7 +72,7 @@ export function createCore(options: CoreOptions) {
       await context.db.delete(handoffs).where(lte(handoffs.expiresAt, now))
       await context.db.delete(invitations).where(lte(invitations.expiresAt, now))
       await context.db.delete(sessions).where(lte(sessions.expiresAt, now))
-      await context.db.delete(accounts).where(and(isNull(accounts.emailVerifiedAt), lte(accounts.createdAt, later(context, -UNCONFIRMED_LIFETIME))))
+      await context.db.delete(accounts).where(and(isNull(accounts.emailVerifiedAt), isNull(accounts.deletedAt), lte(accounts.createdAt, later(context, -UNCONFIRMED_LIFETIME))))
       await removeDiscarded(context)
     },
 

@@ -51,7 +51,7 @@ export type Change = PageChange | FileChange
 
 const columns = { revision: revisions, author: authorColumns, hiddenAt: pageContents.hiddenAt }
 
-function show(row: { revision: typeof revisions.$inferSelect; author: { name: string }; hiddenAt: Date | null }, moderates: boolean): RevisionView {
+function show(row: { revision: typeof revisions.$inferSelect; author: { username: string; deletedAt: Date | null }; hiddenAt: Date | null }, moderates: boolean): RevisionView {
   const { id, number, kind, category, name, summary, summaryHiddenAt, restoredFrom, createdAt } = row.revision
   const visible = summaryHiddenAt === null || moderates
   return {

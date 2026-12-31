@@ -8,7 +8,9 @@ import { openWiki, readAddress, render } from '#lib/server/pages.ts'
 import { currentWiki, requireActor, signInPath } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
-export const load: PageServerLoad = async (event) => {
+export const load: PageServerLoad = async (event) => ({ license: (await currentWiki(event)).license, ...await loadDraft(event) })
+
+async function loadDraft(event: RequestEvent) {
   const signIn = signInPath(event)
   // The form shows what was sent. Whatever happened to the page or the session since, that text must stay on the screen.
   if (event.request.method === 'POST') return { signIn, draft: null, mayUpload: false }

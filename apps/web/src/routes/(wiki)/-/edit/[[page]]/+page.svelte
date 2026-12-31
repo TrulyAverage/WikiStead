@@ -10,6 +10,7 @@
   import Problems from '#lib/edit/Problems.svelte'
   import type { ELEMENTS } from '#lib/edit/samples.ts'
   import Toolbar from '#lib/edit/Toolbar.svelte'
+  import { LICENSE_NAMES } from '#lib/licenses.ts'
   import Field from '#lib/look/Field.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
@@ -134,6 +135,7 @@
     if (willUnload || !confirm('Leave without saving? Your browser keeps a copy of the text on this device.')) cancel()
   })
 
+  const terms = $derived(LICENSE_NAMES[data.license])
   const heading = $derived(existing ? `Edit ${original.title || draft.title}` : 'Write a new page')
 </script>
 
@@ -209,6 +211,10 @@
       <Field label="Tags" name="tags" bind:value={draft.tags} {result} autocomplete="off" help="Separate them with commas." />
       <Field label="What you changed" name="summary" bind:value={draft.summary} {result} maxlength={300} autocomplete="off" help="One line for the history. You can leave it empty." />
     </div>
+    <p class="help">
+      {#if terms.url}By saving, you agree that others may use your text under <a href={terms.url} target="_blank" rel="license">{terms.name}</a>.
+      {:else}By saving, you let this wiki show your text. Apart from that, you keep all rights to it.{/if}
+    </p>
     <div class="actions">
       <button class="button">Save</button>
       <button class="button quiet" formaction="?/preview" formnovalidate>Preview</button>

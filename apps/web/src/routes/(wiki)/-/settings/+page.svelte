@@ -1,10 +1,12 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import type { Action, JoinPolicy, Permissions, WikiSettings } from '@wikistead/core'
+  import type { Action, JoinPolicy, License, Permissions, WikiSettings } from '@wikistead/core'
   import Choices from '#lib/look/Choices.svelte'
   import Field from '#lib/look/Field.svelte'
+  import LicenseField from '#lib/look/LicenseField.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
+  import { LICENSE_NAMES } from '#lib/licenses.ts'
   import { ACTION_NAMES, AUDIENCES } from '#lib/roles.ts'
   import { submit } from '#lib/submit.ts'
   import type { PageProps } from './$types'
@@ -19,7 +21,7 @@
     if (!values) return structuredClone($state.snapshot(data.settings)) as WikiSettings
     return {
       name: values.name ?? '', description: values.description ?? '', lettering: values.lettering as WikiSettings['lettering'],
-      joinPolicy: values.joinPolicy as JoinPolicy,
+      license: values.license as License, joinPolicy: values.joinPolicy as JoinPolicy,
       permissions: Object.fromEntries(data.actions.map(({ action }) => [action, values[action]])) as Permissions,
     }
   }
@@ -56,7 +58,7 @@
     <h1>Settings</h1>
     <input type="hidden" name="version" value={saved?.version ?? data.settings.version}>
     {#if form?.done}<Notice status><p>Settings saved.</p></Notice>{/if}
-    <Problem result={form} fields={['name', 'description', 'lettering', 'joinPolicy', ...data.actions.map(({ action }) => action)]} />
+    <Problem result={form} fields={['name', 'description', 'lettering', 'license', 'joinPolicy', ...data.actions.map(({ action }) => action)]} />
     {#if saved}<p>What they saved is shown below wherever it differs from your choice. Saving again uses your choices.</p>{/if}
 
     <div class="narrow stack">
@@ -78,6 +80,11 @@
       </div>
     </fieldset>
     {@render other(!!saved && saved.lettering !== settings.lettering, saved && LETTERING_NAMES[saved.lettering] || undefined)}
+
+    <div class="narrow">
+      <LicenseField bind:value={settings.license} result={form} help="A change applies to text written from then on. Earlier authors agreed to the old license." />
+      {@render other(!!saved && saved.license !== settings.license, saved ? LICENSE_NAMES[saved.license].name : undefined)}
+    </div>
 
     <h2>Who can take part</h2>
     {#if ready}

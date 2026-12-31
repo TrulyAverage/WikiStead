@@ -10,7 +10,7 @@
 {#if data.screen === 'front'}
   <FrontPage wikis={data.wikis} />
 {:else if data.screen === 'wiki'}
-  <HomeScreen page={data.page} body={data.body} excerpt={data.excerpt} merged={data.merged} wiki={data.wiki} signIn={data.signIn} signedIn={data.person !== null} />
+  <HomeScreen page={data.page} body={data.body} excerpt={data.excerpt} license={data.license} merged={data.merged} wiki={data.wiki} signIn={data.signIn} signedIn={data.person !== null} />
 {:else}
   <Setup person={data.person} />
 {/if}

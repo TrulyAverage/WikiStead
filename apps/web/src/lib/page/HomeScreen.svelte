@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PageView, WikiView } from '@wikistead/core'
+  import type { License, PageView, WikiView } from '@wikistead/core'
   import Notice from '#lib/look/Notice.svelte'
   import { submit } from '#lib/submit.ts'
   import PageScreen from './PageScreen.svelte'
@@ -8,6 +8,7 @@
     page: Omit<PageView, 'document'>
     body: { html: string; css: string }
     excerpt: string
+    license: License
     merged?: { names: string[]; from: number; to: number } | null
     wiki: WikiView | null
     signIn: string

@@ -1,6 +1,9 @@
+import { randomBytes } from 'node:crypto'
 import { hash, verify } from '@node-rs/argon2'
 import { type Queries, schema } from '@wikistead/db'
-import { and, desc, eq, isNotNull } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or } from 'drizzle-orm'
+import { alias } from 'drizzle-orm/pg-core'
+import { writeLog } from './access.ts'
 import { type Actor, type Context, DAY, HOUR, later, type Mail, MINUTE } from './context.ts'
 import { checkEmail, checkPassword, checkUsername } from './names.ts'
 import { describe, invalid, Problem, violatedConstraint } from './problem.ts'
@@ -8,7 +11,7 @@ import { countAttempt, forgetAttempt, networkOf } from './rate-limits.ts'
 import { otherSessions } from './sessions.ts'
 import { createToken, hashToken } from './tokens.ts'
 
-const { accounts, accountTokens, sessions } = schema
+const { accounts, accountTokens, invitations, joinRequests, members, rateLimits, retiredUsernames, sessions, wikis } = schema
 
 type Account = typeof accounts.$inferSelect
 type TokenKind = typeof accountTokens.$inferSelect['kind']
@@ -28,7 +31,7 @@ export function createAccounts(context: Context) {
   const placeholderHash = hashPassword(createToken())
 
   async function find(accountId: string): Promise<Account> {
-    const [account] = await db.select().from(accounts).where(eq(accounts.id, accountId))
+    const [account] = await db.select().from(accounts).where(and(eq(accounts.id, accountId), isNull(accounts.deletedAt)))
     if (!account) throw new Problem('signed-out', 'Sign in again to continue.')
     return account
   }
@@ -68,7 +71,7 @@ export function createAccounts(context: Context) {
     }
   }
 
-  const countMail = (email: string) => countAttempt(context, { key: `mail:${email}`, count: 3, period: HOUR })
+  const countMail = (email: string) => countAttempt(context, { key: mailKey(email), count: 3, period: HOUR })
 
   /** Asks the owner of an address to confirm it, or tells them it is already in use. The sender is not told which. */
   async function sendConfirmation(account: Account, email: string, kind: 'verify' | 'change_email'): Promise<void> {
@@ -109,13 +112,17 @@ export function createAccounts(context: Context) {
       // Usernames are public, so trying them has a loose limit and does not count as signing up.
       const network = networkOf(input.ip)
       await countAttempt(context, { key: `username:${network}`, count: 60, period: HOUR })
-      if ((await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.username, username))).length > 0) throw usernameTaken()
+      if ((await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.username, username))).length > 0 || await isRetired(db, username)) throw usernameTaken()
       await countAttempt(context, { key: `sign-up:${network}`, count: 5, period: HOUR })
       await countMail(email)
       const passwordHash = await hashPassword(input.password)
-      const [account] = await db.insert(accounts).values({ username, email, passwordHash, createdAt: context.now() })
-        .onConflictDoNothing({ target: accounts.username }).returning()
-      if (!account) throw usernameTaken()
+      const account = await db.transaction(async (tx) => {
+        const [account] = await tx.insert(accounts).values({ username, email, passwordHash, createdAt: context.now() })
+          .onConflictDoNothing({ target: accounts.username }).returning()
+        // Looked up again, because the name may have been given up just now.
+        if (!account || await isRetired(tx, username)) throw usernameTaken()
+        return account
+      })
       // The account exists either way. The person can ask for the mail again.
       const mailed = await sendConfirmation(account, email, 'verify').then(() => true, (error) => {
         if (error instanceof Problem) return false
@@ -160,7 +167,7 @@ export function createAccounts(context: Context) {
       const login = input.login.replaceAll('\0', '').trim().toLowerCase().slice(0, 254)
       const account = login.includes('@')
         ? await findConfirmed(login)
-        : (await db.select().from(accounts).where(eq(accounts.username, login)))[0]
+        : (await db.select().from(accounts).where(and(eq(accounts.username, login), isNull(accounts.deletedAt))))[0]
       const network = networkOf(input.ip)
       // By what was typed. Counting by account would reveal which address belongs to a username.
       const pair = `sign-in:${hashToken(login)}:${network}`
@@ -234,11 +241,60 @@ export function createAccounts(context: Context) {
       await sendConfirmation(account, email, 'change_email')
     },
 
+    /** The wikis that would be without an owner if this account were gone. */
+    onlyOwnerOf: (actor: Actor) => onlyOwnerOf(db, actor.accountId),
+
+    /**
+     * Deletes an account. What the person wrote stays, under a name that says nothing about them. Text they wrote is not
+     * searched for their name.
+     */
+    async remove(actor: Actor, password: string): Promise<void> {
+      const { id, username } = await confirmPassword(actor, password)
+      await db.transaction(async (tx) => {
+        const [account] = await tx.select().from(accounts).where(and(eq(accounts.id, id), isNull(accounts.deletedAt))).for('no key update')
+        if (!account) return
+        // Every change of roles takes the same lock, so nobody can become the only owner from here on.
+        const joined = tx.select({ id: members.wikiId }).from(members).where(eq(members.accountId, id))
+        await tx.select({ id: wikis.id }).from(wikis).where(inArray(wikis.id, joined)).orderBy(asc(wikis.id)).for('no key update')
+        const owned = await onlyOwnerOf(tx, id)
+        if (owned.length > 0) throw new Problem('only-owner', 'You are the only owner of a wiki. Hand it over first.', { details: { wikis: owned } })
+
+        const emails = [account.email, ...(await tx.select({ email: accountTokens.newEmail }).from(accountTokens).where(eq(accountTokens.accountId, id)))
+          .flatMap(({ email }) => email ?? [])]
+        await tx.delete(rateLimits).where(inArray(rateLimits.key, emails.map(mailKey)))
+        await tx.delete(accountTokens).where(eq(accountTokens.accountId, id))
+        await tx.delete(sessions).where(eq(sessions.accountId, id))
+        await tx.delete(joinRequests).where(eq(joinRequests.accountId, id))
+        await tx.delete(invitations).where(or(eq(invitations.invitedBy, id), account.emailVerifiedAt ? eq(invitations.email, account.email) : undefined))
+        for (const { wikiId, role } of await tx.delete(members).where(eq(members.accountId, id)).returning()) {
+          await writeLog(tx, { wikiId, actor, action: 'left', details: { from: role }, at: context.now() })
+        }
+        await tx.insert(retiredUsernames).values({ hash: hashToken(username) }).onConflictDoNothing()
+        await tx.update(accounts).set({
+          username: `deleted-${randomBytes(5).toString('hex').slice(0, 8)}`, email: '', passwordHash: '', emailVerifiedAt: null, isOperator: false, deletedAt: context.now(),
+        }).where(eq(accounts.id, id))
+      })
+    },
+
     async details(actor: Actor): Promise<{ username: string; email: string; verified: boolean }> {
       const account = await find(actor.accountId)
       return { username: account.username, email: account.email, verified: account.emailVerifiedAt !== null }
     },
   }
+}
+
+const mailKey = (email: string) => `mail:${email}`
+
+const isRetired = async (queries: Queries, username: string) =>
+  (await queries.select().from(retiredUsernames).where(eq(retiredUsernames.hash, hashToken(username)))).length > 0
+
+async function onlyOwnerOf(queries: Queries, accountId: string): Promise<{ address: string; name: string }[]> {
+  const other = alias(members, 'other')
+  return queries.select({ address: wikis.address, name: wikis.name }).from(members).innerJoin(wikis, eq(wikis.id, members.wikiId))
+    .where(and(
+      eq(members.accountId, accountId), eq(members.role, 'owner'),
+      notExists(queries.select({ id: other.accountId }).from(other).where(and(eq(other.wikiId, members.wikiId), eq(other.role, 'owner'), ne(other.accountId, accountId)))),
+    )).orderBy(asc(wikis.name))
 }
 
 /** Two passes over 19 MiB, as OWASP recommends for Argon2id, which is the library's default variant. */

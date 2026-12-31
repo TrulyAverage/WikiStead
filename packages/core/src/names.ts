@@ -14,7 +14,7 @@ export function checkUsername(value: string): string {
   if (!WORDS.test(username)) {
     throw invalid('username', 'Use only the letters a to z, digits, and single hyphens between them.')
   }
-  if (RESERVED_USERNAMES.includes(username)) throw invalid('username', 'This name is reserved. Choose another one.')
+  if (RESERVED_USERNAMES.includes(username) || username.startsWith('deleted-')) throw invalid('username', 'This name is reserved. Choose another one.')
   return username
 }
 

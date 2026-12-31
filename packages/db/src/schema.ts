@@ -15,11 +15,14 @@ export const memberRole = pgEnum('member_role', ['member', 'trusted', 'moderator
 export const accounts = pgTable('accounts', {
   id: id(),
   username: text().notNull().unique(),
+  /** Empty, like the password, once the account is deleted. */
   email: text().notNull(),
   passwordHash: text().notNull(),
   emailVerifiedAt: time(),
   isOperator: boolean().notNull().default(false),
   createdAt: createdAt(),
+  /** The row stays, so that what the person wrote keeps one author. */
+  deletedAt: time(),
 }, (table) => [
   // An address belongs to an account only once it is confirmed. Until then several accounts may claim it.
   uniqueIndex('accounts_confirmed_email').on(table.email).where(sql`${table.emailVerifiedAt} is not null`),
@@ -27,6 +30,9 @@ export const accounts = pgTable('accounts', {
   check('accounts_username_lowercase', sql`${table.username} = lower(${table.username})`),
   check('accounts_email_lowercase', sql`${table.email} = lower(${table.email})`),
 ])
+
+/** Names of deleted accounts, as hashes, so that nobody can take one and pass as that person. */
+export const retiredUsernames = pgTable('retired_usernames', { hash: text().primaryKey() })
 
 const accountId = () => uuid().notNull().references(() => accounts.id, { onDelete: 'cascade' })
 
@@ -40,12 +46,16 @@ export const accountTokens = pgTable('account_tokens', {
   expiresAt: time().notNull(),
 }, (table) => [index().on(table.accountId, table.kind), index().on(table.expiresAt)])
 
+export const contentLicense = pgEnum('content_license', ['cc-by-sa-4.0', 'cc-by-4.0', 'cc0-1.0', 'all-rights-reserved'])
+
 export const wikis = pgTable('wikis', {
   id: id(),
   address: text().notNull().unique(),
   name: text().notNull(),
   description: text().notNull().default(''),
   lettering: text().notNull().default('sturdy'),
+  /** What others may do with text written from now on. */
+  contentLicense: contentLicense().notNull().default('cc-by-sa-4.0'),
   joinPolicy: joinPolicy().notNull(),
   permissions: jsonb().$type<Record<string, string>>().notNull(),
   /** Goes up with every change of settings, so that two people cannot overwrite each other unnoticed. */

@@ -14,7 +14,7 @@ export const load: PageServerLoad = async (event) => ({
 export const actions: Actions = {
   default: formAction(async (event, field) => {
     await core.wikis.updateSettings(event.locals.actor, (await currentWiki(event)).id, {
-      name: field('name'), description: field('description'), lettering: field('lettering'), joinPolicy: field('joinPolicy'),
+      name: field('name'), description: field('description'), lettering: field('lettering'), license: field('license'), joinPolicy: field('joinPolicy'),
       permissions: Object.fromEntries(ACTIONS.map((action) => [action, field(action)])), version: Number(field('version')),
     })
   }),

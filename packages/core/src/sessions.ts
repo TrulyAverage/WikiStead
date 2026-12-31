@@ -49,7 +49,7 @@ export function createSessions(context: Context) {
         .innerJoin(root, eq(root.id, sql`coalesce(${sessions.parentId}, ${sessions.id})`))
         .innerJoin(accounts, eq(accounts.id, sessions.accountId))
         .where(and(
-          eq(sessions.hash, hashToken(key)),
+          eq(sessions.hash, hashToken(key)), isNull(accounts.deletedAt),
           wikiId === null ? isNull(sessions.wikiId) : eq(sessions.wikiId, wikiId),
           gt(root.expiresAt, context.now()),
         ))

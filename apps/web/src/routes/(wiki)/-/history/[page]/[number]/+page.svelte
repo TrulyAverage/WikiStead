@@ -5,6 +5,7 @@
   import When from '#lib/look/When.svelte'
   import PageBody from '#lib/page/PageBody.svelte'
   import { eventName } from '#lib/page/revisions.ts'
+  import Author from '#lib/page/Author.svelte'
   import Summary from '#lib/page/Summary.svelte'
   import { pagePath, toolPath } from '#lib/page-path.ts'
   import { submit } from '#lib/submit.ts'
@@ -25,7 +26,7 @@
 <div class="screen stack">
   <Notice>
     <div>
-      <p>{current ? 'This is the current version' : 'This is an old version'}, number {revision.number}. {eventName(revision)} by {revision.author.name} on <When date={revision.at} /> UTC. <Summary {revision} /></p>
+      <p>{current ? 'This is the current version' : 'This is an old version'}, number {revision.number}. {eventName(revision)} by <Author author={revision.author} /> on <When date={revision.at} /> UTC. <Summary {revision} /></p>
       {#if data.images && !current}<p>Its images are shown as they are now.</p>{/if}
       {#if revision.contentHidden}<p>Readers cannot see this version.</p>{/if}
     </div>

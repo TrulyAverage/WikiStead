@@ -14,8 +14,8 @@ describe('creating a wiki', () => {
   test('makes the creator its owner', async () => {
     const ana = await world.person('ana')
     const wiki = await create(ana, 'Harrow-Skerry')
-    expect(wiki).toMatchObject({ address: 'harrow-skerry', status: 'active' })
-    expect(await world.core.wikis.find('harrow-skerry')).toEqual({ id: wiki.id, address: 'harrow-skerry', status: 'active' })
+    expect(wiki).toMatchObject({ address: 'harrow-skerry', status: 'active', license: 'cc-by-sa-4.0' })
+    expect(await world.core.wikis.find('harrow-skerry')).toEqual({ id: wiki.id, address: 'harrow-skerry', status: 'active', license: 'cc-by-sa-4.0' })
     expect(await world.core.wikis.open(ana, wiki.id)).toMatchObject({ name: 'The Harrow-Skerry', role: 'owner', joinPolicy: 'request', can: { manage: true } })
     expect(await world.core.wikis.mine(ana)).toEqual([{ address: 'harrow-skerry', name: 'The Harrow-Skerry', role: 'owner', status: 'active' }])
   })
@@ -84,7 +84,7 @@ describe('creating a wiki', () => {
 
 describe('settings', () => {
   const settings = (more: object = {}) => ({
-    name: 'Skerry', description: 'An island', lettering: 'wide', joinPolicy: 'automatic', permissions: PRESETS.open.permissions, version: 1, ...more,
+    name: 'Skerry', description: 'An island', lettering: 'wide', license: 'cc-by-4.0', joinPolicy: 'automatic', permissions: PRESETS.open.permissions, version: 1, ...more,
   })
 
   test('are saved and logged', async () => {
@@ -95,6 +95,17 @@ describe('settings', () => {
     expect(await world.db.select().from(schema.moderationLog)).toEqual([
       expect.objectContaining({ action: 'settings', actorId: ana.accountId, details: expect.objectContaining({ name: ['The skerry', 'Skerry'] }) }),
     ])
+  })
+
+  test('include the license of the content', async () => {
+    const ana = await world.person('ana')
+    const { id, license } = await create(ana)
+    expect(license).toBe('cc-by-sa-4.0')
+    await world.core.wikis.updateSettings(ana, id, settings({ license: 'cc0-1.0' }))
+    expect(await world.core.wikis.find('skerry')).toMatchObject({ license: 'cc0-1.0' })
+    const other = await world.core.wikis.create(ana, { name: 'Other', address: 'other', preset: 'open', license: 'all-rights-reserved' })
+    expect(other.license).toBe('all-rights-reserved')
+    await expect(world.core.wikis.create(ana, { name: 'Third', address: 'third', preset: 'open', license: 'mine' })).rejects.toEqual(problem('invalid', { field: 'license' }))
   })
 
   test('refuse invalid values', async () => {

@@ -16,11 +16,15 @@ export type RevisionKind = typeof revisions.$inferSelect['kind']
 
 /** Someone's name next to what they wrote. */
 export interface Author {
+  /** What to show. */
   name: string
+  /** Tells people apart, also those whose accounts are deleted. */
+  username: string
   deleted: boolean
 }
-export const authorColumns = { name: accounts.username }
-export const authorOf = (row: { name: string }): Author => ({ name: row.name, deleted: false })
+export const authorColumns = { username: accounts.username, deletedAt: accounts.deletedAt }
+export const authorOf = ({ username, deletedAt }: { username: string; deletedAt: Date | null }): Author =>
+  ({ name: deletedAt ? 'Deleted account' : username, username, deleted: deletedAt !== null })
 
 export type StoredContent = Content & { id: string; hidden: boolean }
 

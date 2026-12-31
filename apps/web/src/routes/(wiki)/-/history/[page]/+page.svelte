@@ -1,6 +1,7 @@
 <script lang="ts">
   import When from '#lib/look/When.svelte'
   import { eventName } from '#lib/page/revisions.ts'
+  import Author from '#lib/page/Author.svelte'
   import Summary from '#lib/page/Summary.svelte'
   import { pagePath, toolPath } from '#lib/page-path.ts'
   import type { PageProps } from './$types'
@@ -29,7 +30,7 @@
             </span>
           {/if}
           <div>
-            <p><a href={toolPath('history', data.page, `/${revision.number}`)}>Version {revision.number}</a> {eventName(revision)} by {revision.author.name}</p>
+            <p><a href={toolPath('history', data.page, `/${revision.number}`)}>Version {revision.number}</a> {eventName(revision)} by <Author author={revision.author} /></p>
             <p class="more"><span class="faint"><When date={revision.at} /> UTC</span> <Summary {revision} /></p>
           </div>
         </li>
@@ -44,7 +45,7 @@
   ol { padding: 0; list-style: none; }
   li { display: flex; gap: 20px; padding: 11px 0; border-top: 1px solid var(--line); }
   li > div { min-width: 0; }
-  li a { font-weight: 650; margin-right: 8px; }
+  li p:first-child > a:first-child { font-weight: 650; margin-right: 8px; }
   .choices { display: flex; gap: 14px; padding-top: 4px; }
   input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--red); }
   .more { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 16px; }

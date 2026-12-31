@@ -65,7 +65,7 @@ type VersionRow = typeof fileVersions.$inferSelect
 interface Joined {
   file: FileRow
   version: VersionRow
-  author: { name: string }
+  author: { username: string; deletedAt: Date | null }
   page: { id: string; category: string; name: string; overrides: Record<string, string> } | null
   category: Record<string, string> | null
 }

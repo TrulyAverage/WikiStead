@@ -3,6 +3,7 @@
   import Day from '#lib/look/Day.svelte'
   import When from '#lib/look/When.svelte'
   import { eventName, FILE_EVENTS } from '#lib/page/revisions.ts'
+  import Author from '#lib/page/Author.svelte'
   import Summary from '#lib/page/Summary.svelte'
   import { pagePath, toolPath } from '#lib/page-path.ts'
   import type { PageProps } from './$types'
@@ -49,14 +50,14 @@
             <span class="time"><When date={change.at} timeOnly /></span>
             {#if change.on === 'page'}
               <div>
-                <p><a class="what" href={change.page.deleted ? `/-/deleted/${change.page.id}` : pagePath(change.page)}>{change.page.title}</a> {eventName(change)} by {change.author.name}</p>
+                <p><a class="what" href={change.page.deleted ? `/-/deleted/${change.page.id}` : pagePath(change.page)}>{change.page.title}</a> {eventName(change)} by <Author author={change.author} /></p>
                 <p class="more">
                   {#if change.number > 1 && !change.page.deleted && change.kind !== 'rename'}<a href={toolPath('compare', change.page, `?from=${change.number - 1}&to=${change.number}`)}>Compare</a>{/if}
                   <Summary revision={change} />
                 </p>
               </div>
             {:else}
-              <p><a class="what" href={change.file.deleted ? '/-/files?deleted' : `/-/files/view/${encodeURIComponent(change.file.name)}`}>{change.file.name}</a> {FILE_EVENTS[change.kind]} by {change.author.name}</p>
+              <p><a class="what" href={change.file.deleted ? '/-/files?deleted' : `/-/files/view/${encodeURIComponent(change.file.name)}`}>{change.file.name}</a> {FILE_EVENTS[change.kind]} by <Author author={change.author} /></p>
             {/if}
           </li>
         {/each}

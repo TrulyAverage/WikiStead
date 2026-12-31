@@ -2,6 +2,7 @@
   import { IMAGE_TYPES } from '#lib/edit/images.ts'
   import Problem from '#lib/look/Problem.svelte'
   import When from '#lib/look/When.svelte'
+  import Author from '#lib/page/Author.svelte'
   import { FILE_EVENTS } from '#lib/page/revisions.ts'
   import { nameOf, pagePath } from '#lib/page-path.ts'
   import { submit } from '#lib/submit.ts'
@@ -21,7 +22,7 @@
   <a class="picture" href={file.url}><img src={file.pageUrl} alt={file.description || file.name} width={file.width} height={file.height}></a>
   <p>{file.description || 'This image has no description.'}</p>
   <p class="faint">
-    {file.width} × {file.height}, {size(file.bytes)}, added by {file.uploadedBy.name} on <When date={file.at} /> UTC.
+    {file.width} × {file.height}, {size(file.bytes)}, added by <Author author={file.uploadedBy} /> on <When date={file.at} /> UTC.
     {#if file.page}Belongs to the page <a href={pagePath(file.page)}>{nameOf(file.page)}</a>.{/if}
   </p>
   <div>
@@ -35,7 +36,7 @@
     {#each data.versions as version, index (version.number)}
       <li>
         <a href={version.url}>Version {version.number}</a>
-        <span>{FILE_EVENTS[version.kind]} by {version.author.name}</span>
+        <span>{FILE_EVENTS[version.kind]} by <Author author={version.author} /></span>
         <span class="faint"><When date={version.at} /> UTC</span>
         <span class="faint">{version.width} × {version.height}</span>
         {#if file.can.replace && index > 0}
@@ -77,5 +78,5 @@
   h2 { margin-top: 48px; }
   ol { padding: 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 0 20px; padding: 9px 0; border-top: 1px solid var(--line); }
-  li a { font-weight: 650; }
+  li > a { font-weight: 650; }
 </style>

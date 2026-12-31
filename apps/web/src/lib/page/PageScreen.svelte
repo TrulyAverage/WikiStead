@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { PageView, WikiView } from '@wikistead/core'
+  import type { License, PageView, WikiView } from '@wikistead/core'
   import type { Snippet } from 'svelte'
   import Day from '#lib/look/Day.svelte'
   import Menu from '#lib/look/Menu.svelte'
+  import { LICENSE_NAMES } from '#lib/licenses.ts'
   import Notice from '#lib/look/Notice.svelte'
   import { pagePath, toolPath } from '#lib/page-path.ts'
   import PageBody from './PageBody.svelte'
@@ -11,14 +12,16 @@
     page: Omit<PageView, 'document'>
     body: { html: string; css: string }
     excerpt: string
+    license: License
     merged?: { names: string[]; from: number; to: number } | null
     wiki: WikiView | null
     /** Shown above and below the page on the home page of a wiki. */
     before?: Snippet
     after?: Snippet
   }
-  let { page, body, excerpt, merged = null, wiki, before, after }: Props = $props()
+  let { page, body, excerpt, license, merged = null, wiki, before, after }: Props = $props()
 
+  const terms = $derived(LICENSE_NAMES[license])
   const home = $derived(pagePath(page) === '/')
   const more = $derived([
     ...(page.can.rename && !home ? [{ label: 'Rename', tool: 'rename' }] : []),
@@ -63,6 +66,7 @@
         <p>Tags: {#each page.tags as tag, index (tag)}{index > 0 ? ', ' : ''}{#if wiki}<a href="/-/tags/{encodeURIComponent(tag)}">{tag}</a>{:else}{tag}{/if}{/each}</p>
       {/if}
       <p>Last changed <Day date={page.changedAt} /> by {page.changedBy.name}</p>
+      <p>License: {#if terms.url}<a rel="license" href={terms.url}>{terms.name}</a>{:else}{terms.name}{/if}</p>
     </footer>
   </article>
   {@render after?.()}

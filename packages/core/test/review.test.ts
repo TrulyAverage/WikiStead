@@ -10,7 +10,7 @@ afterAll(() => world.close())
 const sign = (username: string, ip: string) =>
   world.core.accounts.signUp({ username, email: 'newcomer@example.org', password: PASSWORD, ip })
 const settings = (name: string, joinPolicy: string, permissions: object, version: number) =>
-  ({ name, description: '', lettering: 'sturdy', joinPolicy, permissions, version })
+  ({ name, description: '', lettering: 'sturdy', license: 'cc-by-sa-4.0', joinPolicy, permissions, version })
 
 test('trying taken usernames does not use up sign-ups or mails', async () => {
   await world.person('taken')

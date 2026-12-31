@@ -1,6 +1,6 @@
 import { schema } from '@wikistead/db'
 import { and, asc, count, eq, sql } from 'drizzle-orm'
-import { enter, hasRequested, notAllowed, requireActor, requireVerified, type WikiRow, writeLog } from './access.ts'
+import { enter, hasRequested, notAllowed, requireActor, requireVerified, signedOut, type WikiRow, writeLog } from './access.ts'
 import type { Actor, Context } from './context.ts'
 import { checkAddress, checkLine } from './names.ts'
 import { addStarterPages } from './pages.ts'
@@ -12,6 +12,9 @@ const { accounts, members, wikis } = schema
 /** Styles for a wiki's name, on the front page and in its own header. */
 export const LETTERINGS = ['sturdy', 'narrow', 'wide', 'light', 'airy', 'bookish', 'slanted', 'typewriter'] as const
 export type Lettering = typeof LETTERINGS[number]
+/** What others may do with the text of a wiki. */
+export const LICENSES = ['cc-by-sa-4.0', 'cc-by-4.0', 'cc0-1.0', 'all-rights-reserved'] as const
+export type License = typeof LICENSES[number]
 const JOIN_POLICIES: readonly JoinPolicy[] = ['automatic', 'request', 'invitation']
 
 /** Any number works, as long as nothing else in the database uses it. */
@@ -22,6 +25,7 @@ export interface WikiRef {
   id: string
   address: string
   status: 'pending' | 'active'
+  license: License
 }
 
 export interface WikiView extends WikiRef {
@@ -40,22 +44,30 @@ export interface WikiSettings {
   name: string
   description: string
   lettering: Lettering
+  license: License
   joinPolicy: JoinPolicy
   permissions: Permissions
   version: number
 }
 
-const refOf = ({ id, address, status }: WikiRef): WikiRef => ({ id, address, status })
+const refOf = ({ id, address, status, contentLicense }: Pick<WikiRow, 'id' | 'address' | 'status' | 'contentLicense'>): WikiRef =>
+  ({ id, address, status, license: contentLicense })
 const settingsOf = (wiki: WikiRow): WikiSettings => ({
-  name: wiki.name, description: wiki.description, lettering: wiki.lettering as Lettering, joinPolicy: wiki.joinPolicy,
+  name: wiki.name, description: wiki.description, lettering: wiki.lettering as Lettering, license: wiki.contentLicense, joinPolicy: wiki.joinPolicy,
   permissions: wiki.permissions, version: wiki.settingsVersion,
 })
+
+function checkLicense(value: string): License {
+  const license = LICENSES.find((license) => license === value)
+  if (!license) throw invalid('license', 'Choose a license.')
+  return license
+}
 
 export function createWikis(context: Context) {
   const { db } = context
 
   return {
-    async create(actor: Actor | null, input: { name: string; address: string; preset: keyof typeof PRESETS }): Promise<WikiRef> {
+    async create(actor: Actor | null, input: { name: string; address: string; preset: keyof typeof PRESETS; license?: string }): Promise<WikiRef> {
       const { accountId, operator } = requireVerified(actor)
       if (context.singleWiki && !operator) throw notAllowed('Only an operator can create the wiki.')
       const name = checkLine('name', input.name, { min: 1, max: 80 })
@@ -63,14 +75,16 @@ export function createWikis(context: Context) {
       const address = context.singleWiki ? 'main' : checkAddress(input.address)
       if (!Object.hasOwn(PRESETS, input.preset)) throw invalid('preset', 'Choose who can take part.')
       const { joinPolicy, permissions } = PRESETS[input.preset]
+      const contentLicense = checkLicense(input.license ?? LICENSES[0])
 
       return db.transaction(async (tx) => {
+        // Locked, so that several requests at once cannot get past the limit, and so that the account stays.
+        const [account] = await tx.select({ deletedAt: accounts.deletedAt }).from(accounts).where(eq(accounts.id, accountId)).for('no key update')
+        if (!account || account.deletedAt) throw signedOut()
         if (context.singleWiki) {
           await tx.execute(sql`select pg_advisory_xact_lock(${ONLY_WIKI_LOCK})`)
           if ((await tx.select({ id: wikis.id }).from(wikis).limit(1)).length > 0) throw notAllowed('The wiki already exists.')
         } else {
-          // Locked, so that several requests at once cannot get past the limit.
-          await tx.select({ id: accounts.id }).from(accounts).where(eq(accounts.id, accountId)).for('no key update')
           const [owned] = await tx.select({ count: count() }).from(members)
             .where(and(eq(members.accountId, accountId), eq(members.role, 'owner')))
           if (owned!.count >= context.wikiLimit) {
@@ -78,7 +92,7 @@ export function createWikis(context: Context) {
           }
         }
         const [wiki] = await tx.insert(wikis).values({
-          address, name, joinPolicy, permissions, status: context.approveWikis && !operator ? 'pending' : 'active',
+          address, name, contentLicense, joinPolicy, permissions, status: context.approveWikis && !operator ? 'pending' : 'active',
           createdBy: accountId, createdAt: context.now(),
         }).onConflictDoNothing({ target: wikis.address }).returning()
         if (!wiki) throw new Problem('address-taken', 'This address is taken. Choose another one.', { field: 'address' })
@@ -129,7 +143,7 @@ export function createWikis(context: Context) {
 
     /** Saves settings. `version` is the one the form was opened with, so that nobody's change is overwritten unseen. */
     async updateSettings(actor: Actor | null, wikiId: string, input: {
-      name: string; description: string; lettering: string; joinPolicy: string; permissions: unknown; version: number
+      name: string; description: string; lettering: string; license: string; joinPolicy: string; permissions: unknown; version: number
     }): Promise<void> {
       await db.transaction(async (tx) => {
         const { wiki } = await enter(tx, actor, wikiId, 'manage', { lock: true })
@@ -145,13 +159,15 @@ export function createWikis(context: Context) {
           name: checkLine('name', input.name, { min: 1, max: 80 }),
           description: checkLine('description', input.description, { min: 0, max: 300 }),
           lettering,
+          license: checkLicense(input.license),
           joinPolicy,
           permissions: checkPermissions(input.permissions),
         }
-        await tx.update(wikis).set({ ...after, settingsVersion: before.version + 1 }).where(eq(wikis.id, wikiId))
+        const { license: contentLicense, ...rest } = after
+        await tx.update(wikis).set({ ...rest, contentLicense, settingsVersion: before.version + 1 }).where(eq(wikis.id, wikiId))
 
         const changes: Record<string, unknown> = {}
-        for (const key of ['name', 'description', 'lettering', 'joinPolicy'] as const) {
+        for (const key of ['name', 'description', 'lettering', 'license', 'joinPolicy'] as const) {
           if (before[key] !== after[key]) changes[key] = [before[key], after[key]]
         }
         for (const action of ACTIONS) {

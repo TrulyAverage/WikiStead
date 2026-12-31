@@ -75,6 +75,9 @@
     </ul>
     {#if data.sessions.length > 1}<button class="button quiet">Sign out the other devices</button>{/if}
   </form>
+
+  <h2>Leaving</h2>
+  <p><a href="/-/account/delete">Delete your account</a></p>
 </div>
 
 <style>
