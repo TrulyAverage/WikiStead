@@ -2,7 +2,13 @@
 
 A host for wikis whose pages can be styled without writing code, with the code still there for people who prefer it.
 
-WikiStead is in early development. You can create accounts and wikis, gather members and decide who may do what. Pages cannot be written on the website yet. Their engine exists: it stores pages, converts them to editable text and back, and renders them as HTML.
+WikiStead is in early development. These parts work:
+
+- Accounts, wikis and members, with a choice of who may do what on a wiki, in a category or on a page.
+- Pages with info boxes, tabs, tables and images, written in Markdown with a preview. When two people edit a page at once, their changes are merged.
+- Page history with comparing, restoring, renaming and deleting, and a list of recent changes.
+
+A visual editor, themes without code, tools against vandalism and the Wikidot importer are planned. There is no guide for running WikiStead in public yet.
 
 ## Working on it
 
@@ -16,6 +22,8 @@ pnpm dev
 ```
 
 Then open http://wikistead.localhost:5173. Wikis get addresses such as http://harbour.wikistead.localhost:5173, which work without further setup in Chrome, Edge and Firefox. Every mail the website sends arrives at http://localhost:8025.
+
+Uploaded images are stored in the folder named by `FILES_DIR` in `.env`, which is `data/files` unless you change it. The database only knows their names, so a backup needs both.
 
 To approve wikis and choose the ones on the front page, make your account an operator:
 

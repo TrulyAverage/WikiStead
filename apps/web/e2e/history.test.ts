@@ -220,9 +220,9 @@ test('permissions of a category and a page', async ({ app, person }) => {
 })
 
 test('history and page tools without JavaScript', async ({ app, person }) => {
-  const { url } = await wiki(app, 'plain')
-  await app.write('ada', 'plain', 'tides', 'Noon.', { title: 'Tides' })
-  await app.write('ada', 'plain', 'tides', 'Midnight.', { title: 'Tides' })
+  const { url } = await wiki(app, 'plain-history')
+  await app.write('ada', 'plain-history', 'tides', 'Noon.', { title: 'Tides' })
+  await app.write('ada', 'plain-history', 'tides', 'Midnight.', { title: 'Tides' })
   const page = await person('ada', { javaScript: false })
   await open(page, url, '/-/history/tides')
   await page.getByRole('button', { name: 'Compare' }).click()

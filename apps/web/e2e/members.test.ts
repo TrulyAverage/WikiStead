@@ -155,7 +155,7 @@ test('settings changed by someone else are not overwritten', async ({ app, perso
 
 test('members and settings work without JavaScript', async ({ app, person }) => {
   const page = await person('vera', { javaScript: false })
-  await createWiki(page, app, 'plain')
+  await createWiki(page, app, 'scriptless')
   await page.getByRole('link', { name: 'Settings' }).click()
   await page.getByLabel('Name', { exact: true }).fill('Plain Wiki')
   await page.getByRole('combobox', { name: 'Edit pages' }).selectOption('trusted')

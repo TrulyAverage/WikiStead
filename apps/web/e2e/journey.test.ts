@@ -1,24 +1,4 @@
-import { type App, checkScreen, expect, PASSWORD, type Page, startApp, test } from './app.ts'
-
-/** Reaches a control with the Tab key alone, then uses it. */
-async function press(page: Page, name: string, key = 'Enter'): Promise<void> {
-  for (let step = 0; step < 80; step++) {
-    await page.keyboard.press('Tab')
-    const found = await page.evaluate((name) => {
-      const element = document.activeElement as HTMLElement | null
-      const label = element?.getAttribute('aria-label') ?? (element as HTMLInputElement | null)?.labels?.[0]?.textContent ?? element?.textContent
-      return label?.trim().startsWith(name) === true && getComputedStyle(element!).outlineStyle !== 'none'
-    }, name)
-    if (found) return key ? page.keyboard.press(key) : undefined
-  }
-  throw new Error(`The Tab key does not reach "${name}".`)
-}
-
-async function type(page: Page, label: string, text: string): Promise<void> {
-  await press(page, label, '')
-  await page.keyboard.press('ControlOrMeta+a')
-  await page.keyboard.type(text)
-}
+import { type App, checkScreen, expect, PASSWORD, press, startApp, test, type Page, type } from './app.ts'
 
 /** Signs up with the keyboard and confirms the address. */
 async function signUp(page: Page, app: App, username: string): Promise<void> {

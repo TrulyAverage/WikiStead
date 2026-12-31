@@ -201,4 +201,32 @@ export async function checkScreen(page: Page, name: string): Promise<void> {
   await page.setViewportSize(size)
 }
 
+/** Reaches a control with the Tab key alone, then uses it. Fails if nothing shows that the control has the focus. */
+export async function press(page: Page, name: string, key = 'Enter'): Promise<void> {
+  const look = () => page.evaluate(() => {
+    let element = document.activeElement as HTMLElement | null
+    const around = [element, element?.parentElement]
+    while (element?.shadowRoot?.activeElement) {
+      element = element.shadowRoot.activeElement as HTMLElement
+      around.push(element, element.closest<HTMLElement>('.cm-editor'))
+    }
+    const label = element?.getAttribute('aria-label') ?? (element as HTMLInputElement | null)?.labels?.[0]?.textContent ?? element?.textContent
+    return { label: label?.trim() ?? '', shown: around.some((element) => element && getComputedStyle(element).outlineStyle !== 'none') }
+  })
+  for (let step = 0; step < 80; step++) {
+    await page.keyboard.press('Tab')
+    if (!(await look()).label.startsWith(name)) continue
+    // The code editor shows its focus a moment later.
+    await expect.poll(async () => (await look()).shown, { message: `focus on "${name}"` }).toBe(true)
+    return key ? page.keyboard.press(key) : undefined
+  }
+  throw new Error(`The Tab key does not reach "${name}".`)
+}
+
+export async function type(page: Page, label: string, text: string): Promise<void> {
+  await press(page, label, '')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type(text)
+}
+
 export type { Browser, Page }
