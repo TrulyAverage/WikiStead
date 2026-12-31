@@ -7,10 +7,11 @@ import type { PageRow } from './page-access.ts'
 import type { PageName } from './page-names.ts'
 import { can } from './permissions.ts'
 import { countAttempt } from './rate-limits.ts'
+import { waits } from './standing.ts'
 import type { Entry } from './access.ts'
 import type { Content } from './versions.ts'
 import type { License } from './wikis.ts'
-import { DAY, MINUTE } from './context.ts'
+import { DAY, HOUR, MINUTE } from './context.ts'
 
 const { accounts, pageContents, pages, revisions } = schema
 
@@ -76,15 +77,29 @@ export async function revise(context: Context, queries: Queries, author: Pick<Ac
   return number
 }
 
-const NEW_ACCOUNT = 3 * DAY
+/** Whether an account is so new that it gets less of everything. */
+export async function isNew(context: Context, accountId: string): Promise<boolean> {
+  const [account] = await context.db.select({ createdAt: accounts.createdAt }).from(accounts).where(eq(accounts.id, accountId))
+  return !account || context.now().getTime() - account.createdAt.getTime() < 3 * DAY
+}
 
-/** Limits how fast someone can change a wiki. Accounts made in the last three days get less. */
-export async function countChange(
-  context: Context, actor: Actor, { wiki, role }: Pick<Entry, 'wiki' | 'role'>,
-  { kind, most, mostNew, period }: { kind: string; most: number; mostNew: number; period: number } = { kind: 'change', most: 60, mostNew: 15, period: 10 * MINUTE },
-): Promise<void> {
+/** How much one person may do. `fewer` is for new accounts and those whose work waits for a moderator. */
+const LIMITS = {
+  change: [
+    { name: 'change', most: 60, fewer: 15, period: 10 * MINUTE },
+    { name: 'change-day', most: null, fewer: 100, period: DAY },
+    { name: 'change-all', most: 120, fewer: 30, period: 10 * MINUTE, everywhere: true },
+  ],
+  upload: [{ name: 'upload', most: 60, fewer: 20, period: HOUR }],
+} satisfies Record<string, { name: string; most: number | null; fewer: number; period: number; everywhere?: boolean }[]>
+
+/** Limits how fast someone can change wikis. Moderators are free to do as much as they need on their own. */
+export async function countChange(context: Context, actor: Actor, entry: Pick<Entry, 'wiki' | 'role'>, kind: keyof typeof LIMITS = 'change'): Promise<void> {
+  const { wiki, role } = entry
   if (can(role, 'moderate', wiki.permissions)) return
-  const [account] = await context.db.select({ createdAt: accounts.createdAt }).from(accounts).where(eq(accounts.id, actor.accountId))
-  const isNew = !account || context.now().getTime() - account.createdAt.getTime() < NEW_ACCOUNT
-  await countAttempt(context, { key: `${kind}:${wiki.id}:${actor.accountId}`, count: isNew ? mostNew : most, period })
+  const less = await isNew(context, actor.accountId) || await waits(context.db, entry, actor.accountId)
+  for (const { name, most, fewer, period, ...limit } of LIMITS[kind]) {
+    const count = less ? fewer : most
+    if (count !== null) await countAttempt(context, { key: `${name}:${'everywhere' in limit ? '' : `${wiki.id}:`}${actor.accountId}`, count, period })
+  }
 }

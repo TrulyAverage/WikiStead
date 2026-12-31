@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createTestDatabase } from '@wikistead/db/testing'
+import { createTestDatabase, ignoreLimit } from '@wikistead/db/testing'
 import { schema } from '@wikistead/db'
 import type { ElementNode } from '@wikistead/document'
 import { and, eq } from 'drizzle-orm'
@@ -28,12 +28,13 @@ export interface World {
 
 /**
  * A core on its own database, with a clock and a mailbox the test controls. With `approval`, new wikis let work by
- * newcomers wait, as they do outside of tests.
+ * newcomers wait, as they do outside of tests. With `fewWikis`, the limit on new wikis works, too.
  */
-export async function createWorld({ approval = false, ...options }: Partial<CoreOptions> & { approval?: boolean } = {}): Promise<World> {
+export async function createWorld({ approval = false, fewWikis = false, ...options }: Partial<CoreOptions> & { approval?: boolean; fewWikis?: boolean } = {}): Promise<World> {
   const database = await createTestDatabase()
   // Most tests are about something else, so work by newcomers does not wait there.
   if (!approval) await database.db.execute('alter table wikis alter column approvals set default 0')
+  if (!fewWikis) await ignoreLimit(database.db, 'new-wikis:')
   const mails: Mail[] = []
   const folder = await mkdtemp(join(tmpdir(), 'wikistead-files-'))
   let clock = Date.now()
@@ -75,7 +76,7 @@ export async function createWorld({ approval = false, ...options }: Partial<Core
     async signIn(username) {
       const accountId = await core.accounts.checkPassword({ login: username, password: PASSWORD, ip: '10.9.9.9' })
       const { key } = await core.sessions.start(accountId)
-      const session = await core.sessions.read(key, null)
+      const session = await core.sessions.read(key, null, '10.9.9.9')
       return { key, sessionId: session!.sessionId, actor: session!.actor }
     },
     async close() {

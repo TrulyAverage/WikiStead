@@ -1,19 +1,68 @@
-import { schema } from '@wikistead/db'
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm'
-import { noWiki, requireOperator } from './access.ts'
+import { type Queries, schema } from '@wikistead/db'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
+import { noWiki, notAllowed, requireOperator, writeLog } from './access.ts'
+import { onlyOwnerOf } from './accounts.ts'
 import type { Actor, Context } from './context.ts'
 import { discardFiles } from './file-removal.ts'
+import type { LogAction } from './log-actions.ts'
+import { type LogEntry, readLog } from './log.ts'
+import { checkLine } from './names.ts'
 import { invalid, Problem } from './problem.ts'
 import type { createReports } from './reports.ts'
+import { authorOf } from './revise.ts'
 import type { Lettering } from './wikis.ts'
 
-const { accounts, files, wikis } = schema
+const { accountAddresses, accounts, accountTokens, files, invitations, members, moderationLog, pages, sessions, wikis } = schema
 
 export const FRONT_PAGE_SIZE = 10
+
+export interface Suspension {
+  at: Date
+  reason: string
+}
+
+export interface WikiCard {
+  id: string
+  address: string
+  name: string
+  status: 'pending' | 'active' | 'suspended'
+  suspended: Suspension | null
+  createdBy: string | null
+  createdAt: Date
+  members: number
+  pages: number
+  owners: string[]
+}
+
+export interface AccountCard {
+  accountId: string
+  username: string
+  email: string
+  verified: boolean
+  operator: boolean
+  createdAt: Date
+  deleted: boolean
+  suspended: Suspension | null
+  /** Where the account was used from in the last 90 days, the latest first. */
+  addresses: { address: string; days: string[] }[]
+  /** Other accounts used from the same addresses. */
+  sharedWith: { username: string; address: string }[]
+  /** Wikis nobody can manage while the account is suspended. */
+  onlyOwnerOf: { address: string; name: string }[]
+}
+
+const clean = (name: string) => name.replaceAll('\0', '').trim().toLowerCase()
+const named = ({ address, name }: { address: string; name: string }) => ({ wiki: address, name })
+const suspensionOf = ({ suspendedAt, suspendedReason }: { suspendedAt: Date | null; suspendedReason: string | null }): Suspension | null =>
+  suspendedAt && { at: suspendedAt, reason: suspendedReason ?? '' }
+const alreadySuspended = () => new Problem('already-suspended', 'This is already suspended.')
+const noAccount = () => new Problem('no-account', 'There is no account with this name or address.')
 
 /** Tasks of the people who run an installation. They have no special rights on wikis they have not joined. */
 export function createOperator(context: Context, reports: ReturnType<typeof createReports>) {
   const { db } = context
+  const write = (tx: Queries, actor: Actor, action: LogAction, { wikiId = null, ...more }: { wikiId?: string | null; targetId?: string; details?: Record<string, unknown> }) =>
+    writeLog(tx, { wikiId, actor, action, at: context.now(), ...more })
 
   return {
     /** Makes someone an operator, or stops them being one. For the command line only: it does not check who is asking. */
@@ -35,19 +84,116 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
 
     async approve(actor: Actor | null, wikiId: string): Promise<void> {
       requireOperator(actor)
-      const changed = await db.update(wikis).set({ status: 'active' }).where(and(eq(wikis.id, wikiId), eq(wikis.status, 'pending'))).returning()
-      if (changed.length === 0) throw noWiki()
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.update(wikis).set({ status: 'active' }).where(and(eq(wikis.id, wikiId), eq(wikis.status, 'pending'))).returning()
+        if (!wiki) throw noWiki()
+        await write(tx, actor!, 'wiki-approved', { details: named(wiki) })
+      })
     },
 
     /** Deletes a wiki that was never approved, which frees its address. */
     async decline(actor: Actor | null, wikiId: string): Promise<void> {
       requireOperator(actor)
       await db.transaction(async (tx) => {
-        const [wiki] = await tx.select({ status: wikis.status }).from(wikis).where(eq(wikis.id, wikiId)).for('update')
+        const [wiki] = await tx.select().from(wikis).where(eq(wikis.id, wikiId)).for('update')
         if (wiki?.status !== 'pending') throw noWiki()
         await discardFiles(context, tx, eq(files.wikiId, wikiId))
         await tx.delete(wikis).where(eq(wikis.id, wikiId))
+        await write(tx, actor!, 'wiki-declined', { details: named(wiki) })
       })
+    },
+
+    async findWiki(actor: Actor | null, address: string): Promise<WikiCard> {
+      requireOperator(actor)
+      const [wiki] = await db.select().from(wikis).where(eq(wikis.address, clean(address)))
+      if (!wiki) throw noWiki()
+      const [creator] = wiki.createdBy ? await db.select({ username: accounts.username }).from(accounts).where(eq(accounts.id, wiki.createdBy)) : []
+      const owners = await db.select({ username: accounts.username }).from(members).innerJoin(accounts, eq(accounts.id, members.accountId))
+        .where(and(eq(members.wikiId, wiki.id), eq(members.role, 'owner'))).orderBy(asc(accounts.username)).limit(20)
+      return {
+        id: wiki.id, address: wiki.address, name: wiki.name, status: wiki.status, suspended: suspensionOf(wiki), createdBy: creator?.username ?? null, createdAt: wiki.createdAt,
+        members: await db.$count(members, eq(members.wikiId, wiki.id)), pages: await db.$count(pages, and(eq(pages.wikiId, wiki.id), isNull(pages.deletedAt))), owners: owners.map(({ username }) => username),
+      }
+    },
+
+    /** Closes a wiki for everyone. Nothing in it is lost, and nobody else can take its address. */
+    async suspendWiki(actor: Actor | null, wikiId: string, reason: string): Promise<void> {
+      const person = requireOperator(actor)
+      const text = checkLine('reason', reason, { min: 1, max: 300 })
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.select().from(wikis).where(eq(wikis.id, wikiId)).for('no key update')
+        if (!wiki || wiki.status === 'pending') throw noWiki()
+        if (wiki.status === 'suspended') throw alreadySuspended()
+        await tx.update(wikis).set({ status: 'suspended', suspendedAt: context.now(), suspendedReason: text }).where(eq(wikis.id, wikiId))
+        await write(tx, person, 'wiki-suspended', { details: { ...named(wiki), reason: text } })
+        await write(tx, person, 'wiki-suspended', { wikiId, details: { operator: true, reason: text } })
+      })
+    },
+
+    async resumeWiki(actor: Actor | null, wikiId: string): Promise<void> {
+      const person = requireOperator(actor)
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.update(wikis).set({ status: 'active', suspendedAt: null, suspendedReason: null }).where(and(eq(wikis.id, wikiId), eq(wikis.status, 'suspended'))).returning()
+        if (!wiki) return
+        await write(tx, person, 'wiki-resumed', { details: named(wiki) })
+        await write(tx, person, 'wiki-resumed', { wikiId, details: { operator: true } })
+      })
+    },
+
+    /** Finds an account by its username or email address. */
+    async findAccount(actor: Actor | null, name: string): Promise<AccountCard> {
+      requireOperator(actor)
+      const wanted = clean(name)
+      // An address that is not confirmed may stand in several accounts.
+      const [account] = wanted === '' ? [] : await db.select().from(accounts).where(wanted.includes('@') ? eq(accounts.email, wanted) : eq(accounts.username, wanted))
+        .orderBy(sql`${accounts.emailVerifiedAt} is null`, desc(accounts.createdAt)).limit(1)
+      if (!account) throw noAccount()
+      const days = await db.select({ address: accountAddresses.address, day: accountAddresses.day }).from(accountAddresses)
+        .where(eq(accountAddresses.accountId, account.id)).orderBy(desc(accountAddresses.day), asc(accountAddresses.address))
+      const addresses = new Map<string, string[]>()
+      for (const { address, day } of days) addresses.set(address, [...addresses.get(address) ?? [], day])
+      const sharedWith = await db.selectDistinct({ username: accounts.username, address: accountAddresses.address }).from(accountAddresses)
+        .innerJoin(accounts, eq(accounts.id, accountAddresses.accountId))
+        .where(and(ne(accountAddresses.accountId, account.id), inArray(accountAddresses.address, db.select({ address: accountAddresses.address }).from(accountAddresses).where(eq(accountAddresses.accountId, account.id)))))
+        .orderBy(asc(accounts.username), asc(accountAddresses.address)).limit(100)
+      return {
+        accountId: account.id, username: account.username, email: account.email, verified: account.emailVerifiedAt !== null, operator: account.isOperator, createdAt: account.createdAt,
+        deleted: account.deletedAt !== null, suspended: suspensionOf(account), addresses: [...addresses].map(([address, days]) => ({ address, days })), sharedWith, onlyOwnerOf: await onlyOwnerOf(db, account.id),
+      }
+    },
+
+    /** Shuts an account out of the whole installation. What the person wrote stays. */
+    async suspendAccount(actor: Actor | null, accountId: string, reason: string): Promise<void> {
+      const person = requireOperator(actor)
+      const text = checkLine('reason', reason, { min: 1, max: 300 })
+      await db.transaction(async (tx) => {
+        const [account] = await tx.select().from(accounts).where(eq(accounts.id, accountId)).for('no key update')
+        if (!account || account.deletedAt) throw noAccount()
+        if (account.isOperator) throw notAllowed('An operator cannot be suspended. Take that role away on the command line first.')
+        if (account.suspendedAt) throw alreadySuspended()
+        await tx.update(accounts).set({ suspendedAt: context.now(), suspendedReason: text }).where(eq(accounts.id, accountId))
+        await tx.delete(sessions).where(eq(sessions.accountId, accountId))
+        await tx.delete(accountTokens).where(eq(accountTokens.accountId, accountId))
+        await tx.delete(invitations).where(eq(invitations.invitedBy, accountId))
+        await write(tx, person, 'account-suspended', { targetId: accountId, details: { reason: text } })
+      })
+    },
+
+    async resumeAccount(actor: Actor | null, accountId: string): Promise<void> {
+      const person = requireOperator(actor)
+      await db.transaction(async (tx) => {
+        const resumed = await tx.update(accounts).set({ suspendedAt: null, suspendedReason: null }).where(and(eq(accounts.id, accountId), isNotNull(accounts.suspendedAt))).returning()
+        if (resumed.length > 0) await write(tx, person, 'account-resumed', { targetId: accountId })
+      })
+    },
+
+    /** What operators did, the latest first. */
+    async log(actor: Actor | null, { before }: { before?: string }): Promise<{ entries: LogEntry[]; next: string | null }> {
+      requireOperator(actor)
+      const { rows, next } = await readLog(db, isNull(moderationLog.wikiId), before)
+      return { next, entries: rows.map(({ log, actor, target }) => ({
+        id: log.id, at: log.createdAt, action: log.action as LogAction, actor: actor && authorOf(actor), target: target && authorOf(target), details: log.details, page: null, hidden: false,
+      })) }
     },
 
     /** Addresses picked for the front page, including those that visitors cannot see at the moment. */

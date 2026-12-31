@@ -56,7 +56,7 @@ describe('deleting an account', () => {
     const { key } = await world.signIn('beatrix')
     await remove(bea)
     expect(await dump()).not.toContain('beatrix')
-    expect(await world.core.sessions.read(key, null)).toBeNull()
+    expect(await world.core.sessions.read(key, null, '10.9.9.9')).toBeNull()
     expect(await world.db.select().from(schema.invitations)).toEqual([])
     expect((await world.core.members.list(ana, wikiId, {})).members).toHaveLength(1)
   })

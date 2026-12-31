@@ -180,7 +180,7 @@ export function createFiles(context: Context, { addressOf, isSigned, ofWaiting }
       if (input.data.length > context.uploadLimit) {
         throw new Problem('file-too-large', `This file is too large. The limit is ${Math.floor(context.uploadLimit / 1_000_000)} MB.`, { field: 'file' })
       }
-      await countChange(context, person, entry, { kind: 'upload', most: 60, mostNew: 20, period: HOUR })
+      await countChange(context, person, entry, 'upload')
       const image = await cleanImage(input.data)
       const name = imageName(input.name, image.type)
       if (!input.replace) await refuseTaken(db, entry, person, name)

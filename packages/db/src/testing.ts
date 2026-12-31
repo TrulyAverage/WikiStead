@@ -55,6 +55,14 @@ export async function createTestDatabase({ bare = false } = {}): Promise<TestDat
   }
 }
 
+/** Turns off one limit on how often something may be tried, for tests that are about something else. */
+export async function ignoreLimit(db: Database, prefix: string): Promise<void> {
+  await db.$client.unsafe(`
+    create function ignore_limit() returns trigger language plpgsql as $$ begin new.count := 0; return new; end $$;
+    create trigger ignore_limit before insert or update on rate_limits for each row when (new.key like '${prefix}%') execute function ignore_limit();
+  `)
+}
+
 function migrationsHash(): string {
   const folder = join(import.meta.dirname, '../migrations')
   const hash = createHash('sha256')

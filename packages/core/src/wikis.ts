@@ -1,10 +1,12 @@
 import { schema } from '@wikistead/db'
 import { and, asc, count, eq, sql } from 'drizzle-orm'
 import { type Block, blockIsOn, enter, hasRequested, notAllowed, requireActor, requireVerified, signedOut, type WikiRow, writeLog } from './access.ts'
-import type { Actor, Context } from './context.ts'
+import { type Actor, type Context, DAY } from './context.ts'
 import { checkAddress, checkLine } from './names.ts'
 import { addStarterPages } from './pages.ts'
 import { type Action, ACTIONS, can, checkPermissions, type JoinPolicy, type MemberRole, type Permissions, PRESETS, type Role } from './permissions.ts'
+import { countAttempt, forgetAttempt } from './rate-limits.ts'
+import { isNew } from './revise.ts'
 import { invalid, Problem } from './problem.ts'
 import { type Standing, standingOf } from './standing.ts'
 
@@ -84,10 +86,12 @@ export function createWikis(context: Context) {
       const { joinPolicy, permissions } = PRESETS[input.preset]
       const contentLicense = checkLicense(input.license ?? LICENSES[0])
 
+      const limit = `new-wikis:${accountId}`
+      await countAttempt(context, { key: limit, count: await isNew(context, accountId) ? 1 : 5, period: DAY })
       return db.transaction(async (tx) => {
         // Locked, so that several requests at once cannot get past the limit, and so that the account stays.
-        const [account] = await tx.select({ deletedAt: accounts.deletedAt }).from(accounts).where(eq(accounts.id, accountId)).for('no key update')
-        if (!account || account.deletedAt) throw signedOut()
+        const [account] = await tx.select({ deletedAt: accounts.deletedAt, suspendedAt: accounts.suspendedAt }).from(accounts).where(eq(accounts.id, accountId)).for('no key update')
+        if (!account || account.deletedAt || account.suspendedAt) throw signedOut()
         if (context.singleWiki) {
           await tx.execute(sql`select pg_advisory_xact_lock(${ONLY_WIKI_LOCK})`)
           if ((await tx.select({ id: wikis.id }).from(wikis).limit(1)).length > 0) throw notAllowed('The wiki already exists.')
@@ -106,6 +110,9 @@ export function createWikis(context: Context) {
         await tx.insert(members).values({ wikiId: wiki.id, accountId, role: 'owner', joinedAt: context.now() })
         await addStarterPages(context, tx, wiki.id, actor!)
         return refOf(wiki)
+      }).catch(async (error) => {
+        await forgetAttempt(context, limit)
+        throw error
       })
     },
 

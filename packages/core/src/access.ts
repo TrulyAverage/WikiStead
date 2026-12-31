@@ -59,14 +59,15 @@ export async function holdPerson(tx: Queries, wikiId: string, accountId: string,
 }
 
 /**
- * Makes sure an account is not deleted before the transaction ends, or throws. Deleting takes the account before any
+ * Makes sure an account is neither deleted nor suspended before the transaction ends, or throws. Deleting takes the account before any
  * wiki, so this has to come before a wiki is locked.
  */
 export async function holdAccount(queries: Queries, accountId: string): Promise<void> {
-  const [account] = await queries.select({ deletedAt: accounts.deletedAt }).from(accounts).where(eq(accounts.id, accountId)).for('share')
-  if (!account || account.deletedAt) throw signedOut()
+  const [account] = await queries.select({ deletedAt: accounts.deletedAt, suspendedAt: accounts.suspendedAt }).from(accounts).where(eq(accounts.id, accountId)).for('share')
+  if (!account || account.deletedAt || account.suspendedAt) throw signedOut()
 }
 
+export const accountSuspended = (reason: string | null) => new Problem('account-suspended', `This account is suspended. Reason: ${reason ?? ''}`)
 export const signedOut = () => new Problem('signed-out', 'Sign in to continue.')
 export const notAllowed = (message = 'You may not do this.') => new Problem('not-allowed', message)
 export const noWiki = () => new Problem('no-wiki', 'There is no wiki at this address.')
@@ -96,10 +97,13 @@ export async function findEntry(queries: Queries, actor: Actor | null, wikiId: s
   const [wiki] = lock ? await query.for('no key update') : await query
   if (!wiki) throw noWiki()
   const role = actor ? await findRole(queries, wikiId, actor.accountId) : null
-  const [block] = actor
-    ? await queries.select({ reason: blocks.reason, until: blocks.expiresAt }).from(blocks)
-      .where(and(eq(blocks.wikiId, wikiId), eq(blocks.accountId, actor.accountId), blockIsOn))
+  const [found] = actor
+    ? await queries.select({ suspendedAt: accounts.suspendedAt, suspendedReason: accounts.suspendedReason, block: { reason: blocks.reason, until: blocks.expiresAt } }).from(accounts)
+      .leftJoin(blocks, and(eq(blocks.wikiId, wikiId), eq(blocks.accountId, accounts.id), blockIsOn)).where(eq(accounts.id, actor.accountId))
     : []
+  // Their sessions are over. This stops what was under way.
+  if (found?.suspendedAt) throw accountSuspended(found.suspendedReason)
+  const block = found?.block
   return {
     wiki: wiki as WikiRow,
     role: block ? 'visitor' : role ?? (actor?.verified ? 'user' : 'visitor'),

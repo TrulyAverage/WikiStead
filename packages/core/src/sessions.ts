@@ -1,6 +1,7 @@
 import { schema } from '@wikistead/db'
 import { aliasedTable, and, desc, eq, gt, isNull, ne, or, sql } from 'drizzle-orm'
 import { type Actor, type Context, DAY, later, SECOND } from './context.ts'
+import { noteAddress } from './addresses.ts'
 import { Problem } from './problem.ts'
 import { createToken, hashToken } from './tokens.ts'
 
@@ -38,8 +39,8 @@ export function createSessions(context: Context) {
       return { key, expiresAt }
     },
 
-    /** Finds who a key belongs to. A key works only for its own wiki, or, with `null`, only for the main domain. */
-    async read(key: string, wikiId: string | null): Promise<Session | null> {
+    /** Finds who a key belongs to. A key works only for its own wiki, or, with `null`, only for the main domain. `ip` is where the request came from. */
+    async read(key: string, wikiId: string | null, ip: string): Promise<Session | null> {
       if (!TOKEN.test(key)) return null
       const root = aliasedTable(sessions, 'root')
       const [found] = await db
@@ -49,7 +50,7 @@ export function createSessions(context: Context) {
         .innerJoin(root, eq(root.id, sql`coalesce(${sessions.parentId}, ${sessions.id})`))
         .innerJoin(accounts, eq(accounts.id, sessions.accountId))
         .where(and(
-          eq(sessions.hash, hashToken(key)), isNull(accounts.deletedAt),
+          eq(sessions.hash, hashToken(key)), isNull(accounts.deletedAt), isNull(accounts.suspendedAt),
           wikiId === null ? isNull(sessions.wikiId) : eq(sessions.wikiId, wikiId),
           gt(root.expiresAt, context.now()),
         ))
@@ -62,6 +63,7 @@ export function createSessions(context: Context) {
         await db.update(sessions).set({ expiresAt }).where(or(eq(sessions.id, found.rootId), eq(sessions.parentId, found.rootId)))
       }
       const { account } = found
+      await noteAddress(context, account.id, ip)
       return {
         sessionId: found.sessionId,
         actor: { accountId: account.id, username: account.username, verified: account.emailVerifiedAt !== null, operator: account.isOperator },

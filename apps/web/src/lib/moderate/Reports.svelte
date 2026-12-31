@@ -1,17 +1,16 @@
 <script lang="ts">
   import type { ReportGroup } from '@wikistead/core'
   import When from '#lib/look/When.svelte'
-  import Author from '#lib/page/Author.svelte'
   import { submit } from '#lib/submit.ts'
 
   interface Props {
     groups: ReportGroup[]
     /** Where a report leads. */
     href(about: ReportGroup['about']): string
-    /** Whether people have a profile here. */
-    profiles?: boolean
+    /** Where someone's name leads. */
+    profile?(username: string): string
   }
-  let { groups, href, profiles = true }: Props = $props()
+  let { groups, href, profile = (name) => `/-/person/${encodeURIComponent(name)}` }: Props = $props()
 
   const KINDS = { page: 'Page', file: 'Image', person: 'Person', wiki: 'Wiki' }
 </script>
@@ -24,7 +23,7 @@
         {#each reports as report (report.id)}
           <li>
             <p class="text">{report.text}</p>
-            <p class="faint">{#if !report.by}A visitor{:else if profiles}<Author author={report.by} />{:else}{report.by.name}{/if}, <When date={report.at} /> UTC</p>
+            <p class="faint">{#if !report.by}A visitor{:else}<a href={profile(report.by.username)}>{report.by.name}</a>{/if}, <When date={report.at} /> UTC</p>
           </li>
         {/each}
       </ul>

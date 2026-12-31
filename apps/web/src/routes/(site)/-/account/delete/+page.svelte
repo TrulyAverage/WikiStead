@@ -20,6 +20,7 @@
     <p>Your email address, your password, your membership in every wiki, your requests to join, and the invitations you sent. You are signed out everywhere.</p>
     <h2>What stays</h2>
     <p>Pages, edits and images you added stay in their wikis, with "Deleted account" as the author. Your name also stays wherever people wrote it into a text. Nobody else can take the name {data.username}.</p>
+    <p>The network addresses you used your account from stay for up to 90 days, so that the people who run this website can recognize someone who comes back after breaking the rules. Nobody else sees them.</p>
     <p>This cannot be undone.</p>
     <form class="narrow stack" method="post" {@attach submit()}>
       <Problem result={form} fields={['current']} />

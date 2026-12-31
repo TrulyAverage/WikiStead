@@ -99,7 +99,10 @@ describe('work by newcomers', () => {
 
   test('is at most 20 changes at a time', async () => {
     await world.db.update(schema.accounts).set({ createdAt: new Date(0) })
-    for (let index = 0; index < 20; index++) await create(`p${index}`, 'x', bea)
+    for (let index = 0; index < 20; index++) {
+      if (index === 15) world.pass({ minutes: 11 })
+      await create(`p${index}`, 'x', bea)
+    }
     await expect(create('more', 'x', bea)).rejects.toEqual(problem('too-many-waiting'))
     const view = await pages.find(bea, wikiId, at('p0'))
     if (view.kind !== 'waiting') throw new Error(view.kind)

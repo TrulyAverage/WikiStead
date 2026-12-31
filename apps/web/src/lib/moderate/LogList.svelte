@@ -2,11 +2,10 @@
   import type { LogEntry } from '@wikistead/core'
   import Day from '#lib/look/Day.svelte'
   import When from '#lib/look/When.svelte'
-  import Author from '#lib/page/Author.svelte'
-  import { inWords, type Piece, type Words } from './log-words.ts'
+    import { inWords, type Piece, type Words } from './log-words.ts'
 
-  /** Entries of a log, day by day, in sentences. */
-  let { entries, profiles = true }: { entries: LogEntry[]; profiles?: boolean } = $props()
+  /** Entries of a log, day by day, in sentences. `profile` is where someone's name leads. */
+  let { entries, profile = (name) => `/-/person/${encodeURIComponent(name)}` }: { entries: LogEntry[]; profile?(username: string): string } = $props()
 
   const days = $derived.by(() => {
     const days: { day: string; entries: (LogEntry & Words)[] }[] = []
@@ -36,7 +35,7 @@
   </section>
 {/each}
 
-{#snippet part(piece: Piece)}{#if typeof piece === 'string'}{piece}{:else if 'href' in piece}<a href={piece.href}>{piece.text}</a>{:else if profiles}<Author author={piece} />{:else}{piece.name}{/if}{/snippet}
+{#snippet part(piece: Piece)}{#if typeof piece === 'string'}{piece}{:else if 'href' in piece}<a href={piece.href}>{piece.text}</a>{:else}<a href={profile(piece.username)}>{piece.name}</a>{/if}{/snippet}
 
 <style>
   section { margin-top: 36px; }

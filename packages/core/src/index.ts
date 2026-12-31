@@ -10,6 +10,7 @@ import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
 import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
+import { forgetAddresses } from './addresses.ts'
 import { createOperator, frontPage } from './operator.ts'
 import { createModeration } from './moderation.ts'
 import { createLog } from './log.ts'
@@ -38,6 +39,7 @@ export { type FileEventKind, type FileVersion, type FileView } from './files.ts'
 export type { LogEntry, LogFilter } from './log.ts'
 export { LOG_ACTIONS, LOG_GROUPS, type LogAction, type LogGroup } from './log-actions.ts'
 export type { ReportFilter, ReportGroup, ReportSubject } from './reports.ts'
+export type { AccountCard, WikiCard } from './operator.ts'
 export type { Profile } from './people.ts'
 export type { LeftReason, RevertCounts, RevertItem, RevertPreview, RevertRange, RevertSummary, RevertView } from './reverts.ts'
 export type { Change, ChangeFilter, FileChange, PageChange, RevisionView, WaitingItem } from './history.ts'
@@ -119,6 +121,7 @@ export function createCore(options: CoreOptions) {
       await context.db.delete(accounts).where(and(isNull(accounts.emailVerifiedAt), isNull(accounts.deletedAt), lte(accounts.createdAt, later(context, -UNCONFIRMED_LIFETIME))))
       await context.db.delete(blocks).where(lte(blocks.expiresAt, later(context, -DAY)))
       await forgetDeclined(context)
+      await forgetAddresses(context)
       await removeDiscarded(context)
     },
 

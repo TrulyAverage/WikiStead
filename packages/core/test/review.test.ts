@@ -95,10 +95,10 @@ test('signing out other devices keeps the wikis of this one', async () => {
   }
   const [mine, other] = [await enter(sessionId), await enter((await world.signIn('xena')).sessionId)]
   await world.core.sessions.endOthers(actor, sessionId)
-  expect(await world.core.sessions.read(mine, id)).not.toBeNull()
-  expect(await world.core.sessions.read(other, id)).toBeNull()
+  expect(await world.core.sessions.read(mine, id, '10.9.9.9')).not.toBeNull()
+  expect(await world.core.sessions.read(other, id, '10.9.9.9')).toBeNull()
   await world.core.accounts.changePassword(actor, sessionId, PASSWORD, 'another quiet harbour')
-  expect(await world.core.sessions.read(mine, id)).not.toBeNull()
+  expect(await world.core.sessions.read(mine, id, '10.9.9.9')).not.toBeNull()
 })
 
 test('cancelling an invitation is logged', async () => {

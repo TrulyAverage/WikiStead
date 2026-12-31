@@ -83,7 +83,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   const key = readCookie(event.cookies, 'session')
   if (key && place.kind !== 'nowhere') {
-    const session = await core.sessions.read(key, place.kind === 'wiki' ? place.wiki.id : null)
+    const session = await core.sessions.read(key, place.kind === 'wiki' ? place.wiki.id : null, event.getClientAddress())
     if (session) {
       event.locals.actor = session.actor
       event.locals.sessionId = session.sessionId

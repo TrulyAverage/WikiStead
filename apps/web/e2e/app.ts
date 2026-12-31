@@ -10,7 +10,7 @@ import { type Browser, type BrowserContext, expect, type Page, test as base } fr
 import { type Actor, type Core, createCore, diskStore, parsePageName } from '@wikistead/core'
 import { coreRegistry } from '@wikistead/document'
 import { parseMarkup } from '@wikistead/markup'
-import { createTestDatabase } from '@wikistead/db/testing'
+import { createTestDatabase, ignoreLimit } from '@wikistead/db/testing'
 import { SMTPServer } from 'smtp-server'
 
 export { expect }
@@ -41,6 +41,7 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
   const database = await createTestDatabase()
   // Most tests are about something else, so work by newcomers does not wait there.
   await database.db.execute('alter table wikis alter column approvals set default 0')
+  await ignoreLimit(database.db, 'new-wikis:')
   const mails: App['mails'] = []
   const smtp = new SMTPServer({
     authOptional: true, disabledCommands: ['STARTTLS', 'AUTH'],

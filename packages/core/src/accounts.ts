@@ -3,7 +3,8 @@ import { hash, verify } from '@node-rs/argon2'
 import { type Queries, schema } from '@wikistead/db'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notExists, or } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
-import { signedOut, writeLog } from './access.ts'
+import { accountSuspended, signedOut, writeLog } from './access.ts'
+import { noteAddress } from './addresses.ts'
 import { type Actor, type Context, DAY, HOUR, later, type Mail, MINUTE } from './context.ts'
 import { checkEmail, checkPassword, checkUsername } from './names.ts'
 import { describe, invalid, Problem, violatedConstraint } from './problem.ts'
@@ -32,7 +33,7 @@ export function createAccounts(context: Context) {
   const placeholderHash = hashPassword(createToken())
 
   async function find(accountId: string): Promise<Account> {
-    const [account] = await db.select().from(accounts).where(and(eq(accounts.id, accountId), isNull(accounts.deletedAt)))
+    const [account] = await db.select().from(accounts).where(and(eq(accounts.id, accountId), isNull(accounts.deletedAt), isNull(accounts.suspendedAt)))
     if (!account) throw new Problem('signed-out', 'Sign in again to continue.')
     return account
   }
@@ -120,6 +121,7 @@ export function createAccounts(context: Context) {
       await countAttempt(context, { key: `username:${network}`, count: 60, period: HOUR })
       if ((await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.username, username))).length > 0 || await isRetired(db, username)) throw usernameTaken()
       await countAttempt(context, { key: `sign-up:${network}`, count: 5, period: HOUR })
+      await countAttempt(context, { key: `sign-up-day:${network}`, count: 20, period: DAY })
       await countMail(email)
       const passwordHash = await hashPassword(input.password)
       const account = await db.transaction(async (tx) => {
@@ -129,6 +131,7 @@ export function createAccounts(context: Context) {
         if (!account || await isRetired(tx, username)) throw usernameTaken()
         return account
       })
+      await noteAddress(context, account.id, input.ip)
       // The account exists either way. The person can ask for the mail again.
       const mailed = await sendConfirmation(account, email, 'verify').then(() => true, (error) => {
         if (error instanceof Problem) return false
@@ -186,6 +189,9 @@ export function createAccounts(context: Context) {
       }
       await forgetAttempt(context, pair)
       await forgetAttempt(context, all)
+      // Only someone who knows the password learns this.
+      if (account.suspendedAt) throw accountSuspended(account.suspendedReason)
+      await noteAddress(context, account.id, input.ip)
       return account.id
     },
 
@@ -198,7 +204,7 @@ export function createAccounts(context: Context) {
       context.background((async () => {
         const account = await findConfirmed(email) ??
           (await db.select().from(accounts).where(eq(accounts.email, email)).orderBy(desc(accounts.createdAt)).limit(1))[0]
-        if (!account) return
+        if (!account || account.suspendedAt) return
         const url = await createLink('reset', account)
         await send({
           to: email,
@@ -287,16 +293,17 @@ export function createAccounts(context: Context) {
   }
 }
 
-/** Locks an account against other changes. Returns false if it is deleted. */
+/** Locks an account against other changes. Returns false if it is deleted or suspended. */
 async function lockAccount(queries: Queries, id: string): Promise<boolean> {
-  const [account] = await queries.select({ deletedAt: accounts.deletedAt }).from(accounts).where(eq(accounts.id, id)).for('no key update')
-  return account !== undefined && account.deletedAt === null
+  const [account] = await queries.select({ deletedAt: accounts.deletedAt, suspendedAt: accounts.suspendedAt }).from(accounts).where(eq(accounts.id, id)).for('no key update')
+  return account !== undefined && account.deletedAt === null && account.suspendedAt === null
 }
 
 const isRetired = async (queries: Queries, username: string) =>
   (await queries.select().from(retiredUsernames).where(eq(retiredUsernames.hash, hashToken(username)))).length > 0
 
-async function onlyOwnerOf(queries: Queries, accountId: string): Promise<{ address: string; name: string }[]> {
+/** The wikis that have no other owner than this account. */
+export async function onlyOwnerOf(queries: Queries, accountId: string): Promise<{ address: string; name: string }[]> {
   const other = alias(members, 'other')
   return queries.select({ address: wikis.address, name: wikis.name }).from(members).innerJoin(wikis, eq(wikis.id, members.wikiId))
     .where(and(
