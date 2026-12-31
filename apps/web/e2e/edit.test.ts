@@ -290,7 +290,7 @@ test('text survives a lost session, a lost role and a lost connection', async ({
   await app.sql`update members set role = 'member' where role = 'member'`
   await app.sql`update wikis set permissions = jsonb_set(permissions, '{edit}', '"admin"') where address = 'lost'`
   await save.click()
-  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('You may not')
   await expect(text(page)).toHaveText('Hours of work.')
   await app.sql`update wikis set permissions = jsonb_set(permissions, '{edit}', '"member"') where address = 'lost'`
   await save.click()
