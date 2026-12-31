@@ -7,6 +7,7 @@ import { type Command, NodeSelection, Selection, type Transaction } from 'prosem
 import { tooDeep } from './commands.ts'
 import { fromEditor, toNode } from './convert.ts'
 import { markType, registryOf, settingsIn } from './schema.ts'
+import { withoutCells } from './tables.ts'
 
 /** Tags that stand for an element in what is copied, so that other programs understand it as well. */
 const TAGS: Record<string, string> = {
@@ -518,8 +519,12 @@ function wordLists(blocks: ElementNode[]): ElementNode[] {
   return result
 }
 
-/** Plain text. An empty line starts a new paragraph. */
-export function readText(text: string, schema: Schema): Slice {
+/** Plain text. An empty line starts a new paragraph, except in code, which stays as it is. */
+export function readText(text: string, schema: Schema, code = false): Slice {
+  if (code) {
+    const lines = removeForbiddenCharacters(text.replace(/\r\n?/g, '\n'))
+    return lines ? new Slice(Fragment.from(schema.text(lines)), 0, 0) : Slice.empty
+  }
   const clean = removeForbiddenCharacters(text.replace(/\r\n?/g, '\n')).replace(/^\n+|\n+$/g, '')
   if (clean === '') return Slice.empty
   const paragraphs = clean.split(/\n[ \t]*\n\s*/).map((part) => schema.nodes.paragraph!.create(null, part.split('\n').flatMap((line, index) => [
@@ -532,8 +537,9 @@ export type Refusal = 'large' | 'deep'
 
 /** Puts content from the clipboard in the place of the selection. `refused` is called instead if the page could not hold it. */
 export const paste = (slice: Slice, refused: (why: Refusal) => void): Command => (state, dispatch) => {
-  const { selection, tr } = state
   if (slice.size === 0) return false
+  const tr = withoutCells(state) ?? state.tr
+  const { selection } = tr
   if (slice.content.textBetween(0, slice.content.size, ' ').length > LIMITS.textLength || sizeOf(slice.content) > LIMITS.nodes) {
     refused('large')
     return false

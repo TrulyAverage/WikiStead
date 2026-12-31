@@ -24,13 +24,14 @@ export function clipboard(options: ClipboardOptions) {
     const [html, text] = [data.getData('text/html'), data.getData('text/plain')]
     const { schema } = view.state
     let read: Read | null = null
-    if (html && !withoutFormatting && !view.state.selection.$from.parent.type.spec.code) read = readClipboard(html, schema, location.origin)
+    const code = view.state.selection.$from.parent.type.spec.code === true
+    if (html && !withoutFormatting && !code) read = readClipboard(html, schema, location.origin)
     if (image && !text.trim() && (!read || read.slice.size === 0)) {
       options.image?.(image)
       return options.image !== undefined
     }
     if (!read && !text) return false
-    const slice = read && (read.slice.size > 0 || !text) ? read.slice : readText(text, schema)
+    const slice = read && (read.slice.size > 0 || !text) ? read.slice : readText(text, schema, code)
     let refused = ''
     const done = paste(slice, (why) => { refused = REFUSED[why] })(view.state, view.dispatch)
     if (refused) options.notice(refused)
@@ -51,7 +52,7 @@ export function clipboard(options: ClipboardOptions) {
 
   return {
     keydown(event: KeyboardEvent): void {
-      plain = event.shiftKey && event.key.toLowerCase() === 'v'
+      plain = event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v'
     },
     copy,
     cut(view: EditorView, event: ClipboardEvent): boolean {

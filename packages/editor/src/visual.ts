@@ -78,6 +78,8 @@ export interface VisualEditor {
   /** Moves the current element, or the one at a position, and says where it went. */
   move(direction: 'up' | 'down', position?: number): void
   readonly view: EditorView
+  /** Remembers the element at a position for something that takes a while. The result tells where it is then, or null if it is gone. */
+  follow(position: number): () => number | null
   /** Pictures and links the page refers to. */
   readonly assets: Assets
   /** Shows an element above something that covers the bottom of the window. */
@@ -126,7 +128,7 @@ const typeInside = new Plugin({
     },
     handleDOMEvents: {
       compositionstart: (view) => {
-        leaveNodeSelection(view)
+        if (!clearCells(view.state, view.dispatch)) leaveNodeSelection(view)
         return false
       },
     },
@@ -157,6 +159,8 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
     type, position, label: registry.get(type)!.label, settings: settingsIn(view.state.doc.nodeAt(position)!),
   })), view.state.selection instanceof NodeSelection)
   const clips = clipboard(options)
+  /** One at a time, because only one image can be on its way. */
+  let followed: { position: number | null } | null = null
   const move = (direction: 'up' | 'down', at?: number): Command => (state, dispatch) => {
     const position = at ?? currentElement(state)
     if (position === null) return false
@@ -183,7 +187,13 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
     attributes: { class: 'ws-page editing', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true' },
     dispatchTransaction(tr: Transaction) {
       const before = view.state
-      view.updateState(before.apply(tr))
+      const { state, transactions } = before.applyTransaction(tr)
+      view.updateState(state)
+      for (const { mapping } of transactions) {
+        if (!followed || followed.position === null) break
+        const { pos, deletedAfter } = mapping.mapResult(followed.position, 1)
+        followed.position = deletedAfter ? null : pos
+      }
       if (tr.docChanged) options.changed()
       // After the command is done, which gives the focus back to the page.
       if (tr.getMeta('added') === 'footnote') setTimeout(options.note)
@@ -299,6 +309,11 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
     runQuietly: (command, name) => command(view.state, (tr) => view.dispatch(name === undefined ? tr : tr.setMeta('composition', name)), view),
     move(direction, position) {
       editor.run(move(direction, position))
+    },
+    follow(position) {
+      const mine: { position: number | null } = { position }
+      followed = mine
+      return () => mine.position
     },
     can: (command) => command(view.state),
     focus: () => view.focus(),

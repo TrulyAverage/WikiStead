@@ -1,6 +1,6 @@
 <script lang="ts">
   import { coreRegistry, type SettingValue } from '@wikistead/document'
-  import { addChild, changeSettings, duplicateElementAt, insertNodes, moveElement, placeInTable, removeElementAt, removeInline } from '@wikistead/editor'
+  import { addChild, appendTo, changeSettings, duplicateElementAt, moveElement, placeInTable, removeElementAt, removeInline } from '@wikistead/editor'
   import type { SelectedElement, VisualEditor } from '@wikistead/editor/visual'
   import { colorWarning } from '@wikistead/render'
   import { tick } from 'svelte'
@@ -10,6 +10,7 @@
   import type { Writing } from './writing.svelte.ts'
 
   type EditorView = VisualEditor['view']
+  type Command = Parameters<VisualEditor['run']>[0]
   type Chosen = { name: string; description: string }
   interface Props {
     writing: Writing
@@ -53,14 +54,20 @@
     if (current) visual.runQuietly(changeSettings(current.position, { [name]: value }), session)
   }
 
+  /** Chooses an image for the current element, which may be another one by the time the image has arrived. */
+  function imageFor(use: (image: Chosen, position: number) => Command): void {
+    const place = visual.follow(current!.position)
+    chooseImage((image) => {
+      const position = place()
+      if (writing.mode === 'visual' && position !== null && visual.runQuietly(use(image, position))) return
+      writing.note = `The image was added to the wiki as ${image.name}, but the element it was for has changed. Choose it again there.`
+    })
+  }
+
   function addPart(): void {
     if (!current || !part) return
     if (part.type !== 'image') return void visual.run(addChild(current.position))
-    chooseImage(({ name, description }) => {
-      const gallery = visual.view.state.doc.nodeAt(current.position)!
-      visual.selectAt(current.position + gallery.nodeSize - 1 - gallery.lastChild!.nodeSize)
-      visual.run(insertNodes([{ type: 'image', settings: { file: name, ...(description ? { alt: description } : {}) } }]))
-    })
+    imageFor(({ name, description }, position) => appendTo(position, { type: 'image', settings: { file: name, ...(description ? { alt: description } : {}) } }))
   }
 
   async function editCode(): Promise<void> {
@@ -106,7 +113,7 @@
           <Setting {name} {declaration} value={current.settings[name] ?? declaration.default} change={(value) => change(name, value)} assets={visual.assets}
             warning={declaration.kind === 'color' ? colorWarning(current.type, current.settings) : null}
             help={current.type === 'image' && name === 'alt' && !current.settings.alt ? DESCRIBE : ''}
-            choose={(take) => chooseImage(({ name }) => take(name))} />
+            choose={() => imageFor((image, position) => changeSettings(position, { [name]: image.name }))} />
         {/each}
       </div>
     {/key}

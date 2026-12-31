@@ -1,6 +1,6 @@
 import { checkSetting, type ElementDeclaration, type ElementNode, LIMITS, type Mark, type Settings } from '@wikistead/document'
 import { setBlockType, toggleMark as toggle, wrapIn as wrap } from 'prosemirror-commands'
-import { Fragment, type Node, type Schema } from 'prosemirror-model'
+import { Fragment, type Node, type NodeType, type Schema } from 'prosemirror-model'
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list'
 import { type Command, type EditorState, NodeSelection, Selection, TextSelection, type Transaction } from 'prosemirror-state'
 import { toNode } from './convert.ts'
@@ -120,7 +120,8 @@ function insertBlocks(state: EditorState, nodes: Node[], keepSelection: boolean,
     at = $from.before()
     tr.replaceWith(at, $from.after(), content)
   } else {
-    if ($to.parent.canReplace($to.indexAfter(), $to.indexAfter(), content) && selection instanceof NodeSelection) at = $to.pos
+    // A selected element, everything, or a place between two elements.
+    if (!$to.parent.inlineContent && $to.parent.canReplace($to.indexAfter(), $to.indexAfter(), content)) at = $to.pos
     for (let depth = $to.depth; at === null && depth > 0; depth--) {
       const index = $to.indexAfter(depth - 1)
       if ($to.node(depth - 1).canReplace(index, index, content)) at = $to.after(depth)
@@ -129,6 +130,19 @@ function insertBlocks(state: EditorState, nodes: Node[], keepSelection: boolean,
     tr.insert(at, content)
   }
   if (!keepSelection) tr.setSelection(inside(tr.doc, at))
+  return finish(tr, dispatch)
+}
+
+/** Adds an element at the end of another one. The selection only follows if it was there. */
+export const appendTo = (position: number, element: ElementNode): Command => (state, dispatch) => {
+  const parent = state.doc.nodeAt(position)
+  if (!parent || parent.isText) return false
+  const node = toNode(element, state.schema)
+  if (!parent.canReplaceWith(parent.childCount, parent.childCount, node.type)) return false
+  const { from, to } = state.selection
+  const end = position + parent.nodeSize - 1
+  const tr = state.tr.insert(end, node)
+  if (from >= position && to <= end + 1) tr.setSelection(NodeSelection.create(tr.doc, end))
   return finish(tr, dispatch)
 }
 
@@ -157,8 +171,47 @@ export const changeSettings = (position: number, change: Settings): Command => (
   return true
 }
 
-export const setBlock = (type: 'paragraph' | 'heading' | 'code', settings: Settings = {}): Command => (state, dispatch) =>
-  checked(setBlockType(state.schema.nodes[type]!, { settings }))(state, dispatch)
+export const setBlock = (type: 'paragraph' | 'heading' | 'code', settings: Settings = {}): Command => (state, dispatch) => {
+  const { tr, selection, schema } = state
+  if (!setBlockType(schema.nodes[type]!, { settings })(state) || !convertBlocks(tr, selection.from, selection.to, schema.nodes[type]!, settings)) return false
+  return finish(tr, dispatch)
+}
+
+/** Changes the kind of text blocks without joining words. Null if something in them, such as a footnote, would be lost. */
+export function convertBlocks(tr: Transaction, from: number, to: number, type: NodeType, settings: Settings): Transaction | null {
+  const lineBreak = type.schema.nodes.break!
+  const lines: number[] = []
+  let fits = true
+  // A new line, a break and a space are of the same size, so all positions stay right.
+  tr.doc.nodesBetween(from, to, (node, position) => {
+    if (!node.isTextblock) return true
+    fits &&= fitWords(tr, position, type)
+    if (node.type.spec.code && type.contentMatch.matchType(lineBreak)) for (const { index } of node.textContent.matchAll(/\n/g)) lines.push(position + 1 + index)
+    return false
+  })
+  if (!fits) return null
+  tr.setBlockType(from, to, type, { settings })
+  // Only now is there room for breaks.
+  for (const at of lines) tr.replaceWith(at, at + 1, lineBreak.create())
+  return tr
+}
+
+/** Gives new lines the form that another kind of text block has for them. False if it has none for something else. */
+export function fitWords(tr: Transaction, position: number, type: NodeType): boolean {
+  const { schema } = type
+  const node = tr.doc.nodeAt(position)!
+  const put = (at: number, text: string) => tr.replaceWith(at, at + 1, schema.text(text))
+  const breaks = type.contentMatch.matchType(schema.nodes.break!) !== null
+  let fits = true
+  node.forEach((child, offset) => {
+    const at = position + 1 + offset
+    if (child.type.name === 'break') {
+      if (!breaks) put(at, type.spec.code ? '\n' : ' ')
+    } else if (!child.isText) fits &&= type.contentMatch.matchType(child.type) !== null
+    else if (!type.spec.code && !breaks) for (const { index } of child.text!.matchAll(/\n/g)) put(at + index, ' ')
+  })
+  return fits
+}
 
 export const toggleMark = (type: Mark['type'], attributes?: { href: string }): Command => (state, dispatch) =>
   toggle(state.schema.marks[markName(type)]!, attributes)(state, dispatch)

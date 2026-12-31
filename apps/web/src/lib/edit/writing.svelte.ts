@@ -10,6 +10,7 @@ export type Mode = 'visual' | 'code'
 
 const CHOICE = 'editor'
 const FIX_FIRST = 'Fix these places first, then switch.'
+const NOT_LOADED = 'The editor could not be loaded. Check your connection, then reload this page. Your text is kept.'
 const TOO_COMPLEX = 'This page is too complex for the visual editor. You can keep editing its code.'
 
 interface Options {
@@ -128,6 +129,9 @@ export class Writing {
         if (path) this.visual!.select(path)
         this.visual!.focus()
       }
+    } catch (error) {
+      console.error(error)
+      this.note = NOT_LOADED
     } finally {
       this.busy = false
     }
@@ -145,15 +149,22 @@ export class Writing {
     // From here on `text()` gives the new text, even before the editor shows it.
     this.mode = null
     this.busy = true
-    const result = await this.checker.read(text)
-    if (this.closed) return
-    if (result?.ok) await this.openVisual(text, result.document)
-    else {
-      if (!result) this.note = TOO_COMPLEX
-      await this.openCode(text)
-      this.report(result?.problems ?? [])
+    try {
+      const result = await this.checker.read(text)
+      if (this.closed) return
+      if (result?.ok) await this.openVisual(text, result.document)
+      else {
+        if (!result) this.note = TOO_COMPLEX
+        await this.openCode(text)
+        this.report(result?.problems ?? [])
+      }
+    } catch (error) {
+      // The plain field is shown, which holds the same text.
+      console.error(error)
+      this.note = NOT_LOADED
+    } finally {
+      this.busy = false
     }
-    this.busy = false
   }
 
   /** Goes to a mistake, in the editor that can show it. */

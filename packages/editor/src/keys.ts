@@ -3,7 +3,7 @@ import { redo, undo } from 'prosemirror-history'
 import type { ResolvedPos } from 'prosemirror-model'
 import { splitListItem } from 'prosemirror-schema-list'
 import { type Command, NodeSelection, Selection, TextSelection } from 'prosemirror-state'
-import { indent, insertElement, outdent, selectAround, setBlock, toggleMark } from './commands.ts'
+import { convertBlocks, fitWords, indent, insertElement, outdent, selectAround, setBlock, toggleMark } from './commands.ts'
 import { registryOf } from './schema.ts'
 import { clearCells, nextRow, stepCell, stepRow } from './tables.ts'
 
@@ -86,6 +86,26 @@ const throughCells = (key: 'up' | 'down' | 'left' | 'right'): Command => (state,
   return (key === 'up' || key === 'down' ? stepRow(key) : stepCell(key === 'right' ? 'next' : 'back'))(state, dispatch)
 }
 
+/** Joins two pieces of text as another command does, but keeps the words of the second one apart and its footnotes. */
+const joining = (side: -1 | 1, join: Command): Command => (state, dispatch, view) => {
+  const { $from, empty } = state.selection
+  const edge = side < 0 ? 0 : $from.parent.content.size
+  const other = empty && $from.parent.isTextblock && $from.parentOffset === edge && Selection.findFrom(state.doc.resolve(side < 0 ? $from.before() : $from.after()), side, true)
+  if (!other || !other.$from.parent.isTextblock) return join(state, dispatch, view)
+  const [into, moved] = side < 0 ? [other.$from, $from] : [$from, other.$from]
+  const { tr } = state
+  // Nothing happens instead of losing something.
+  const fits = moved.parent.type.spec.code && into.parent.type.name === 'paragraph'
+    ? convertBlocks(tr, moved.pos, moved.pos, into.parent.type, {}) !== null
+    : fitWords(tr, moved.before(), into.parent.type)
+  if (!fits) return true
+  if (!tr.docChanged) return join(state, dispatch, view)
+  return join(state.apply(tr), dispatch && ((joined) => {
+    for (const step of joined.steps) tr.step(step)
+    dispatch(tr.setSelection(Selection.fromJSON(tr.doc, joined.selection.toJSON())).scrollIntoView())
+  }), view)
+}
+
 const redoing: Command = (state, dispatch) => redo(state, dispatch)
 
 /** Tab is left alone, so that people who use the keyboard can get out again. */
@@ -95,8 +115,8 @@ export const KEYS: Record<string, Command> = {
   'Mod-Enter': addBelow,
   'Mod-Shift-Enter': addAbove,
   'Shift-Enter': chainCommands(newlineInCode, insertElement('break')),
-  Backspace: chainCommands(clearCells, deleteSelection, joinBackward, selectNodeBackward),
-  Delete: chainCommands(clearCells, deleteSelection, joinForward, selectNodeForward),
+  Backspace: chainCommands(clearCells, deleteSelection, joining(-1, joinBackward), selectNodeBackward),
+  Delete: chainCommands(clearCells, deleteSelection, joining(1, joinForward), selectNodeForward),
   Escape: selectAround,
   ArrowUp: chainCommands(throughCells('up'), throughTabs('up')),
   ArrowDown: chainCommands(throughCells('down'), throughTabs('down')),

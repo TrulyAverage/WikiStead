@@ -11,7 +11,7 @@
     warning?: string | null
     help?: string
     assets: Assets
-    choose(take: (file: string) => void): void
+    choose(): void
   }
   let { declaration, name, value, change, warning = null, help = '', assets, choose }: Props = $props()
 
@@ -114,7 +114,7 @@
     {#if picture}<img src={picture.url} width={picture.width} height={picture.height} alt="">{/if}
     {#if value}<p class="file">{value}</p>{/if}
     <div class="actions" role="group" aria-labelledby="{id}-name">
-      <button type="button" class="button quiet" onclick={() => choose((file) => set(file))}>Choose image</button>
+      <button type="button" class="button quiet" onclick={choose}>Choose image</button>
       {#if value && !required}<button type="button" class="button link" onclick={() => set('')}>Remove image</button>{/if}
     </div>
     {@render notes()}

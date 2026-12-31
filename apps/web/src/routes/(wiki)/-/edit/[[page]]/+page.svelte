@@ -57,6 +57,10 @@
   const drafts = $derived(data.person && draftsOf(data.person.username, untrack(() => data.draft?.pageId || `new:${data.draft?.address ?? ''}`)))
   let storing: ReturnType<typeof setTimeout> | undefined
 
+  /** Fields of the page itself. The editors tell about changes on their own, and dialogs may be closed again. */
+  function typed(event: Event): void {
+    if (!(event.target as Element).closest('dialog, [data-editor]')) edited()
+  }
   function edited(): void {
     changed = true
     clearTimeout(storing)
@@ -182,7 +186,7 @@
     </section>
   {/if}
 
-  <form class="stack" method="post" action="?/save" enctype="multipart/form-data" hidden={conflict !== null || (preview !== null && ready)} {@attach enhance} oninput={edited}
+  <form class="stack" method="post" action="?/save" enctype="multipart/form-data" hidden={conflict !== null || (preview !== null && ready)} {@attach enhance} oninput={typed}
     onformdata={(event) => { if (writing.mode) event.formData.set('text', writing.text()) }}>
     <h1>{heading}</h1>
     {#if offers.length > 0}
@@ -192,7 +196,7 @@
           {#each offers as offer (offer)}
             <li>
               <span>{time.format(offer.at)}, {offer.draft.text.length.toLocaleString('en-GB')} {offer.draft.text.length === 1 ? 'character' : 'characters'}</span>
-              <button type="button" class="button" onclick={() => restore(offer)}>Restore</button>
+              <button type="button" class="button" disabled={writing.busy} onclick={() => restore(offer)}>Restore</button>
               <button type="button" class="button quiet" onclick={() => discard(offer)}>Discard</button>
             </li>
           {/each}
@@ -235,7 +239,7 @@
       </div>
       <p class="note" role="status">{writing.note}</p>
       <p class="hidden" role="status" aria-label="What moved">{writing.said}</p>
-      <div inert={writing.busy}>
+      <div inert={writing.busy} data-editor>
         {#if writing.mode === 'code'}<Toolbar editor={writing.code!} elements={writing.elements} image={() => images?.open()} />{/if}
         <div class={{ sides: writing.mode === 'visual' }}>
           <div class="text">

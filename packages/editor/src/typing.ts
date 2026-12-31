@@ -1,14 +1,17 @@
 import { closeHistory } from 'prosemirror-history'
-import { type InputRule, inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules'
+import { InputRule, inputRules, wrappingInputRule } from 'prosemirror-inputrules'
 import type { Schema } from 'prosemirror-model'
 import { type Command, Plugin, TextSelection, type Transaction } from 'prosemirror-state'
-import { tooDeep } from './commands.ts'
+import { convertBlocks, tooDeep } from './commands.ts'
 
 /** Turns signs at the start of a paragraph into the elements they stand for in Markdown. Undo first brings back the signs. */
 export function typing({ nodes }: Schema): Plugin[] {
   const rules = [
-    textblockTypeInputRule(/^(#{2,6})\s$/, nodes.heading!, (match) => ({ settings: match[1]!.length === 2 ? {} : { level: match[1]!.length } })),
-    wrappingInputRule(/^[-*]\s$/, nodes.list!),
+    new InputRule(/^(#{2,6})\s$/, (state, match, start, end) => {
+      const level = match[1]!.length
+      return convertBlocks(state.tr.delete(start, end), start, start, nodes.heading!, level === 2 ? {} : { level })
+    }),
+    wrappingInputRule(/^[-*]\s$/, nodes.list!, null, (_, list) => list.attrs.settings.ordered !== true),
     wrappingInputRule(/^1[.)]\s$/, nodes.list!, { settings: { ordered: true } }, (_, list) => list.attrs.settings.ordered === true),
     wrappingInputRule(/^>\s$/, nodes.quote!),
   ]
@@ -41,12 +44,12 @@ export function typing({ nodes }: Schema): Plugin[] {
         const { $from } = view.state.selection
         const signs = $from.parent.textContent + text
         const command = signs === '---' ? divider : signs === '```' ? code : null
-        if (!command || view.composing || from !== to || $from.parent.type !== nodes.paragraph || $from.parentOffset !== 2) return false
+        if (!command || view.composing || from !== to || $from.parent.type !== nodes.paragraph || $from.parentOffset !== 2 || $from.parent.content.size !== 2) return false
         view.dispatch(view.state.tr.insertText(text))
         command(view.state, (tr) => view.dispatch(closeHistory(tr)))
         return true
       },
     },
   })
-  return [inputRules({ rules: rules as InputRule[] }), whole]
+  return [inputRules({ rules }), whole]
 }

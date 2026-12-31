@@ -1,5 +1,5 @@
-import type { Node } from 'prosemirror-model'
-import { type Command, type EditorState, Selection, TextSelection, type Transaction } from 'prosemirror-state'
+import type { Node, ResolvedPos } from 'prosemirror-model'
+import { type Command, type EditorState, NodeSelection, Selection, TextSelection, type Transaction } from 'prosemirror-state'
 import { removeElementAt } from './commands.ts'
 import { settingsIn } from './schema.ts'
 
@@ -140,17 +140,57 @@ export const stepRow = (direction: 'up' | 'down'): Command => (state, dispatch) 
   return true
 }
 
-/** Deletes what is selected across several cells, and keeps the cells. */
-export const clearCells: Command = (state, dispatch) => {
-  const { $from, $to } = state.selection
-  if (!(state.selection instanceof TextSelection) || $from.parent.type.name !== 'tableCell' || $to.parent.type.name !== 'tableCell' || $from.sameParent($to) || $from.node(-2) !== $to.node(-2)) return false
-  const { tr } = state
-  state.doc.nodesBetween($from.pos, $to.pos, (node, position) => {
+/** Where the table with this position starts and ends, if it is in a cell. */
+function tableAround($position: ResolvedPos): { start: number; end: number } | null {
+  if ($position.parent.type.name !== 'tableCell') return null
+  const depth = $position.depth - 2
+  return { start: $position.before(depth), end: $position.after(depth) }
+}
+
+/** Deletes the text between two places in cells of one table, and keeps the cells. */
+function emptyCells(tr: Transaction, from: number, to: number): void {
+  const start = tr.steps.length
+  tr.doc.nodesBetween(from, to, (node, position) => {
     if (node.type.name !== 'tableCell') return true
-    const [start, end] = [Math.max($from.pos, position + 1), Math.min($to.pos, position + node.nodeSize - 1)]
-    if (start < end) tr.delete(tr.mapping.map(start), tr.mapping.map(end))
+    const [first, last] = [Math.max(from, position + 1), Math.min(to, position + node.nodeSize - 1)]
+    const mapping = tr.mapping.slice(start)
+    if (first < last) tr.delete(mapping.map(first), mapping.map(last))
     return false
   })
-  dispatch?.(tr.setSelection(TextSelection.create(tr.doc, $from.pos)).scrollIntoView())
-  return true
+}
+
+/**
+ * Deletes the selection if it touches cells of a table without holding all of it. The other cells stay under their
+ * headers, which they would not if whole cells were taken out. Null for any other selection.
+ */
+export function withoutCells(state: EditorState): Transaction | null {
+  const { selection, tr } = state
+  const { $from, $to } = selection
+  if (selection instanceof NodeSelection) {
+    if (selection.node.type.name !== 'tableCell') return null
+    if (selection.node.content.size > 0) tr.delete(selection.from + 1, selection.to - 1)
+    return tr.setSelection(TextSelection.create(tr.doc, selection.from + 1))
+  }
+  if (!(selection instanceof TextSelection) || $from.sameParent($to)) return null
+  let first = tableAround($from)
+  let last = tableAround($to)
+  if (!first && !last) return null
+  if (first && last && first.start === last.start) emptyCells(tr, $from.pos, $to.pos)
+  else {
+    // A table that is selected from its first to its last cell goes as a whole.
+    let [from, to] = [$from.pos, $to.pos]
+    if (first && from === first.start + 3) [from, first] = [first.start, null]
+    if (last && to === last.end - 3) [to, last] = [last.end, null]
+    if (last) emptyCells(tr, last.start, to)
+    tr.delete(first ? first.end : from, last ? last.start : to)
+    if (first) emptyCells(tr, from, first.end)
+    return tr.setSelection(Selection.near(tr.doc.resolve(Math.min(from, tr.doc.content.size))))
+  }
+  return tr.setSelection(TextSelection.create(tr.doc, $from.pos))
+}
+
+export const clearCells: Command = (state, dispatch) => {
+  const tr = withoutCells(state)
+  if (tr) dispatch?.(tr.scrollIntoView())
+  return tr !== null
 }
