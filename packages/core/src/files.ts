@@ -1,23 +1,25 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { Readable } from 'node:stream'
 import { type Queries, schema } from '@wikistead/db'
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql, sum } from 'drizzle-orm'
 import { type Entry, enter, findEntry, holdPerson, refuse, requireOpen, requireVerified } from './access.ts'
-import { type Actor, type Context, HOUR, later, MINUTE } from './context.ts'
+import { type Actor, type Context, HOUR, later } from './context.ts'
+import { type FileAddresses, type Signature } from './file-addresses.ts'
 import { copyPath } from './file-removal.ts'
+import { imageName } from './content.ts'
 import { cleanImage } from './images.ts'
 import { checkLine } from './names.ts'
 import { categoryOfPage, enterPage, pagesOpenFor } from './page-access.ts'
-import { type PageName, suggestPageName } from './page-names.ts'
+import type { PageName } from './page-names.ts'
 import { can, type Overrides, type Permissions, type Role } from './permissions.ts'
 import { Problem, violatedConstraint } from './problem.ts'
 import { type Author, authorColumns, authorOf, countChange } from './revise.ts'
+import { requireStanding, waits } from './standing.ts'
+import { bytesWaiting, submitImage, visibleChanges, waitingImage } from './waiting.ts'
 
-const { accounts, categories, fileRemovals, files, fileVersions, installation, pages, wikis } = schema
+const { accounts, categories, fileRemovals, files, fileVersions, pages, waitingChanges, wikis } = schema
 
 const LIST_SIZE = 50
-/** Signed addresses last between one and two of these. */
-const SIGNED_FOR = 10 * MINUTE
 
 export type FileEventKind = typeof fileVersions.$inferSelect['kind']
 
@@ -70,17 +72,7 @@ interface Joined {
   category: Record<string, string> | null
 }
 
-const ENDINGS: Record<string, string> = { jpeg: 'jpg' }
 const noFile = () => new Problem('no-file', 'There is no image with this name, or you may not see it.')
-
-/** Brings the name of an image into the form it is stored in. */
-export function imageName(name: string, type?: string): string {
-  const base = name.split(/[/\\]/).at(-1)!
-  const dot = base.lastIndexOf('.')
-  const [stem, given] = dot > 0 ? [base.slice(0, dot), base.slice(dot + 1).toLowerCase()] : [base, '']
-  const ending = type ?? given
-  return `${suggestPageName(stem, 'image')}${ending ? `.${ENDINGS[ending] ?? ending}` : ''}`
-}
 
 /** Where a list goes on. Deleted images can share a name, so the place includes the id. */
 function isAfter(place: string): SQL {
@@ -94,22 +86,8 @@ export function visibleFiles(entry: Entry): SQL {
   return or(general, and(isNotNull(files.pageId), pagesOpenFor(entry), or(isNull(pages.deletedAt), pagesOpenFor(entry, 'delete'))))!
 }
 
-export function createFiles(context: Context) {
+export function createFiles(context: Context, { addressOf, isSigned, ofWaiting }: FileAddresses) {
   const { db, files: store } = context
-  let key: Promise<Buffer> | null = null
-
-  function fileKey(): Promise<Buffer> {
-    key ??= (async () => {
-      await db.insert(installation).values({ id: 1, fileKey: randomBytes(32).toString('base64url') }).onConflictDoNothing()
-      const [row] = await db.select().from(installation)
-      return Buffer.from(row!.fileKey, 'base64url')
-    })().catch((error) => {
-      key = null
-      throw error
-    })
-    return key
-  }
-
   const select = (queries: Queries = db) => queries.select({
     file: files, version: fileVersions, author: authorColumns,
     page: { id: pages.id, category: pages.category, name: pages.name, overrides: pages.overrides, deletedAt: pages.deletedAt }, category: categories.overrides,
@@ -123,15 +101,6 @@ export function createFiles(context: Context) {
   function may(role: Role, action: 'view' | 'upload' | 'delete', permissions: Permissions, { page, category }: Pick<Joined, 'page' | 'category'>): boolean {
     const allowed = (action: 'view' | 'upload' | 'delete') => can(role, action, permissions, (category ?? {}) as Overrides, (page?.overrides ?? {}) as Overrides)
     return allowed(action) && (!page?.deletedAt || allowed('delete'))
-  }
-
-  async function addressOf(path: string, open: boolean): Promise<string> {
-    const url = new URL(path, context.filesUrl)
-    if (open) return url.href
-    const until = String((Math.ceil(context.now().getTime() / SIGNED_FOR) + 1) * SIGNED_FOR / 1000)
-    url.searchParams.set('until', until)
-    url.searchParams.set('sign', sign(await fileKey(), signedPart(path), until))
-    return url.href
   }
 
   /** Addresses of an image. Whether everyone may see it decides if they are signed. */
@@ -201,7 +170,8 @@ export function createFiles(context: Context) {
   }
 
   return {
-    async upload(actor: Actor | null, wikiId: string, input: UploadInput): Promise<FileView> {
+    /** Stores an image. If it has to wait for a moderator, `id` is that of the waiting change. */
+    async upload(actor: Actor | null, wikiId: string, input: UploadInput): Promise<FileView & { waiting: boolean }> {
       const permitted = (queries: Queries) => (input.pageId ? enterPage(queries, actor, input.pageId, 'upload') : enter(queries, actor, wikiId, 'upload'))
       const entry = await permitted(db)
       const person = requireVerified(actor)
@@ -222,13 +192,13 @@ export function createFiles(context: Context) {
       try {
         await store.write(path, image.data)
         if (image.copy) await store.write(copyPath(path), image.copy.data)
-        const id = await db.transaction(async (tx) => {
+        const { id, waiting } = await db.transaction(async (tx) => {
           await holdPerson(tx, wikiId, person.accountId, 'change')
           const entry = await permitted(tx)
           // Locked, so that several uploads at once cannot get past the limit.
           await tx.select({ id: wikis.id }).from(wikis).where(eq(wikis.id, wikiId)).for('no key update')
           const [used] = await tx.select({ bytes: sum(fileVersions.storedBytes) }).from(fileVersions).where(eq(fileVersions.wikiId, wikiId))
-          if (Number(used?.bytes ?? 0) + storedBytes > context.wikiStorage) {
+          if (Number(used?.bytes ?? 0) + await bytesWaiting(tx, wikiId) + storedBytes > context.wikiStorage) {
             throw new Problem('storage-full', 'This wiki has no space left for images. Ask the people who run this installation for more.', { field: 'file' })
           }
           const [existing] = await tx.select().from(files).where(and(eq(files.wikiId, wikiId), eq(files.name, name), isNull(files.deletedAt)))
@@ -236,6 +206,14 @@ export function createFiles(context: Context) {
           if (existing) {
             const problem = await fileExists(tx, entry, person, name)
             if (!problem.details.mayReplace) refuse(actor, entry)
+          }
+          if (await waits(tx, entry, person.accountId)) {
+            const id = await submitImage(context, tx, {
+              wikiId, authorId: person.accountId, pageId: input.pageId, name, fileId: existing?.id ?? null, storedBytes,
+              file: { description, path, type: image.type, width: image.width, height: image.height, pageWidth: image.copy?.width ?? null, pageHeight: image.copy?.height ?? null, bytes: image.data.length },
+            }, input.replace)
+            await tx.delete(fileRemovals).where(inArray(fileRemovals.path, paths))
+            return { id, waiting: true }
           }
           const number = (existing?.version ?? 0) + 1
           const at = context.now()
@@ -247,10 +225,11 @@ export function createFiles(context: Context) {
             width: image.width, height: image.height, pageWidth: image.copy?.width, pageHeight: image.copy?.height, bytes: image.data.length, storedBytes, createdAt: at,
           })
           await tx.delete(fileRemovals).where(inArray(fileRemovals.path, paths))
-          return file!.id
+          return { id: file!.id, waiting: false }
         })
+        if (waiting) return { ...await showWaiting(id), waiting }
         const { entry: now, row } = await enterFile(db, actor, id)
-        return await show(now, actor, row)
+        return { ...await show(now, actor, row), waiting }
       } catch (error) {
         await db.update(fileRemovals).set({ dueAt: context.now() }).where(inArray(fileRemovals.path, paths))
         throw error
@@ -311,8 +290,12 @@ export function createFiles(context: Context) {
       })
     },
 
-    /** Finds the images a page shows. Names that lead to nothing, or to something hidden, are left out. */
-    async resolve(actor: Actor | null, wikiId: string, names: string[]): Promise<Map<string, { url: string; width: number; height: number }>> {
+    /**
+     * Finds the images a page shows. Names that lead to nothing, or to something hidden, are left out. People also get
+     * their own waiting images, unless they ask for what is `published`. With the ID of a waiting `change`, they get
+     * those of its author instead.
+     */
+    async resolve(actor: Actor | null, wikiId: string, names: string[], { published, change }: { published?: boolean; change?: string } = {}): Promise<Map<string, { url: string; width: number; height: number }>> {
       const result = new Map<string, { url: string; width: number; height: number }>()
       if (names.length === 0) return result
       const entry = await enterAny(db, actor, wikiId)
@@ -324,12 +307,19 @@ export function createFiles(context: Context) {
       const found = new Map(await Promise.all(rows.map(async (row) => [row.file.name, {
         url: (await addresses(entry, row)).pageUrl, width: row.version.pageWidth ?? row.version.width, height: row.version.pageHeight ?? row.version.height,
       }] as const)))
+      if (actor && !published) {
+        for (const row of await waitingOf(entry, actor, change)) {
+          const { pageUrl } = await ofWaiting(row)
+          found.set(row.name, { url: pageUrl, width: row.file!.pageWidth ?? row.file!.width, height: row.file!.pageHeight ?? row.file!.height })
+        }
+      }
       for (const [name, clean] of stored) if (found.has(clean)) result.set(name, found.get(clean)!)
       return result
     },
 
     /** Opens stored data by the path in an address. Images that not everyone may see need the signature in the address. */
-    async open(path: string, query: { until?: string; sign?: string }): Promise<{ type: string; stream: Readable; public: boolean } | null> {
+    async open(path: string, query: Signature): Promise<{ type: string; stream: Readable; public: boolean } | null> {
+      if (path.startsWith('waiting/')) return openWaiting(path, query)
       const [, id, copy] = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(page\/)?[^/]+$/.exec(path) ?? []
       if (!id) return null
       const [row] = await db.select({ file: files, version: fileVersions, wiki: wikis, page: pages, category: categories.overrides }).from(fileVersions)
@@ -338,20 +328,48 @@ export function createFiles(context: Context) {
         .where(eq(fileVersions.id, id))
       if (!row || row.wiki.status === 'suspended' || (copy && !row.version.pageWidth)) return null
       const open = row.wiki.status === 'active' && !row.file.deletedAt && may('visitor', 'view', row.wiki.permissions as Permissions, row)
-      if (!open && !await signed(path, query)) return null
-      try {
-        return { type: copy ? 'image/webp' : `image/${row.version.type}`, stream: await store.read(copy ? copyPath(row.version.path) : row.version.path), public: open }
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
-        throw error
-      }
+      if (!open && !await isSigned(path, query)) return null
+      return read(row.version, Boolean(copy), open)
     },
   }
 
-  async function signed(path: string, { until = '', sign: given = '' }: { until?: string; sign?: string }): Promise<boolean> {
-    if (!/^\d{1,12}$/.test(until) || Number(until) * 1000 <= context.now().getTime()) return false
-    const [expected, actual] = [Buffer.from(sign(await fileKey(), signedPart(path), until)), Buffer.from(given)]
-    return expected.length === actual.length && timingSafeEqual(expected, actual)
+  async function read({ path, type }: Pick<VersionRow, 'path' | 'type'>, copy: boolean, open: boolean): Promise<{ type: string; stream: Readable; public: boolean } | null> {
+    try {
+      return { type: copy ? 'image/webp' : `image/${type}`, stream: await store.read(copy ? copyPath(path) : path), public: open }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
+  async function openWaiting(path: string, query: Signature) {
+    const [, id, version, copy] = /^waiting\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(\d{1,9})\/(page\/)?[^/]+$/.exec(path) ?? []
+    if (!id || !await isSigned(path, query)) return null
+    const [row] = await db.select({ file: waitingChanges.file, status: wikis.status }).from(waitingChanges).innerJoin(wikis, eq(wikis.id, waitingChanges.wikiId))
+      .where(and(eq(waitingChanges.id, id), eq(waitingChanges.version, Number(version))))
+    if (!row?.file || row.status === 'suspended' || (copy && !row.file.pageWidth)) return null
+    return read(row.file, Boolean(copy), false)
+  }
+
+  /** The waiting images of a person, or of the author of a waiting change that the person may see. */
+  async function waitingOf(entry: Entry, actor: Actor, change?: string) {
+    const visible = visibleChanges(entry, actor)
+    const find = (which: SQL) => db.select({ change: waitingChanges }).from(waitingChanges).leftJoin(pages, eq(pages.id, waitingChanges.pageId))
+      .leftJoin(categories, and(eq(categories.wikiId, waitingChanges.wikiId), eq(categories.name, sql`coalesce(${pages.category}, ${waitingChanges.category})`)))
+      .where(and(visible, which))
+    const authorId = change ? (await find(eq(waitingChanges.id, change)))[0]?.change.authorId : actor.accountId
+    return authorId ? (await find(and(eq(waitingChanges.authorId, authorId), waitingImage)!)).map(({ change }) => change) : []
+  }
+
+  async function showWaiting(id: string): Promise<FileView> {
+    const [row] = await db.select({ change: waitingChanges, author: authorColumns, page: { id: pages.id, category: pages.category, name: pages.name } }).from(waitingChanges)
+      .innerJoin(accounts, eq(accounts.id, waitingChanges.authorId)).leftJoin(pages, eq(pages.id, waitingChanges.pageId)).where(eq(waitingChanges.id, id))
+    const { change, author, page } = row!
+    const { description, width, height, bytes, type } = change.file!
+    return {
+      id, name: change.name, description, page, ...await ofWaiting(change), width, height, bytes, type, uploadedBy: authorOf(author), at: change.changedAt,
+      deleted: false, can: { replace: true, delete: false },
+    }
   }
 
   async function refuseTaken(queries: Queries, entry: Entry, actor: Actor, name: string): Promise<void> {
@@ -369,6 +387,7 @@ export function createFiles(context: Context) {
         await holdPerson(tx, entry.wiki.id, person.accountId, 'change')
         const { entry: now, row, mayChange } = await enterFile(tx, actor, fileId, { lock: true })
         if (!mayChange) refuse(actor, now)
+        await requireStanding(tx, now, person.accountId)
         await change(tx, person, row)
       })
     } catch (error) {
@@ -377,7 +396,3 @@ export function createFiles(context: Context) {
     }
   }
 }
-
-/** Everything except the name at the end, which only makes addresses readable. */
-const signedPart = (path: string) => path.slice(0, path.lastIndexOf('/'))
-const sign = (key: Buffer, path: string, until: string) => createHmac('sha256', key).update(`${until}:${path}`).digest('base64url')

@@ -13,7 +13,7 @@ import { addContent, authorOf, findRevision, revise, type StoredContent } from '
 import { type Content, fingerprint, type Merge } from './versions.ts'
 import type { License } from './wikis.ts'
 
-const { pages, redirects, revisions } = schema
+const { files, fileVersions, pages, redirects, revisions } = schema
 
 /** Who a change belongs to, and who let it through if it had to wait. */
 export interface Origin {
@@ -155,6 +155,24 @@ export async function applyRename(
 export async function applyUndelete(context: Context, tx: Queries, entry: PageEntry, author: Pick<Actor, 'accountId'>, address: PageName): Promise<void> {
   await revise(context, tx, author, entry.page, { kind: 'undelete', summary: '', address, deletedAt: null })
   await claimAddress(tx, entry, address, entry.page.id)
+}
+
+/** Puts a waiting image on the wiki. */
+export async function applyImage(context: Context, tx: Queries, change: typeof schema.waitingChanges.$inferSelect, approvedBy: string): Promise<void> {
+  const { wikiId, pageId, name, authorId, file: { description, pageWidth, pageHeight, ...image }, storedBytes } = change as typeof change & { file: NonNullable<typeof change.file> }
+  const [existing] = await tx.select().from(files).where(and(eq(files.wikiId, wikiId), eq(files.name, name), isNull(files.deletedAt))).for('no key update')
+  const taken = () => new Problem('file-exists', `Another image took the name ${name} in the meantime. Decline this one and ask for another name.`, { field: 'name', details: { name, mayReplace: false } })
+  if (existing && existing.id !== change.fileId) throw taken()
+  const number = (existing?.version ?? 0) + 1
+  const at = context.now()
+  const [file] = existing
+    ? await tx.update(files).set({ version: number, ...(description && { description }) }).where(eq(files.id, existing.id)).returning()
+    : await tx.insert(files).values({ wikiId, pageId, name, description, version: number, createdAt: at })
+      .onConflictDoNothing({ target: [files.wikiId, files.name], where: isNull(files.deletedAt) }).returning()
+  if (!file) throw taken()
+  await tx.insert(fileVersions).values({
+    ...image, wikiId, fileId: file.id, number, kind: existing ? 'replace' : 'upload', authorId, approvedBy, description: file.description, pageWidth, pageHeight, storedBytes, createdAt: at,
+  })
 }
 
 /** Joins someone's text with what the page says now. If both changed the same part, the result says so. */

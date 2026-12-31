@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { type Queries, schema } from '@wikistead/db'
 import { coreRegistry } from '@wikistead/document'
 import { parseMarkup, type ParseResult, serializeMarkup } from '@wikistead/markup'
-import { and, asc, count, desc, eq, gt, isNotNull, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { enter, findEntry, isOpen, refuse, requireOpen, requireVerified, writeLog } from './access.ts'
 import {
   applyCreate, applyEdit, applyRename, applyUndelete, changeAs, conflict, insertPage, join, mayCreate, mayMove, pageAt, pageExists, redirectAt, redirectIs, requireUnused, same,
@@ -22,10 +22,10 @@ import { countAttempt } from './rate-limits.ts'
 import { type Author, authorOf, countChange, findRevision, readContent, revise } from './revise.ts'
 import { type Content, fingerprint } from './versions.ts'
 import { requireStanding, waits } from './standing.ts'
-import { contentOf, describeOwn, dropEdit, dropPage, dropRename, type OwnChange, ownChanges, ownPage, type Seen, submitEdit, submitPage, submitRename, type WaitingPage } from './waiting.ts'
+import { contentOf, describeOwn, discardChanges, dropEdit, dropPage, dropRename, type OwnChange, ownChanges, ownPage, type Seen, submitEdit, submitPage, submitRename, type WaitingPage } from './waiting.ts'
 import type { License } from './wikis.ts'
 
-const { categories, files, pageContents, pages, redirects } = schema
+const { categories, files, pageContents, pages, redirects, waitingChanges } = schema
 
 export interface PageRef extends PageName {
   id: string
@@ -287,6 +287,7 @@ export function createPages(context: Context, heavy: Heavy) {
         if (!page.deletedAt) throw new Problem('not-deleted', 'Only deleted pages can be removed forever.')
         const { title } = await readContent(tx, page.contentId)
         await discardFiles(context, tx, eq(files.pageId, pageId))
+        await discardChanges(context, tx, or(eq(waitingChanges.pageId, pageId), inArray(waitingChanges.fileId, tx.select({ id: files.id }).from(files).where(eq(files.pageId, pageId))))!)
         await tx.delete(pages).where(eq(pages.id, pageId))
         await writeLog(tx, { wikiId: page.wikiId, actor: actor!, action: 'remove-page', details: { page: formatPageName(page), title, revisions: page.revision }, at: context.now() })
       })

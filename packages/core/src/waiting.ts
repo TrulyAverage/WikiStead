@@ -1,23 +1,24 @@
-import { type Queries, schema } from '@wikistead/db'
-import { and, asc, count, desc, eq, isNull, lte, or, type SQL, sql } from 'drizzle-orm'
-import { type Entry, enter, findEntry, isOpen, requireActor, writeLog } from './access.ts'
+import { type Queries, schema, type WaitingFile } from '@wikistead/db'
+import { and, asc, count, desc, eq, inArray, isNull, lte, or, type SQL, sql, sum } from 'drizzle-orm'
+import { type Entry, enter, findEntry, isOpen, notAllowed, requireActor, writeLog } from './access.ts'
 import {
-  applyCreate, applyEdit, applyRename, changeAs, conflict, join, mayCreate, mayMove, type Origin, pageAt, pageExists, plain, same, sameAddress, takeAddress, viewersAfter,
+  applyCreate, applyEdit, applyImage, applyRename, changeAs, conflict, join, mayCreate, mayMove, type Origin, pageAt, pageExists, plain, same, sameAddress, takeAddress, viewersAfter,
 } from './apply.ts'
-import { checkContent } from './content.ts'
+import { checkContent, imageName, imagesOf } from './content.ts'
 import { type Actor, type Context, DAY, later } from './context.ts'
+import type { FileAddresses } from './file-addresses.ts'
 import { copyPath } from './file-removal.ts'
 import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
 import { categoryOverrides, enterPage, findPageEntry, type PageEntry, pagesOpenFor } from './page-access.ts'
 import { formatPageName, type PageName } from './page-names.ts'
 import type { PageRef } from './pages.ts'
-import { can, type Role } from './permissions.ts'
+import { type Action, can, type Role } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { type Author, authorColumns, authorOf, findRevision, readContent } from './revise.ts'
 import type { Comparison, Content, Merge, MergePart } from './versions.ts'
 
-const { accounts, categories, fileRemovals, pageContents, pages, waitingChanges, wikis } = schema
+const { accounts, categories, fileRemovals, files, fileVersions, pageContents, pages, waitingChanges, wikis } = schema
 
 const MOST_WAITING = 20
 const PART = 50
@@ -71,7 +72,19 @@ export interface WaitingDetail extends WaitingChange {
   conflict: { parts: MergePart[]; title: string | { mine: string; theirs: string }; tags: string[]; revision: number } | null
   /** Who can read the page before and after a move, if that changes. */
   viewers: { before: Role; after: Role } | null
+  /** The image itself, or those the page shows and that wait as well. */
+  images: WaitingImage[]
   mayDecide: boolean
+}
+
+export interface WaitingImage extends Seen {
+  name: string
+  description: string
+  url: string
+  width: number
+  height: number
+  /** The address of the image it would replace. */
+  replaces: string | null
 }
 
 export type PickedPart = 'mine' | 'theirs' | 'both'
@@ -87,6 +100,18 @@ export interface Picks {
 const noChange = () => new Problem('no-change', 'This change is no longer waiting. Its author took it back, or someone else decided about it.')
 const outdated = () => new Problem('change-outdated', 'This change was edited in the meantime. Look at the newest version first.')
 const alreadyWaiting = () => new Problem('waiting-exists', 'You already have a change here that waits for a moderator. Edit it or withdraw it first.')
+
+/**
+ * The condition that someone may see a change: their own, or any if they moderate, on pages they may view. Queries have
+ * to join `pages` and `categories`.
+ */
+export const visibleChanges = (entry: Entry, actor: Actor): SQL => and(
+  eq(waitingChanges.wikiId, entry.wiki.id), pagesOpenFor(entry), isNull(pages.deletedAt),
+  can(entry.role, 'moderate', entry.wiki.permissions) ? undefined : eq(waitingChanges.authorId, actor.accountId),
+)!
+
+const isImage = sql`${waitingChanges.kind} in ('upload', 'replace')`
+export const waitingImage = and(isImage, eq(waitingChanges.status, 'waiting'))!
 
 /** Someone's own waiting changes to a page. */
 export async function ownChanges(queries: Queries, pageId: string, accountId: string): Promise<WaitingRow[]> {
@@ -217,11 +242,34 @@ export async function dropRename(tx: Queries, pageId: string, accountId: string)
   await tx.delete(waitingChanges).where(and(eq(waitingChanges.pageId, pageId), eq(waitingChanges.kind, 'rename'), eq(waitingChanges.authorId, accountId), eq(waitingChanges.status, 'waiting')))
 }
 
-/** Deletes changes and hands the data of their images over for removal. */
-export async function discardChanges(context: Context, tx: Queries, which: SQL): Promise<void> {
-  const rows = await tx.delete(waitingChanges).where(which).returning({ file: waitingChanges.file })
+/** Space on a wiki that waiting and declined images take up. */
+export async function bytesWaiting(tx: Queries, wikiId: string): Promise<number> {
+  const [used] = await tx.select({ bytes: sum(waitingChanges.storedBytes) }).from(waitingChanges).where(eq(waitingChanges.wikiId, wikiId))
+  return Number(used?.bytes ?? 0)
+}
+
+/** Lets an image wait. With `replace`, it can take the place of one with the same name that the person has waiting. */
+export async function submitImage(
+  context: Context, tx: Queries, image: { wikiId: string; authorId: string; pageId: string | null; name: string; fileId: string | null; file: WaitingFile; storedBytes: number }, replace: boolean,
+): Promise<string> {
+  const { wikiId, authorId, name } = image
+  const [before] = await tx.select().from(waitingChanges)
+    .where(and(eq(waitingChanges.wikiId, wikiId), eq(waitingChanges.authorId, authorId), eq(waitingChanges.name, name), waitingImage)).for('update')
+  if (before && !replace) {
+    throw new Problem('file-exists', `You already have an image named ${name} that waits for a moderator. Replace it, or choose another name.`, { field: 'name', details: { name, mayReplace: true } })
+  }
+  if (before) await discardData(context, tx, [before])
+  return put(context, tx, before ?? null, { ...image, kind: image.fileId ? 'replace' : 'upload' })
+}
+
+async function discardData(context: Context, tx: Queries, rows: Pick<WaitingRow, 'file'>[]): Promise<void> {
   const paths = rows.flatMap(({ file }) => (file ? [file.path, copyPath(file.path)] : []))
   if (paths.length > 0) await tx.insert(fileRemovals).values(paths.map((path) => ({ path, dueAt: context.now() }))).onConflictDoNothing()
+}
+
+/** Deletes changes and hands the data of their images over for removal. */
+export async function discardChanges(context: Context, tx: Queries, which: SQL): Promise<void> {
+  await discardData(context, tx, await tx.delete(waitingChanges).where(which).returning({ file: waitingChanges.file }))
 }
 
 /** Forgets what was declined a while ago. */
@@ -235,7 +283,7 @@ interface Joined {
   title: string | null
 }
 
-export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
+export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, addresses: FileAddresses) {
   const { db } = context
 
   const select = (queries: Queries = db) => queries.select({
@@ -245,12 +293,6 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
     .leftJoin(pages, eq(pages.id, waitingChanges.pageId))
     .leftJoin(pageContents, eq(pageContents.id, pages.contentId))
     .leftJoin(categories, and(eq(categories.wikiId, waitingChanges.wikiId), eq(categories.name, sql`coalesce(${pages.category}, ${waitingChanges.category})`)))
-
-  /** The condition that someone may see a change: their own, or any if they moderate, on pages they may view. */
-  const visible = (entry: Entry, actor: Actor) => and(
-    eq(waitingChanges.wikiId, entry.wiki.id), pagesOpenFor(entry), isNull(pages.deletedAt),
-    can(entry.role, 'moderate', entry.wiki.permissions) ? undefined : eq(waitingChanges.authorId, actor.accountId),
-  )
 
   function show({ change, author, page, title }: Joined): WaitingChange {
     const { id, version, kind, status, category, name, createdAt, summary, reason } = change
@@ -267,7 +309,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
     if (!found) throw noChange()
     const entry = await findEntry(queries, actor, found.wikiId)
     if (!isOpen(entry)) await enter(queries, actor, found.wikiId, 'view')
-    const [row] = await select(queries).where(and(eq(waitingChanges.id, id), visible(entry, actor)))
+    const [row] = await select(queries).where(and(eq(waitingChanges.id, id), visibleChanges(entry, actor)))
     if (!row) throw noChange()
     return { entry, row }
   }
@@ -288,13 +330,48 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
     if (taken.length === 0) throw noChange()
   }
 
+  async function describeImage({ id, version, name, file, fileId }: WaitingRow): Promise<WaitingImage> {
+    const [now] = fileId
+      ? await db.select({ id: fileVersions.id }).from(files).innerJoin(fileVersions, and(eq(fileVersions.fileId, files.id), eq(fileVersions.number, files.version)))
+        .where(and(eq(files.id, fileId), isNull(files.deletedAt)))
+      : []
+    return {
+      id, version, name, description: file!.description, url: (await addresses.ofWaiting({ id, version, name, file })).url, width: file!.width, height: file!.height,
+      // Signed, because this does not look up who may see the image otherwise.
+      replaces: now ? await addresses.addressOf(`${now.id}/${encodeURIComponent(name)}`, false) : null,
+    }
+  }
+
+  /** Images on a page that its author has waiting as well. */
+  async function imagesFor(entry: Entry, actor: Actor, { authorId, content }: WaitingRow): Promise<WaitingImage[]> {
+    const names = [...new Set(imagesOf((content as Content).document).map((name) => imageName(name)))]
+    if (names.length === 0) return []
+    const rows = await select().where(and(visibleChanges(entry, actor), eq(waitingChanges.authorId, authorId), waitingImage, inArray(waitingChanges.name, names))).orderBy(asc(waitingChanges.name))
+    return Promise.all(rows.map(({ change }) => describeImage(change)))
+  }
+
+  /** Puts waiting images on the wiki. The person has to be allowed to do that themselves, and the author held. */
+  async function approveImages(tx: Queries, actor: Actor, wikiId: string, authorId: string | null, images: Seen[]): Promise<void> {
+    const entry = await enter(tx, actor, wikiId, 'moderate')
+    // In a fixed order, so that two moderators cannot wait for each other.
+    for (const seen of [...images].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      const [row] = await select(tx).where(and(visibleChanges(entry, actor), eq(waitingChanges.id, seen.id), waitingImage, authorId ? eq(waitingChanges.authorId, authorId) : undefined))
+      if (!row || row.change.version !== seen.version) throw outdated()
+      if (!await mayMake(tx, entry, row.change)) throw notAllowed()
+      await take(tx, row.change)
+      await applyImage(context, tx, row.change, actor.accountId)
+      await writeLog(tx, { wikiId, actor, action: 'approved', targetId: row.change.authorId, details: logged(row.change, row.page), at: context.now() })
+    }
+  }
+
   /** Whether someone could make a change themselves. */
   async function mayMake(queries: Queries, entry: Entry, { kind, pageId, category }: WaitingRow): Promise<boolean> {
     if (kind === 'create') return can(entry.role, 'create', entry.wiki.permissions, await categoryOverrides(queries, entry.wiki.id, category))
-    if (!pageId) return can(entry.role, 'upload', entry.wiki.permissions)
+    const actions: Action[] = kind === 'replace' ? ['upload', 'delete'] : [kind]
+    if (!pageId) return actions.every((action) => can(entry.role, action, entry.wiki.permissions))
     const page = await findPageEntry(queries, null, pageId)
     const overrides = [page!.category, page!.page.overrides] as const
-    return can(entry.role, kind === 'edit' ? 'edit' : kind === 'rename' ? 'rename' : 'upload', entry.wiki.permissions, ...overrides)
+    return actions.every((action) => can(entry.role, action, entry.wiki.permissions, ...overrides))
   }
 
   async function joined(page: PageEntry['page'], change: WaitingRow) {
@@ -308,7 +385,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
   })
   const refOf = ({ id, category, name }: PageRef): PageRef => ({ id, category, name })
 
-  async function approveEdit(actor: Actor, change: WaitingRow, origin: Origin, picks: Picks | undefined): Promise<PageRef> {
+  async function approveEdit(actor: Actor, change: WaitingRow, origin: Origin, picks: Picks | undefined, images: Seen[]): Promise<PageRef> {
     for (let attempt = 0; attempt < RETRIES; attempt++) {
       const { page } = await enterPage(db, actor, change.pageId!, 'edit')
       const { current, result } = await joined(page, change)
@@ -318,6 +395,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
         const { page: locked } = await enterPage(tx, actor, page.id, 'edit', { lock: true })
         if (locked.revision !== page.revision) return null
         await take(tx, change)
+        await approveImages(tx, actor, page.wikiId, change.authorId, images)
         if (!same(content, current)) await applyEdit(context, tx, locked, origin, content, change.summary)
         await writeLog(tx, { wikiId: page.wikiId, actor, action: 'approved', targetId: change.authorId, details: logged(change, locked), at: context.now() })
         return refOf(locked)
@@ -339,7 +417,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
       const start = last ? sql`(${new Date(Number(time)).toISOString()}::timestamptz, ${last}::uuid)` : null
       const order = status === 'waiting' ? asc : desc
       const rows = await select().where(and(
-        visible(entry, person), eq(waitingChanges.status, status), filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
+        visibleChanges(entry, person), eq(waitingChanges.status, status), filter.person ? eq(accounts.username, filter.person.trim().toLowerCase()) : undefined,
         start ? (status === 'waiting' ? sql`${place} > ${start}` : sql`${place} < ${start}`) : undefined,
       )).orderBy(order(sql`date_trunc('milliseconds', ${waitingChanges.createdAt})`), order(waitingChanges.id)).limit(PART + 1)
       const shown = rows.slice(0, PART)
@@ -354,6 +432,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
       const { change } = row
       const detail: WaitingDetail = {
         ...show(row), content: null, comparison: null, conflict: null, viewers: null,
+        images: change.kind === 'rename' ? [] : change.content ? await imagesFor(entry, person, change) : [await describeImage(change)],
         mayDecide: change.status === 'waiting' && can(entry.role, 'moderate', entry.wiki.permissions) && await mayMake(db, entry, change),
       }
       if (change.kind === 'create') return { ...detail, content: contentOf(change) }
@@ -367,7 +446,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
     },
 
     /** Lets a change through. It belongs to its author, and has to be something the moderator could do themselves. */
-    async approve(actor: Actor | null, id: string, input: { version: number; picks?: Picks; viewers?: Role }): Promise<{ page: PageRef | null }> {
+    async approve(actor: Actor | null, id: string, input: { version: number; picks?: Picks; viewers?: Role; images?: Seen[] }): Promise<{ page: PageRef | null }> {
       const { person, entry, row, change } = await findToDecide(db, actor, { id, version: input.version })
       const wikiId = entry.wiki.id
       const origin: Origin = { author: { accountId: change.authorId }, approvedBy: person.accountId, license: change.license ?? undefined }
@@ -375,12 +454,21 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
       const log = (tx: Queries, page: PageRef) =>
         writeLog(tx, { wikiId, actor: person, action: 'approved', targetId: change.authorId, details: logged(change, page), at: context.now() })
 
-      if (change.kind === 'edit') return { page: await approveEdit(person, change, origin, input.picks) }
+      if (change.kind === 'edit') return { page: await approveEdit(person, change, origin, input.picks, input.images ?? []) }
+      if (change.kind === 'upload' || change.kind === 'replace') {
+        await changeAs(context, origin.author, wikiId, async (tx) => {
+          // Someone else may have decided about it since.
+          await findToDecide(tx, actor, { id, version: input.version })
+          await approveImages(tx, person, wikiId, null, [change])
+        })
+        return { page: row.page && refOf(row.page) }
+      }
       if (change.kind === 'create') {
         return { page: await takeAddress(context, person, origin.author, wikiId, to, async (tx) => {
           const entry = await enter(tx, actor, wikiId, 'moderate')
           await mayCreate(tx, actor, entry, to)
           await take(tx, change)
+          await approveImages(tx, person, wikiId, change.authorId, input.images ?? [])
           const page = await applyCreate(context, tx, entry, to, origin, contentOf(change), change.summary)
           if (!page) throw pageExists((await pageAt(tx, entry, to))?.may('view') ?? false)
           await log(tx, page)
@@ -415,7 +503,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy) {
       const text = checkLine('reason', reason, { min: 0, max: 300 })
       return db.transaction(async (tx) => {
         const entry = await enter(tx, actor, wikiId, 'moderate')
-        const rows = await select(tx).where(and(visible(entry, actor!), eq(waitingChanges.authorId, accountId), eq(waitingChanges.status, 'waiting')))
+        const rows = await select(tx).where(and(visibleChanges(entry, actor!), eq(waitingChanges.authorId, accountId), eq(waitingChanges.status, 'waiting')))
         if (rows.length === 0) return 0
         const at = context.now()
         const declined = await tx.update(waitingChanges).set({ status: 'declined', reason: text, decidedBy: actor!.accountId, decidedAt: at })

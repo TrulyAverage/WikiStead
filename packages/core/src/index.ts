@@ -4,6 +4,7 @@ import { requireVerified } from './access.ts'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
 import { createBlocks } from './blocks.ts'
 import { type Actor, type Context, type CoreOptions, DAY, later } from './context.ts'
+import { createFileAddresses } from './file-addresses.ts'
 import { removeDiscarded } from './file-removal.ts'
 import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
@@ -26,15 +27,15 @@ export { FRONT_PAGE_SIZE } from './operator.ts'
 export { checkTags, formatPageName, type PageName, parseCategory, parsePageName, suggestPageName } from './page-names.ts'
 export { type Found, type PageEntryInList, type PageInput, type PageRef, type PageView } from './pages.ts'
 export * from './permissions.ts'
-export { excerptOf, imagesOf, linksOf, pageOfLink } from './content.ts'
+export { excerptOf, imageName, imagesOf, linksOf, pageOfLink } from './content.ts'
 export { diskStore, type FileStore } from './file-store.ts'
-export { type FileEventKind, type FileVersion, type FileView, imageName } from './files.ts'
+export { type FileEventKind, type FileVersion, type FileView } from './files.ts'
 export type { Change, FileChange, PageChange, RevisionView } from './history.ts'
 export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
 export type { Standing } from './standing.ts'
-export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingPage } from './waiting.ts'
+export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
 export { type Lettering, LETTERINGS, type License, LICENSES, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
 
@@ -62,7 +63,8 @@ export function createCore(options: CoreOptions) {
   const reading = createHeavy({ workers: 1, timeout: 3000, queue: 20 })
 
   const pages = createPages(context, saving)
-  const files = createFiles(context)
+  const addresses = createFileAddresses(context)
+  const files = createFiles(context, addresses)
 
   return {
     accounts: createAccounts(context),
@@ -71,7 +73,7 @@ export function createCore(options: CoreOptions) {
     members: createMembers(context),
     blocks: createBlocks(context),
     pages,
-    waiting: createWaiting(context, saving, reading),
+    waiting: createWaiting(context, saving, reading, addresses),
     history: createHistory(context, reading),
     files,
     operator: createOperator(context),

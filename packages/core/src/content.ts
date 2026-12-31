@@ -1,7 +1,7 @@
 import { coreRegistry, isText, normalizeDocument, type PageDocument, type PageNode, validateDocument } from '@wikistead/document'
 import { checkMarkupSize } from '@wikistead/markup'
 import { checkLine } from './names.ts'
-import { checkTags, formatPageName, type PageName, parsePageName } from './page-names.ts'
+import { checkTags, formatPageName, type PageName, parsePageName, suggestPageName } from './page-names.ts'
 import { Problem } from './problem.ts'
 import type { Content } from './versions.ts'
 
@@ -81,4 +81,15 @@ export function excerptOf(document: PageDocument, length: number): string {
   if (text.length <= length) return text
   const cut = text.slice(0, length - 1).replace(/[\ud800-\udbff]$/, '')
   return `${cut.includes(' ') ? cut.slice(0, cut.lastIndexOf(' ')) : cut}…`
+}
+
+const ENDINGS: Record<string, string> = { jpeg: 'jpg' }
+
+/** Brings the name of an image into the form it is stored in. */
+export function imageName(name: string, type?: string): string {
+  const base = name.split(/[/\\]/).at(-1)!
+  const dot = base.lastIndexOf('.')
+  const [stem, given] = dot > 0 ? [base.slice(0, dot), base.slice(dot + 1).toLowerCase()] : [base, '']
+  const ending = type ?? given
+  return `${suggestPageName(stem, 'image')}${ending ? `.${ENDINGS[ending] ?? ending}` : ''}`
 }

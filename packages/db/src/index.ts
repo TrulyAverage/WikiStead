@@ -5,6 +5,7 @@ import postgres from 'postgres'
 import * as schema from './schema.ts'
 
 export { schema }
+export type { WaitingFile } from './schema.ts'
 
 export type Database = PostgresJsDatabase<typeof schema> & { $client: postgres.Sql }
 /** What a query needs: the database itself, or a transaction on it. */
