@@ -1,0 +1,244 @@
+import { coreRegistry, type ElementRegistry, type PageDocument, type Settings } from '@wikistead/document'
+import { dropCursor } from 'prosemirror-dropcursor'
+import { gapCursor } from 'prosemirror-gapcursor'
+import { closeHistory, history } from 'prosemirror-history'
+import { keymap } from 'prosemirror-keymap'
+import type { Node, Schema } from 'prosemirror-model'
+import { type Command, EditorState, NodeSelection, Plugin, Selection, TextSelection, type Transaction } from 'prosemirror-state'
+import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
+import { Assets, type Ask } from './assets.ts'
+import { elementsAround } from './commands.ts'
+import { type FromEditor, fromEditor, toEditor } from './convert.ts'
+import { addBelow, KEYS, textIn } from './keys.ts'
+import { createSchema, settingsIn } from './schema.ts'
+import { keepShape } from './shape.ts'
+import { overview, tabs, views } from './views.ts'
+
+export type { LookUp, Picture } from './assets.ts'
+
+export interface SelectedElement {
+  type: string
+  label: string
+  position: number
+  settings: Settings
+}
+
+export interface VisualOptions {
+  document: PageDocument
+  label: string
+  describedBy: string
+  lookUp: Ask
+  /** Called after every change of the page. */
+  changed(): void
+  /** Called with the elements around the cursor, outermost first, when they or the page change. */
+  selected(elements: SelectedElement[]): void
+  /** Someone wants to change a title, which is a setting. */
+  title(): void
+  /** Someone pasted or dropped an image. */
+  image(file: File): void
+}
+
+export interface VisualEditor {
+  document(): PageDocument
+  /** Replaces the page as one step that can be undone. `select` is the path of the element to go to. */
+  setDocument(document: PageDocument, select?: number[]): void
+  selectedPath(): number[]
+  select(path: number[]): void
+  /** Goes to an element by its position, as in `SelectedElement`. */
+  selectAt(position: number): void
+  run(command: Command): boolean
+  can(command: Command): boolean
+  readonly view: EditorView
+  focus(): void
+  destroy(): void
+}
+
+/** The last paragraph is a place to go on writing, even below a box. It disappears when the page is saved. */
+function trailingParagraph(): Plugin {
+  return new Plugin({
+    appendTransaction: (transactions, _, { doc, tr, schema }) =>
+      (transactions.some(({ docChanged }) => docChanged) && !endsWithText(doc) ? tr.insert(doc.content.size, schema.nodes.paragraph!.create()) : null),
+  })
+}
+const endsWithText = (doc: Node) => doc.lastChild?.type.name === 'paragraph'
+const withTrailing = (doc: Node) => (endsWithText(doc) ? doc : doc.copy(doc.content.addToEnd(doc.type.schema.nodes.paragraph!.create())))
+
+/** Marks empty paragraphs and the first row of tables. */
+const hints = new Plugin({
+  props: {
+    decorations({ doc, selection }) {
+      const found: Decoration[] = []
+      const { $from, empty } = selection
+      if (empty && $from.parent.type.name === 'paragraph' && $from.parent.content.size === 0) {
+        found.push(Decoration.node($from.before(), $from.after(), { class: 'ws-empty', 'data-hint': 'Type / to add something' }))
+      }
+      doc.descendants((node, position) => {
+        if (node.type.name === 'table') {
+          node.firstChild!.forEach((cell, offset) => found.push(Decoration.node(position + 2 + offset, position + 2 + offset + cell.nodeSize, { class: 'ws-head', role: 'columnheader' })))
+        }
+        return !node.inlineContent
+      })
+      return DecorationSet.create(doc, found)
+    },
+  },
+})
+
+/** Typing with an element selected would replace it. The text goes into the element instead, or below it. */
+const typeInside = new Plugin({
+  props: {
+    handleTextInput(view, _, __, text) {
+      if (!leaveNodeSelection(view)) return false
+      view.dispatch(view.state.tr.insertText(text))
+      return true
+    },
+    handleDOMEvents: {
+      compositionstart: (view) => {
+        leaveNodeSelection(view)
+        return false
+      },
+    },
+  },
+})
+
+function leaveNodeSelection(view: EditorView): boolean {
+  const { selection } = view.state
+  if (!(selection instanceof NodeSelection)) return false
+  const place = textIn(selection)
+  if (place) view.dispatch(view.state.tr.setSelection(place))
+  else if (selection.node.isInline) view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, selection.to)))
+  else addBelow(view.state, view.dispatch)
+  return true
+}
+
+/** Starts the visual editor inside an element. */
+export function createVisualEditor(host: HTMLElement, options: VisualOptions, registry: ElementRegistry = coreRegistry): VisualEditor {
+  const schema: Schema = createSchema(registry)
+  const assets = new Assets(options.lookUp)
+  const live: Parameters<typeof views>[1] = new Set()
+  let cached: { doc: Node; result: FromEditor } | null = null
+  const read = (): FromEditor => {
+    if (cached?.doc !== view.state.doc) cached = { doc: view.state.doc, result: fromEditor(view.state.doc) }
+    return cached.result
+  }
+  const selected = () => options.selected(elementsAround(view.state).map(({ type, position }) => ({
+    type, position, label: registry.get(type)!.label, settings: settingsIn(view.state.doc.nodeAt(position)!),
+  })))
+  /** Takes over if someone pastes or drops an image. Text that comes along, as from a spreadsheet, wins. */
+  const takeImage = (data: DataTransfer | null) => {
+    const image = [...data?.files ?? []].find(({ type }) => type.startsWith('image/'))
+    if (!image || data!.types.includes('text/plain') || data!.types.includes('text/html')) return false
+    options.image(image)
+    return true
+  }
+
+  const view = new EditorView({ mount: host.appendChild(document.createElement('div')) }, {
+    state: EditorState.create({
+      doc: withTrailing(toEditor(options.document, schema)),
+      plugins: [typeInside, keymap(KEYS), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor()],
+    }),
+    ...views(assets, live),
+    attributes: { class: 'ws-page editing', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true' },
+    dispatchTransaction(tr: Transaction) {
+      const before = view.state
+      view.updateState(before.apply(tr))
+      if (tr.docChanged) options.changed()
+      if (tr.docChanged || !before.selection.eq(view.state.selection)) selected()
+    },
+    handlePaste: (_, event) => takeImage(event.clipboardData),
+    handleDrop(view, event, _, moved) {
+      if (moved) return false
+      const place = view.posAtCoords({ left: event.clientX, top: event.clientY })
+      if (!takeImage(event.dataTransfer)) return false
+      if (place) view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(place.pos))))
+      return true
+    },
+    handleClickOn(view, _, node, position, event, direct) {
+      const target = event.target as Element
+      if (direct && (target.classList.contains('ws-title') || target.closest('summary')) && 'title' in settingsIn(node)) {
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)))
+        options.title()
+        return true
+      }
+      return false
+    },
+    handleDOMEvents: {
+      mousedown(view, event) {
+        // A line is too thin for the library to notice that it was meant.
+        if (!(event.target instanceof HTMLHRElement)) return false
+        event.preventDefault()
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, view.posAtDOM(event.target, 0))))
+        view.focus()
+        return true
+      },
+      click: (_, event) => {
+        // Links are changed here, and sections stay open.
+        if ((event.target as Element).closest('a, summary')) event.preventDefault()
+        return false
+      },
+    },
+  })
+
+  /** The cursor in the text of an element, or the element itself if it has none. */
+  const placeAt = (doc: Node, position: number): Selection => {
+    const node = NodeSelection.create(doc, position)
+    return textIn(node) ?? node
+  }
+
+  const editor: VisualEditor = {
+    view,
+    document: () => read().document,
+    setDocument(document, select) {
+      let { tr } = view.state
+      if (JSON.stringify(document) !== JSON.stringify(read().document)) {
+        const target = withTrailing(toEditor(document, schema))
+        tr = replaceDifference(view.state, target)
+        closeHistory(tr)
+      }
+      view.dispatch(tr)
+      if (select) editor.select(select)
+    },
+    selectedPath: () => read().pathAt(view.state.selection.from),
+    select(path) {
+      const position = path.length > 0 ? read().positionOf(path) : null
+      if (position !== null) view.dispatch(view.state.tr.setSelection(placeAt(view.state.doc, position)).scrollIntoView())
+    },
+    selectAt(position) {
+      view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)).scrollIntoView())
+    },
+    run(command) {
+      const done = command(view.state, view.dispatch, view)
+      view.focus()
+      return done
+    },
+    can: (command) => command(view.state),
+    focus: () => view.focus(),
+    destroy() {
+      assets.close()
+      view.destroy()
+    },
+  }
+  selected()
+  return editor
+}
+
+/** Replaces only what differs, so that the cursor and undo keep their places elsewhere. */
+function replaceDifference(state: EditorState, target: Node): Transaction {
+  const { doc } = state
+  const start = doc.content.findDiffStart(target.content)
+  const ends = doc.content.findDiffEnd(target.content)
+  if (start !== null && ends) {
+    let { a, b } = ends
+    const overlap = start - Math.min(a, b)
+    if (overlap > 0) {
+      a += overlap
+      b += overlap
+    }
+    try {
+      const tr = state.tr.replace(start, a, target.slice(start, b))
+      if (tr.doc.eq(target)) return tr
+    } catch {
+      // The parts do not fit together, so everything is replaced.
+    }
+  }
+  return state.tr.replaceWith(0, doc.content.size, target.content)
+}

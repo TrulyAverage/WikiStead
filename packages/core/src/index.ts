@@ -1,15 +1,18 @@
 import { schema } from '@wikistead/db'
 import { and, isNull, lte } from 'drizzle-orm'
+import { requireVerified } from './access.ts'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
-import { type Context, type CoreOptions, later } from './context.ts'
+import { type Actor, type Context, type CoreOptions, later } from './context.ts'
 import { removeDiscarded } from './file-removal.ts'
 import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
 import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
 import { createOperator, frontPage } from './operator.ts'
+import type { PageName } from './page-names.ts'
 import { createPages } from './pages.ts'
 import { describe } from './problem.ts'
+import { countAttempt } from './rate-limits.ts'
 import { createSessions } from './sessions.ts'
 import { createWikis } from './wikis.ts'
 
@@ -52,16 +55,27 @@ export function createCore(options: CoreOptions) {
   // Anyone may compare versions. With its own thread, that can never keep people from saving.
   const reading = createHeavy({ workers: 1, timeout: 3000, queue: 20 })
 
+  const pages = createPages(context, saving)
+  const files = createFiles(context)
+
   return {
     accounts: createAccounts(context),
     sessions: createSessions(context),
     wikis: createWikis(context),
     members: createMembers(context),
-    pages: createPages(context, saving),
+    pages,
     history: createHistory(context, reading),
-    files: createFiles(context),
+    files,
     operator: createOperator(context),
     frontPage: () => frontPage(context),
+
+    /** Which pages exist and where images are, for the editor. What someone may not see is left out. */
+    async lookUp(actor: Actor | null, wikiId: string, names: { pages: PageName[]; images: string[] }): Promise<{ pages: Set<string>; images: Awaited<ReturnType<typeof files.resolve>> }> {
+      const { accountId } = requireVerified(actor)
+      await countAttempt(context, { key: `look-up:${accountId}`, count: 120, period: 60_000 })
+      const [found, images] = await Promise.all([pages.existing(actor, wikiId, names.pages), files.resolve(actor, wikiId, names.images)])
+      return { pages: found, images }
+    },
 
     /** Deletes what has expired. Call this every few minutes. */
     async cleanUp(): Promise<void> {

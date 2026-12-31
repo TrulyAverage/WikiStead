@@ -4,8 +4,10 @@ import { type App, checkScreen, ensureAccount, expect, press, signIn, startApp, 
 const MAP = join(import.meta.dirname, '../../../examples/map.png')
 const body = (page: Page) => page.locator('.ws-page')
 
-/** Goes to the text box of the editor with the Tab key, once the code editor has replaced the plain field. */
+/** Goes to the text box of the editor with the Tab key, once an editor has replaced the plain field. */
 async function toText(page: Page): Promise<void> {
+  const code = page.getByRole('group', { name: 'Editor' }).getByRole('button', { name: 'Code' })
+  if (await code.getAttribute('aria-pressed') === 'false') await press(page, 'Code')
   await expect(page.getByRole('group', { name: 'Insert' })).toBeVisible()
   await press(page, 'Text', '')
 }

@@ -19,7 +19,7 @@ export interface RenderedPage {
   css: string
 }
 
-interface HeadingEntry {
+export interface HeadingEntry {
   level: number
   id: string
   text: string
@@ -154,9 +154,8 @@ class Renderer {
   }
 
   private contents(depth: number): string {
-    const entries = [...this.headings.values()].filter((entry) => entry.level <= depth && entry.text.trim() !== '')
-    if (entries.length === 0) return ''
-    return tag('nav', { class: 'ws-toc', 'aria-label': 'Contents' }, contentsList(entries))
+    const list = renderContents([...this.headings.values()], depth)
+    return list && tag('nav', { class: 'ws-toc', 'aria-label': 'Contents' }, list)
   }
 
   /** Text next to each other with the same link becomes one link. */
@@ -234,6 +233,12 @@ function linkOf(node: PageNode): string | undefined {
 /** Text without formatting and footnotes. */
 function plainText(nodes: PageNode[]): string {
   return nodes.map((node) => (node.type === 'text' ? (node as TextNode).text : node.type === 'break' ? ' ' : '')).join('')
+}
+
+/** The list of headings down to a level, or nothing if there are none. */
+export function renderContents(headings: HeadingEntry[], depth: number): string {
+  const entries = headings.filter((entry) => entry.level <= depth && entry.text.trim() !== '')
+  return entries.length > 0 ? contentsList(entries) : ''
 }
 
 /** Nests entries under the closest earlier entry with a higher heading. Skipped levels do not add empty lists. */

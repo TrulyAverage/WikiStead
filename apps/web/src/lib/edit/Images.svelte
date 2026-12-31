@@ -4,11 +4,19 @@
   import Field from '#lib/look/Field.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import type { FormResult } from '#lib/server/forms.ts'
-  import type { Editor } from '@wikistead/editor/code'
   import { DESCRIPTION_HELP, IMAGE_TYPES } from './images.ts'
 
   /** Chooses an image of the wiki, or adds one, and puts it into the text. */
-  let { editor, mayUpload, action, existing }: { editor: Editor; mayUpload: boolean; action: string; existing: boolean } = $props()
+  interface Props {
+    /** Takes the image. `quiet` leaves the cursor where it is, because the person went on writing meanwhile. */
+    insert(image: Pick<FileView, 'name' | 'description'>, quiet: boolean): void
+    /** Goes back to writing. */
+    leave(): void
+    mayUpload: boolean
+    action: string
+    existing: boolean
+  }
+  let { insert: take, leave, mayUpload, action, existing }: Props = $props()
 
   interface Listed { files: FileView[]; next: string | null; limit: number }
   let dialog: HTMLDialogElement
@@ -49,10 +57,9 @@
     }
   }
 
-  async function insert(image: Pick<FileView, 'name' | 'description'>, quiet = false): Promise<void> {
-    const { imageMarkup } = await import('@wikistead/markup')
+  function insert(image: Pick<FileView, 'name' | 'description'>, quiet = false): void {
     dialog.close()
-    editor.insertBlock(imageMarkup(image.name, image.description), { quiet })
+    take(image, quiet)
   }
 
   const refuse = (message: string, field?: string) => {
@@ -84,7 +91,7 @@
       }
       try {
         const answer = deserialize(request.responseText)
-        if (answer.type === 'success') void insert((answer.data as { done: { file: FileView } }).done.file, true)
+        if (answer.type === 'success') insert((answer.data as { done: { file: FileView } }).done.file, true)
         else if (answer.type === 'failure') {
           result = answer.data as unknown as FormResult
           dialog.showModal()
@@ -98,7 +105,7 @@
     request.setRequestHeader('x-sveltekit-action', 'true')
     request.send(data)
     dialog.close()
-    editor.focus()
+    leave()
   }
   let stopped = false
 

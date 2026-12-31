@@ -1,4 +1,4 @@
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { type Diagnostic, setDiagnostics } from '@codemirror/lint'
@@ -46,6 +46,10 @@ const look = EditorView.theme({
 export interface Editor {
   text(): string
   setText(text: string): void
+  /** Takes over a changed text as one step that can be undone. The cursor stays where it is. */
+  update(text: string): void
+  /** The line with the cursor, counted from 1. */
+  line(): number
   show(problems: MarkupProblem[]): void
   goTo(line: number, column: number): void
   /** Puts text around the selection, or around a word to replace if nothing is selected. */
@@ -99,6 +103,16 @@ export function createEditor(host: HTMLElement, options: { text: string; label: 
   return {
     text: () => view.state.doc.toString(),
     setText: (text) => view.setState(state(text)),
+    update(text) {
+      const before = view.state.doc.toString()
+      const most = Math.min(before.length, text.length)
+      let start = 0
+      while (start < most && before[start] === text[start]) start++
+      let same = 0
+      while (same < most - start && before[before.length - 1 - same] === text[text.length - 1 - same]) same++
+      if (before !== text) view.dispatch({ changes: { from: start, to: before.length - same, insert: text.slice(start, text.length - same) }, annotations: isolateHistory.of('full') })
+    },
+    line: () => view.state.doc.lineAt(view.state.selection.main.head).number,
     show(problems) {
       const { doc } = view.state
       const diagnostics = problems.map(({ line, column, message }): Diagnostic => {

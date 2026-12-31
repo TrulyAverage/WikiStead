@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { MarkupProblem } from '@wikistead/markup'
+  import type { Found } from './check.ts'
 
   /** Mistakes in the text. `goTo` is missing until the editor runs. */
-  let { problems, goTo }: { problems: MarkupProblem[]; goTo?: (problem: MarkupProblem) => void } = $props()
+  let { problems, goTo }: { problems: Found[]; goTo?: (problem: Found) => void } = $props()
+  const line = (problem: Found) => (problem.line ? `Line ${problem.line}: ` : '')
 </script>
 
 <div role="status">
@@ -12,8 +13,8 @@
   <ul>
     {#each problems as problem, index (index)}
       <li>
-        {#if goTo}<button type="button" class="button link" onclick={() => goTo(problem)}>Line {problem.line}: {problem.message}</button>
-        {:else}<p>Line {problem.line}: {problem.message}</p>{/if}
+        {#if goTo}<button type="button" class="button link" onclick={() => goTo(problem)}>{line(problem)}{problem.message}</button>
+        {:else}<p>{line(problem)}{problem.message}</p>{/if}
       </li>
     {/each}
   </ul>

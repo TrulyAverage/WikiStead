@@ -1,16 +1,16 @@
 <script lang="ts">
   import { suggestPageName } from '@wikistead/core/page-names'
-  import type { MarkupProblem } from '@wikistead/markup'
+  import '@wikistead/editor/editing.css'
   import { onMount, tick, untrack } from 'svelte'
   import { beforeNavigate } from '$app/navigation'
   import Conflict from '#lib/edit/Conflict.svelte'
   import Images from '#lib/edit/Images.svelte'
   import { type Kept, draftsOf } from '#lib/edit/drafts.ts'
-  import type { Editor } from '@wikistead/editor/code'
+  import type { Found } from '#lib/edit/check.ts'
   import PreviewFrame from '#lib/edit/PreviewFrame.svelte'
   import Problems from '#lib/edit/Problems.svelte'
-  import type { ELEMENTS } from '@wikistead/editor/samples'
   import Toolbar from '#lib/edit/Toolbar.svelte'
+  import { type Mode, Writing } from '#lib/edit/writing.svelte.ts'
   import { LICENSE_NAMES } from '#lib/licenses.ts'
   import Field from '#lib/look/Field.svelte'
   import Notice from '#lib/look/Notice.svelte'
@@ -34,13 +34,11 @@
   const original: Draft = untrack(() => ({ ...empty, ...data.draft }))
   const same = (a: Draft, b: Draft) => (['address', 'title', 'text', 'tags', 'summary'] as const).every((name) => a[name] === b[name])
 
-  let editor: Editor | null = $state.raw(null)
-  let elements: typeof ELEMENTS = $state.raw([])
+  const writing = new Writing({ changed: edited, image: (file) => images?.open(file), title: () => {} })
   let images: ReturnType<typeof Images> | null = $state.raw(null)
   /** Images added to a page that does not exist yet belong to the whole wiki. */
   const uploadPath = $derived(`/-/upload${existing ? `?page=${encodeURIComponent(draft.address)}` : ''}`)
-  let found: MarkupProblem[] | null = $state(null)
-  const problems = $derived(found ?? (result?.problem?.code === 'markup' ? result.problem.details.problems as MarkupProblem[] : []))
+  const problems = $derived(writing.problems ?? (result?.problem?.code === 'markup' ? result.problem.details.problems as Found[] : []))
   let lost: string | null = $state(null)
   let preview = $derived((result?.done?.preview as Preview | undefined) ?? null)
   const conflict = $derived((result?.problem?.details.conflict as ConflictView | undefined) ?? null)
@@ -66,11 +64,11 @@
     if (leaving) return
     kept = !drafts || drafts.write([...(changed ? [{ draft: current(), at: Date.now() }] : []), ...offers])
   }
-  const current = (): Draft => ({ ...$state.snapshot(draft), text: editor?.text() ?? draft.text })
+  const current = (): Draft => ({ ...$state.snapshot(draft), text: writing.mode ? writing.text() : draft.text })
 
   function put(values: Draft): void {
     draft = { ...values }
-    editor?.setText(values.text)
+    void writing.put(values.text)
   }
 
   /** Puts earlier work into the form. What was there, if anything, is offered in its place. */
@@ -87,37 +85,25 @@
   }
 
   function host(element: HTMLElement) {
-    let closed = false
-    let close = () => {}
-    void Promise.all([import('@wikistead/editor/code'), import('@wikistead/editor/samples'), import('#lib/edit/check.ts')]).then(([{ createEditor }, samples, { createChecker }]) => {
-      if (closed) return
-      const checker = createChecker((problems) => {
-        found = problems
-        editor?.show(problems)
-      })
-      const created = createEditor(element, {
-        text: untrack(() => draft.text), label: 'Text', describedBy: 'Press Tab to leave the text.',
-        image: (file) => images?.open(file),
-        changed: () => {
-          edited()
-          checker.check(created.text())
-        },
-      })
-      editor = created
-      elements = samples.ELEMENTS
-      if (document.activeElement?.id === 'text') created.focus()
-      close = () => {
-        checker.close()
-        created.destroy()
-      }
-    })
+    const [visual, code] = element.children as unknown as [HTMLElement, HTMLElement]
+    void untrack(() => writing.start({ visual, code }, () => draft.text))
     return () => {
       // Written while the editor still knows the text.
       if (storing !== undefined) untrack(store)
-      closed = true
-      close()
-      editor = null
+      writing.close()
     }
+  }
+
+  async function insertImage({ name, description }: { name: string; description: string }, quiet: boolean): Promise<void> {
+    if (writing.mode === 'code') {
+      const { imageMarkup } = await import('@wikistead/markup')
+      return writing.code!.insertBlock(imageMarkup(name, description), { quiet })
+    }
+    const { insertNodes } = await import('@wikistead/editor')
+    const settings = { file: name, ...(description ? { alt: description } : {}) }
+    const command = insertNodes([{ type: 'image', settings }], { keepSelection: quiet })
+    if (quiet) command(writing.visual!.view.state, writing.visual!.view.dispatch)
+    else writing.visual!.run(command)
   }
 
   onMount(() => {
@@ -159,6 +145,7 @@
     if (willUnload || !confirm('Leave without saving? Your browser keeps a copy of the text on this device.')) cancel()
   })
 
+  const MODES: { mode: Mode; name: string }[] = [{ mode: 'visual', name: 'Visual' }, { mode: 'code', name: 'Code' }]
   const time = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short' })
   const terms = $derived(LICENSE_NAMES[data.license])
   const heading = $derived(existing ? `Edit ${original.title || draft.title}` : 'Write a new page')
@@ -187,7 +174,7 @@
   {/if}
 
   <form class="stack" method="post" action="?/save" enctype="multipart/form-data" hidden={conflict !== null || (preview !== null && ready)} {@attach enhance} oninput={edited}
-    onformdata={(event) => { if (editor) event.formData.set('text', editor.text()) }}>
+    onformdata={(event) => { if (writing.mode) event.formData.set('text', writing.text()) }}>
     <h1>{heading}</h1>
     {#if offers.length > 0}
       <Notice>
@@ -227,14 +214,29 @@
     </div>
 
     <div>
-      {#if editor}<p class="label" id="text-label">Text</p>{:else}<label class="label" for="text">Text</label>{/if}
-      {#if editor}<Toolbar {editor} {elements} image={() => images?.open()} />{/if}
-      <div class="code" {@attach host}></div>
-      <textarea class="input" id="text" name="text" rows="20" hidden={editor !== null} aria-invalid={problems.length > 0 ? 'true' : undefined} bind:value={draft.text}></textarea>
-      <Problems {problems} goTo={editor ? ({ line, column }) => editor!.goTo(line, column) : undefined} />
+      <div class="head">
+        {#if writing.mode}
+          <p class="label">Text</p>
+          <div class="switch" role="group" aria-label="Editor">
+            {#each MODES as { mode, name } (mode)}
+              <button type="button" aria-pressed={writing.mode === mode} onclick={() => writing.switchTo(mode)}>{name}</button>
+            {/each}
+          </div>
+        {:else}<label class="label" for="text">Text</label>{/if}
+      </div>
+      <p class="note" role="status">{writing.note}</p>
+      <div inert={writing.busy}>
+        {#if writing.mode === 'code'}<Toolbar editor={writing.code!} elements={writing.elements} image={() => images?.open()} />{/if}
+        <div {@attach host}>
+          <div class="canvas" hidden={writing.mode !== 'visual'}></div>
+          <div hidden={writing.mode !== 'code'}></div>
+        </div>
+      </div>
+      <textarea class="input" id="text" name="text" rows="20" hidden={writing.mode !== null || writing.busy} aria-invalid={problems.length > 0 ? 'true' : undefined} bind:value={draft.text}></textarea>
+      <Problems {problems} goTo={writing.mode ? (problem) => void writing.goTo(problem) : undefined} />
       <p class="help">
-        Pages are written in Markdown. <a href="/guide" target="_blank">How to write here</a>
-        {#if !editor && data.mayUpload}<a href={uploadPath} target="_blank">Add an image</a>{/if}
+        {#if writing.mode !== 'visual'}Pages are written in Markdown.{/if} <a href="/guide" target="_blank">How to write here</a>
+        {#if !writing.mode && data.mayUpload}<a href={uploadPath} target="_blank">Add an image</a>{/if}
       </p>
     </div>
 
@@ -251,7 +253,7 @@
       <button class="button quiet" formaction="?/preview" formnovalidate>Preview</button>
     </div>
   </form>
-  {#if editor}<Images bind:this={images} {editor} mayUpload={data.mayUpload} action={uploadPath} {existing} />{/if}
+  {#if writing.mode || writing.busy}<Images bind:this={images} insert={insertImage} leave={() => writing.focus()} mayUpload={data.mayUpload} action={uploadPath} {existing} />{/if}
 </div>
 
 {#snippet lostMessage()}
@@ -261,6 +263,15 @@
 <style>
   .screen { max-width: calc(72rem + 2 * var(--edge)); }
   .top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 20px 32px; }
+  .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 4px 24px; }
+  .switch { display: flex; gap: 24px; margin-bottom: 8px; }
+  .switch button { padding: 4px 0; border: 0; border-bottom: 4px solid transparent; background: none; cursor: pointer; }
+  .switch button:hover { border-color: var(--line); }
+  .switch button[aria-pressed='true'] { border-color: var(--ink); font-weight: 650; }
+  .note { margin: 0; font-weight: 600; color: var(--red); }
+  .note:not(:empty) { margin-bottom: 10px; }
+  .canvas { container: ws-canvas / inline-size; border: 2px solid var(--ink); background: var(--paper); }
+  .canvas:focus-within { outline: 3px solid var(--red); outline-offset: 2px; }
   textarea { display: block; min-height: 22rem; font: 15px/1.6 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; resize: vertical; }
   textarea[hidden] { display: none; }
   form[hidden] { display: none; }

@@ -190,7 +190,7 @@
 .ws-notes { clear: both; margin-top: 2.5rem; padding-top: 1rem; font-size: 0.9375rem; border-top: 1px solid var(--ws-line); }
 
 @container ws-page (max-width: 600px) {
-  .ws-page .ws-phone-hide { display: none; }
+  .ws-page:not(.editing) .ws-phone-hide { display: none; }
   .ws-page .ws-phone-stack:not(.ws-natural) { width: auto; }
   .ws-page .ws-infobox.ws-phone-stack { float: none; margin-inline: 0; }
   .ws-page .ws-columns.ws-phone-stack { flex-direction: column; }

@@ -15,6 +15,7 @@ const plain = (status: number, text: string) => new Response(text, { status, hea
 /** The largest request for some screens, and the largest file. */
 const LIMITS: [RegExp, () => { most: number; file?: number }][] = [
   [/\/-\/edit/, () => ({ most: 5_000_000 })],
+  [/\/-\/look-up/, () => ({ most: 200_000 })],
   [/\/-\/(upload|files)/, () => ({ most: config.uploadLimit + 1_000_000, file: config.uploadLimit })],
 ]
 

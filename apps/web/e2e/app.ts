@@ -142,19 +142,23 @@ async function freePort(): Promise<number> {
 }
 
 /** One server for each test file's worker. Every test uses its own names, so they do not disturb each other. */
-export const test = base.extend<{ person: (username: string, options?: { javaScript?: boolean }) => Promise<Page> }, { app: App }>({
+export const test = base.extend<{ person: (username: string, options?: { javaScript?: boolean; editor?: 'visual' | 'code' }) => Promise<Page> }, { app: App }>({
   app: [async ({}, use) => {
     const app = await startApp()
     await use(app)
     await app.close()
   }, { scope: 'worker' }],
 
-  /** Opens a separate browser in which someone is signed in. The account is created directly, to save time. */
+  /**
+   * Opens a separate browser in which someone is signed in. The account is created directly, to save time. The code editor
+   * opens first unless a test asks for the visual one.
+   */
   async person({ app, browser }, use) {
     const contexts: BrowserContext[] = []
-    await use(async (username, { javaScript = true } = {}) => {
+    await use(async (username, { javaScript = true, editor = 'code' } = {}) => {
       const context = await browser.newContext({ javaScriptEnabled: javaScript })
       contexts.push(context)
+      await context.addInitScript((editor) => { if (!localStorage.getItem('editor')) localStorage.setItem('editor', editor) }, editor)
       const page = await context.newPage()
       await ensureAccount(app, username)
       await signIn(page, app, username)
