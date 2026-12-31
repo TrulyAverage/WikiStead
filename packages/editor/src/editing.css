@@ -10,7 +10,7 @@
   outline: none;
 }
 .editing:focus-visible, .editing :focus-visible { outline: none; }
-@container ws-canvas (max-width: 600px) { .editing { padding: 1.25rem 1rem; } }
+@container ws-canvas (max-width: 600px) { .editing { padding: 1.25rem 1rem 1.25rem 1.875rem; } }
 .editing pre { white-space: pre-wrap; }
 .editing [contenteditable='false'] { white-space: normal; }
 .editing img.ProseMirror-separator { display: inline !important; width: auto; border: none !important; margin: 0 !important; }
@@ -56,8 +56,8 @@
 }
 
 /* The text of a footnote, beside the page. */
-.note { min-height: 4.5rem; padding: 0.5rem 0.75rem; border: 2px solid #17343b; white-space: break-spaces; overflow-wrap: break-word; }
-.note:focus { outline: 3px solid #b3122b; outline-offset: 2px; }
+.ws-note-text { min-height: 4.5rem; padding: 0.5rem 0.75rem; border: 2px solid #17343b; white-space: break-spaces; overflow-wrap: break-word; }
+.ws-note-text:focus { outline: 3px solid #b3122b; outline-offset: 2px; }
 
 /* Dots to take hold of. */
 .ws-handle { position: absolute; z-index: 1; width: 22px; height: 26px; background: #fff radial-gradient(circle, #17343b 1.6px, transparent 2px) 3px 1px / 8px 8px; border: 1px solid #a9b8bb; cursor: grab; touch-action: none; }

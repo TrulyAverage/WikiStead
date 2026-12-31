@@ -8,7 +8,7 @@
   const id = $props.id()
   type Command = Parameters<NonNullable<Writing['visual']>['run']>[0]
   const run = (command: Command) => void writing.visual!.run(command)
-  const ALIGNMENTS: [Align, string][] = [['none', 'As the language'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']]
+  const ALIGNMENTS: [Align, string][] = [['none', 'Automatic'], ['left', 'Left'], ['center', 'Center'], ['right', 'Right']]
 </script>
 
 <div class="part" role="group" aria-labelledby="{id}-row">
@@ -38,8 +38,8 @@
 
 <style>
   .part { margin-top: 18px; }
-  .tools { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-  .tools button { padding: 3px 0; border: 0; background: none; text-decoration: underline; text-underline-offset: .16em; cursor: pointer; }
+  .tools { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.25rem, 1fr)); gap: 4px 12px; }
+  .tools button { padding: 3px 0; font-size: 15px; text-align: left; border: 0; background: none; text-decoration: underline; text-underline-offset: .16em; cursor: pointer; }
   .tools button:disabled { color: var(--faint); text-decoration: none; cursor: default; }
   label { margin-top: 14px; }
 </style>

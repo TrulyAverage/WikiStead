@@ -70,6 +70,8 @@ class Handle {
     host.addEventListener('pointermove', (event) => this.hover(event), { signal })
     host.addEventListener('pointerleave', () => this.point(null), { signal })
     this.dom.addEventListener('pointerdown', (event) => this.down(event), { signal })
+    // Otherwise the browser selects text on the way.
+    this.dom.addEventListener('mousedown', (event) => event.preventDefault(), { signal })
     this.dom.addEventListener('pointermove', (event) => this.follow(event), { signal })
     this.dom.addEventListener('pointerup', () => this.up(), { signal })
     this.dom.addEventListener('pointercancel', () => this.cancel(), { signal })
@@ -137,8 +139,6 @@ class Handle {
 
   private down(event: PointerEvent): void {
     if (event.button !== 0 || this.position === null || this.drag) return
-    // Otherwise the text would lose the focus.
-    event.preventDefault()
     this.dom.setPointerCapture(event.pointerId)
     const { clientX: x, clientY: y } = event
     this.drag = { position: this.position, startX: x, startY: y, x, y, moving: false, place: null, tab: null, since: 0, frame: 0 }

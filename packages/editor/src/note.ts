@@ -43,7 +43,7 @@ export function createNoteEditor(host: HTMLElement, outer: EditorView, assets: A
         Enter: () => true,
       })],
     }),
-    attributes: { class: 'ws-page note', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, spellcheck: 'true' },
+    attributes: { class: 'ws-page ws-note-text', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, spellcheck: 'true' },
     markViews: { linkMark: (mark) => linkView(mark, assets) },
     handleDOMEvents: {
       copy: clips.copy,

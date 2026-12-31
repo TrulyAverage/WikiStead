@@ -84,6 +84,8 @@ test('writing a footnote', async ({ app, person }) => {
   await expect(note.getByRole('link')).toHaveText('https://example.org')
   await expect(note).toHaveText('Lit at dusk, see https://example.org')
   await expect(text(page).locator('.ws-note')).toHaveText(['1', '2'])
+  // The empty line for notices takes no room.
+  expect(await page.locator('p.note').evaluate((line) => line.getBoundingClientRect().height)).toBe(0)
   await checkScreen(page, 'footnote')
   await page.keyboard.press('ControlOrMeta+z')
   await expect(note).toHaveText('Lit at dusk, see')

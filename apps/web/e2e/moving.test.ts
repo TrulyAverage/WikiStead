@@ -26,6 +26,7 @@ test('dragging a box into a column and back', async ({ app, person }) => {
   const box = text(page).locator('.ws-box')
   await drag(page, { element: box, x: 60, y: 3 }, text(page).getByText('Right.'), 0.3, 0.9)
   await expect(page.locator('.ws-drop:not([hidden])')).toBeVisible()
+  await expect(box).toHaveClass(/ProseMirror-selectednode/)
   await page.mouse.up()
   await expect(text(page).locator('.ws-column').nth(1).locator('.ws-box')).toHaveCount(1)
   await expect(said(page)).toHaveText('Box moved into Column, now 2 of 2')
