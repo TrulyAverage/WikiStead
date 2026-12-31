@@ -24,7 +24,7 @@ const ONLY_WIKI_LOCK = 7_291_015
 export interface WikiRef {
   id: string
   address: string
-  status: 'pending' | 'active'
+  status: 'pending' | 'active' | 'suspended'
   license: License
 }
 

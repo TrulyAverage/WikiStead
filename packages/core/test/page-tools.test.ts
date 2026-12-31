@@ -123,6 +123,14 @@ describe('renaming', () => {
 })
 
 describe('deleting', () => {
+  test('is remembered in every revision', async () => {
+    const { id } = await world.core.pages.create(ana, wikiId, at('sunk'), content('x'))
+    await world.core.pages.delete(ana, id, '')
+    await world.core.pages.undelete(ana, id)
+    const { deleted, pageId, number } = schema.revisions
+    expect(await world.db.select({ deleted }).from(schema.revisions).where(eq(pageId, id)).orderBy(number)).toEqual([{ deleted: false }, { deleted: true }, { deleted: false }])
+  })
+
   test('can be undone', async () => {
     const id = await create('tides')
     await expect(pages.delete(tom, id, '')).rejects.toEqual(problem('not-allowed'))

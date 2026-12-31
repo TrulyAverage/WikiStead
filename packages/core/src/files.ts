@@ -192,8 +192,12 @@ export function createFiles(context: Context) {
   /** Adds a row to a file's history that points to data stored earlier. */
   async function addEvent(queries: Queries, actor: Actor, file: FileRow, source: VersionRow, kind: FileEventKind, change: Partial<FileRow> = {}): Promise<void> {
     const number = file.version + 1
+    const { description, deletedAt } = { ...file, ...change }
     await queries.update(files).set({ version: number, ...change }).where(eq(files.id, file.id))
-    await queries.insert(fileVersions).values({ ...source, id: randomUUID(), number, kind, authorId: actor.accountId, storedBytes: 0, createdAt: context.now() })
+    await queries.insert(fileVersions).values({
+      ...source, id: randomUUID(), number, kind, authorId: actor.accountId, description, deleted: deletedAt !== null, revertId: null, approvedBy: null,
+      storedBytes: 0, createdAt: context.now(),
+    })
   }
 
   return {
@@ -238,7 +242,7 @@ export function createFiles(context: Context) {
             ? await tx.update(files).set({ version: number, ...(description && { description }) }).where(eq(files.id, existing.id)).returning()
             : await tx.insert(files).values({ wikiId, pageId: input.pageId, name, description, version: number, createdAt: at }).returning()
           await tx.insert(fileVersions).values({
-            wikiId, fileId: file!.id, number, kind: existing ? 'replace' : 'upload', authorId: person.accountId, path, type: image.type,
+            wikiId, fileId: file!.id, number, kind: existing ? 'replace' : 'upload', authorId: person.accountId, path, description: file!.description, type: image.type,
             width: image.width, height: image.height, pageWidth: image.copy?.width, pageHeight: image.copy?.height, bytes: image.data.length, storedBytes, createdAt: at,
           })
           await tx.delete(fileRemovals).where(inArray(fileRemovals.path, paths))

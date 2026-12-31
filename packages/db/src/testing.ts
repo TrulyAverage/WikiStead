@@ -14,9 +14,10 @@ const LOCK = 7_291_014
 
 /**
  * Creates an empty, up-to-date database that nothing else uses. It is copied from a template, which is made once for
- * each state of the migrations. Needs `TEST_DATABASE_URL`, for a user who may create databases.
+ * each state of the migrations. Needs `TEST_DATABASE_URL`, for a user who may create databases. With `bare`, it has no
+ * tables, for tests of the migrations themselves.
  */
-export async function createTestDatabase(): Promise<TestDatabase> {
+export async function createTestDatabase({ bare = false } = {}): Promise<TestDatabase> {
   const adminUrl = process.env.TEST_DATABASE_URL
   if (!adminUrl) throw new Error('Set TEST_DATABASE_URL to a PostgreSQL server for tests. See the README.')
   const urlOf = (name: string) => Object.assign(new URL(adminUrl), { pathname: `/${name}` }).href
@@ -27,7 +28,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   const admin = postgres(adminUrl, { max: 1, onnotice: () => {} })
   try {
     await admin`select pg_advisory_lock(${LOCK})`
-    const [existing] = await admin`select 1 from pg_database where datname = ${template}`
+    const [existing] = bare ? [true] : await admin`select 1 from pg_database where datname = ${template}`
     if (!existing) {
       // Built under another name first, so that an interrupted run cannot leave a half-finished template.
       const draft = `${template}_draft`
@@ -37,7 +38,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       await migrate(db).finally(() => db.$client.end())
       await admin.unsafe(`alter database ${draft} rename to ${template}`)
     }
-    await admin.unsafe(`create database ${name} template ${template}`)
+    await admin.unsafe(`create database ${name} template ${bare ? 'template1' : template}`)
   } finally {
     await admin.end()
   }

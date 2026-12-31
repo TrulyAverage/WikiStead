@@ -62,11 +62,10 @@ export async function revise(context: Context, queries: Queries, actor: Actor, p
   const number = page.revision + 1
   const contentId = change.contentId ?? page.contentId
   const at = context.now()
-  await queries.update(pages).set({
-    category, name, contentId, revision: number, changedAt: at, deletedAt: change.deletedAt === undefined ? page.deletedAt : change.deletedAt,
-  }).where(eq(pages.id, page.id))
+  const deletedAt = change.deletedAt === undefined ? page.deletedAt : change.deletedAt
+  await queries.update(pages).set({ category, name, contentId, revision: number, changedAt: at, deletedAt }).where(eq(pages.id, page.id))
   await queries.insert(revisions).values({
-    wikiId: page.wikiId, pageId: page.id, number, kind, contentId, category, name, authorId: actor.accountId, summary, restoredFrom, createdAt: at,
+    wikiId: page.wikiId, pageId: page.id, number, kind, contentId, category, name, authorId: actor.accountId, summary, restoredFrom, deleted: deletedAt !== null, createdAt: at,
   })
   return number
 }

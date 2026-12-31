@@ -1,15 +1,17 @@
 import { sql } from 'drizzle-orm'
 import {
-  type AnyPgColumn, boolean, check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  type AnyPgColumn, boolean, check, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core'
 
 const id = () => uuid().primaryKey().defaultRandom()
 const time = () => timestamp({ withTimezone: true })
 const createdAt = () => time().notNull().defaultNow()
+/** Words prepared for full-text search. */
+const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' })
 
 export const tokenKind = pgEnum('token_kind', ['verify', 'reset', 'change_email'])
 export const joinPolicy = pgEnum('join_policy', ['automatic', 'request', 'invitation'])
-export const wikiStatus = pgEnum('wiki_status', ['pending', 'active'])
+export const wikiStatus = pgEnum('wiki_status', ['pending', 'active', 'suspended'])
 export const memberRole = pgEnum('member_role', ['member', 'trusted', 'moderator', 'admin', 'owner'])
 
 export const accounts = pgTable('accounts', {
@@ -23,6 +25,8 @@ export const accounts = pgTable('accounts', {
   createdAt: createdAt(),
   /** The row stays, so that what the person wrote keeps one author. */
   deletedAt: time(),
+  suspendedAt: time(),
+  suspendedReason: text(),
 }, (table) => [
   // An address belongs to an account only once it is confirmed. Until then several accounts may claim it.
   uniqueIndex('accounts_confirmed_email').on(table.email).where(sql`${table.emailVerifiedAt} is not null`),
@@ -61,6 +65,10 @@ export const wikis = pgTable('wikis', {
   /** Goes up with every change of settings, so that two people cannot overwrite each other unnoticed. */
   settingsVersion: integer().notNull().default(1),
   status: wikiStatus().notNull(),
+  suspendedAt: time(),
+  suspendedReason: text(),
+  /** How many approved edits someone needs before their work no longer waits. */
+  approvals: integer().notNull().default(3),
   frontPagePosition: integer(),
   createdBy: uuid().references(() => accounts.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
@@ -116,7 +124,8 @@ export const invitations = pgTable('invitations', {
 
 export const moderationLog = pgTable('moderation_log', {
   id: id(),
-  wikiId: wikiId(),
+  /** Null for what concerns the installation as a whole. */
+  wikiId: uuid().references(() => wikis.id, { onDelete: 'cascade' }),
   actorId: uuid().references(() => accounts.id, { onDelete: 'set null' }),
   action: text().notNull(),
   targetId: uuid().references(() => accounts.id, { onDelete: 'set null' }),
@@ -124,7 +133,31 @@ export const moderationLog = pgTable('moderation_log', {
   createdAt: createdAt(),
 }, (table) => [index().on(table.wikiId, table.createdAt)])
 
-export const revisionKind = pgEnum('revision_kind', ['create', 'edit', 'restore', 'rename', 'delete', 'undelete'])
+/** People who may not take part in a wiki for some time, or for good if there is no end. */
+export const blocks = pgTable('blocks', {
+  wikiId: wikiId(),
+  accountId: accountId(),
+  reason: text().notNull(),
+  blockedBy: uuid().notNull().references(() => accounts.id),
+  createdAt: createdAt(),
+  expiresAt: time(),
+}, (table) => [primaryKey({ columns: [table.wikiId, table.accountId] }), index().on(table.expiresAt)])
+
+/** Each time a moderator took back everything someone did. */
+export const reverts = pgTable('reverts', {
+  id: id(),
+  wikiId: wikiId(),
+  targetId: uuid().notNull().references(() => accounts.id),
+  actorId: uuid().notNull().references(() => accounts.id),
+  /** Null means from the beginning. */
+  since: time(),
+  until: time().notNull(),
+  createdAt: createdAt(),
+  undoneAt: time(),
+  undoneBy: uuid().references(() => accounts.id),
+}, (table) => [index().on(table.wikiId, table.targetId)])
+
+export const revisionKind = pgEnum('revision_kind', ['create', 'edit', 'restore', 'rename', 'delete', 'undelete', 'revert'])
 
 export const pages = pgTable('pages', {
   id: id(),
@@ -173,6 +206,12 @@ export const revisions = pgTable('revisions', {
   summary: text().notNull(),
   summaryHiddenAt: time(),
   restoredFrom: integer(),
+  /** Whether the page is deleted from this revision on. */
+  deleted: boolean().notNull().default(false),
+  /** Set if this revision reverts someone's work or undoes that. */
+  revertId: uuid().references(() => reverts.id),
+  /** The moderator who let this through, if it had to wait. */
+  approvedBy: uuid().references(() => accounts.id),
   createdAt: createdAt(),
 }, (table) => [
   uniqueIndex('revisions_number').on(table.pageId, table.number),
@@ -196,7 +235,7 @@ export const categories = pgTable('categories', {
   overrides: jsonb().$type<Record<string, string>>().notNull(),
 }, (table) => [primaryKey({ columns: [table.wikiId, table.name] })])
 
-export const fileEventKind = pgEnum('file_event_kind', ['upload', 'replace', 'restore', 'delete', 'undelete'])
+export const fileEventKind = pgEnum('file_event_kind', ['upload', 'replace', 'restore', 'delete', 'undelete', 'revert'])
 
 export const files = pgTable('files', {
   id: id(),
@@ -224,6 +263,12 @@ export const fileVersions = pgTable('file_versions', {
   authorId: uuid().notNull().references(() => accounts.id),
   /** Where the data is stored. The copy for pages, if there is one, has the ending `-page`. */
   path: text().notNull(),
+  /** The image in words, from this version on. */
+  description: text().notNull().default(''),
+  /** Whether the image is deleted from this version on. */
+  deleted: boolean().notNull().default(false),
+  revertId: uuid().references(() => reverts.id),
+  approvedBy: uuid().references(() => accounts.id),
   type: text().notNull(),
   width: integer().notNull(),
   height: integer().notNull(),
@@ -240,6 +285,110 @@ export const fileVersions = pgTable('file_versions', {
   index().on(table.path),
   index().on(table.authorId),
 ])
+
+export const waitingKind = pgEnum('waiting_kind', ['create', 'edit', 'rename', 'upload', 'replace'])
+export const waitingStatus = pgEnum('waiting_status', ['waiting', 'declined'])
+
+/** An image that is stored but not on the wiki yet. */
+export interface WaitingFile {
+  description: string
+  path: string
+  type: string
+  width: number
+  height: number
+  pageWidth: number | null
+  pageHeight: number | null
+  bytes: number
+}
+
+/** Work that waits for a moderator. It is kept apart from pages and images, so that no list can show it by mistake. */
+export const waitingChanges = pgTable('waiting_changes', {
+  id: id(),
+  wikiId: wikiId(),
+  authorId: uuid().notNull().references(() => accounts.id),
+  kind: waitingKind().notNull(),
+  status: waitingStatus().notNull().default('waiting'),
+  /** Goes up whenever the author changes it, so that nobody approves what they have not seen. */
+  version: integer().notNull().default(1),
+  /** The page it changes, or the one an image is for. */
+  pageId: uuid().references(() => pages.id, { onDelete: 'cascade' }),
+  /** The revision an edit starts from. */
+  base: integer(),
+  /** The address a page gets. For images, `name` is the name of the image. */
+  category: text().notNull().default(''),
+  name: text().notNull().default(''),
+  keepRedirect: boolean().notNull().default(true),
+  content: jsonb().$type<{ title: string; tags: string[]; document: { version: number; children: unknown[] } }>(),
+  license: contentLicense(),
+  fileId: uuid().references(() => files.id, { onDelete: 'cascade' }),
+  file: jsonb().$type<WaitingFile>(),
+  storedBytes: integer().notNull().default(0),
+  summary: text().notNull().default(''),
+  reason: text(),
+  decidedBy: uuid().references(() => accounts.id),
+  decidedAt: time(),
+  /** The revert that declined it, if one did. */
+  revertId: uuid().references(() => reverts.id),
+  createdAt: createdAt(),
+  changedAt: createdAt(),
+}, (table) => [
+  uniqueIndex('waiting_page').on(table.authorId, table.pageId, table.kind).where(sql`${table.status} = 'waiting' and ${table.kind} in ('edit', 'rename')`),
+  uniqueIndex('waiting_address').on(table.authorId, table.wikiId, table.category, table.name).where(sql`${table.status} = 'waiting' and ${table.kind} = 'create'`),
+  uniqueIndex('waiting_image').on(table.authorId, table.wikiId, table.name).where(sql`${table.status} = 'waiting' and ${table.kind} in ('upload', 'replace')`),
+  index().on(table.wikiId, table.status, table.changedAt, table.id),
+  index().on(table.pageId),
+  index().on(table.fileId),
+])
+
+export const revertResult = pgEnum('revert_result', ['reverted', 'left'])
+
+/** What a revert did to one page, image or waiting change. */
+export const revertItems = pgTable('revert_items', {
+  id: id(),
+  revertId: uuid().notNull().references(() => reverts.id, { onDelete: 'cascade' }),
+  pageId: uuid().references(() => pages.id, { onDelete: 'cascade' }),
+  fileId: uuid().references(() => files.id, { onDelete: 'cascade' }),
+  changeId: uuid().references(() => waitingChanges.id, { onDelete: 'cascade' }),
+  result: revertResult().notNull(),
+  /** Why it was left for a person to look at. */
+  reason: text(),
+  /** What the person had done, in short. */
+  what: text().notNull().default(''),
+  /** The revision or version the revert added. */
+  number: integer(),
+}, (table) => [index().on(table.revertId), index().on(table.pageId), index().on(table.fileId), index().on(table.changeId)])
+
+export const reports = pgTable('reports', {
+  id: id(),
+  wikiId: wikiId(),
+  /** Reports about the wiki itself go to the people who run the installation. */
+  toOperator: boolean().notNull(),
+  /** Null for people without an account. */
+  reporterId: uuid().references(() => accounts.id),
+  pageId: uuid().references(() => pages.id, { onDelete: 'cascade' }),
+  fileId: uuid().references(() => files.id, { onDelete: 'cascade' }),
+  personId: uuid().references(() => accounts.id),
+  text: text().notNull(),
+  createdAt: createdAt(),
+  settledAt: time(),
+  settledBy: uuid().references(() => accounts.id),
+  note: text(),
+}, (table) => [index().on(table.wikiId, table.toOperator, table.settledAt), index().on(table.pageId), index().on(table.fileId)])
+
+/** What search looks through: the words of each page's current text. */
+export const pageWords = pgTable('page_words', {
+  pageId: uuid().primaryKey().references(() => pages.id, { onDelete: 'cascade' }),
+  /** The text the words are from. If it is no longer the page's current one, they are out of date. */
+  contentId: uuid().notNull(),
+  words: tsvector().notNull(),
+}, (table) => [index().using('gin', table.words)])
+
+/** Where accounts were used from. Only operators see this, and each row is deleted after 90 days. */
+export const accountAddresses = pgTable('account_addresses', {
+  accountId: accountId(),
+  address: text().notNull(),
+  day: date({ mode: 'string' }).notNull(),
+}, (table) => [primaryKey({ columns: [table.accountId, table.address, table.day] }), index().on(table.address), index().on(table.day)])
 
 /** Stored data to delete. Data is listed here before it is written, so that a crash leaves nothing behind. */
 export const fileRemovals = pgTable('file_removals', {

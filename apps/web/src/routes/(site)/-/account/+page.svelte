@@ -32,7 +32,7 @@
         <tbody>
           {#each data.wikis as wiki (wiki.address)}
             <tr>
-              <td><a href={wiki.url}>{wiki.name}</a>{#if wiki.status === 'pending'} <span class="faint">(waiting for approval)</span>{/if}</td>
+              <td><a href={wiki.url}>{wiki.name}</a>{#if wiki.status !== 'active'} <span class="faint">({wiki.status === 'pending' ? 'waiting for approval' : 'suspended'})</span>{/if}</td>
               <td>{ROLE_NAMES[wiki.role]}</td>
             </tr>
           {/each}

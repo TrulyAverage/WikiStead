@@ -85,6 +85,18 @@ describe('uploading', () => {
 })
 
 describe('versions', () => {
+  test('remembers for every version how the image was described and whether it was deleted', async () => {
+    const { id } = await upload()
+    await upload(undefined, { replace: true, description: 'Another map', data: other })
+    await files.delete(ana, id)
+    await files.undelete(ana, id)
+    const { description, deleted } = schema.fileVersions
+    expect(await world.db.select({ description, deleted }).from(schema.fileVersions).orderBy(schema.fileVersions.number)).toEqual([
+      { description: 'A map', deleted: false }, { description: 'Another map', deleted: false },
+      { description: 'Another map', deleted: true }, { description: 'Another map', deleted: false },
+    ])
+  })
+
   test('can be restored, and deleting can be undone', async () => {
     const { id } = await upload()
     await upload(undefined, { replace: true, data: other })

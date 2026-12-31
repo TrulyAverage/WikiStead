@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { migrate, schema } from '../src/index.ts'
@@ -68,4 +71,82 @@ describe('database', () => {
     await two.db.delete(schema.wikis).where(eq(schema.wikis.id, wiki!.id))
     for (const table of [schema.pages, schema.pageContents, schema.revisions]) expect(await two.db.select().from(table)).toEqual([])
   })
+
+  test('one person has one waiting change of each kind for a page, an address or an image', async () => {
+    const { wiki, author, page } = await place('waiting')
+    const change = { wikiId: wiki.id, authorId: author.id }
+    const add = async (more: object) => (await one.db.insert(schema.waitingChanges).values({ ...change, kind: 'edit', ...more }).returning())[0]!
+    for (const [constraint, row] of [
+      ['waiting_page', { kind: 'edit', pageId: page.id }], ['waiting_page', { kind: 'rename', pageId: page.id }],
+      ['waiting_address', { kind: 'create', name: 'reef' }],
+    ] as const) {
+      const first = await add(row)
+      await expect(add(row)).rejects.toEqual(violates(constraint))
+      await one.db.update(schema.waitingChanges).set({ status: 'declined' }).where(eq(schema.waitingChanges.id, first.id))
+      await add(row)
+    }
+    await add({ kind: 'upload', name: 'reef.png' })
+    await expect(add({ kind: 'replace', name: 'reef.png' })).rejects.toEqual(violates('waiting_image'))
+  })
+
+  test('everything for moderation goes with its wiki', async () => {
+    const { wiki, author, page, file } = await place('gone')
+    const [revert] = await one.db.insert(schema.reverts).values({ wikiId: wiki.id, targetId: author.id, actorId: author.id, until: new Date() }).returning()
+    const [change] = await one.db.insert(schema.waitingChanges).values({ wikiId: wiki.id, authorId: author.id, kind: 'edit', pageId: page.id, revertId: revert!.id }).returning()
+    for (const item of [{ pageId: page.id }, { fileId: file.id }, { changeId: change!.id }]) await one.db.insert(schema.revertItems).values({ revertId: revert!.id, result: 'reverted', ...item })
+    await one.db.update(schema.revisions).set({ revertId: revert!.id, approvedBy: author.id }).where(eq(schema.revisions.pageId, page.id))
+    await one.db.insert(schema.reports).values({ wikiId: wiki.id, toOperator: false, pageId: page.id, text: 'x' })
+    await one.db.insert(schema.blocks).values({ wikiId: wiki.id, accountId: author.id, reason: 'x', blockedBy: author.id })
+    await one.db.insert(schema.pageWords).values({ pageId: page.id, contentId: page.contentId, words: `'reef':1A` })
+    await one.db.delete(schema.wikis).where(eq(schema.wikis.id, wiki.id))
+    const { reverts, waitingChanges, revertItems, reports, blocks } = schema
+    for (const table of [reverts, waitingChanges, reports, blocks]) expect(await one.db.select().from(table).where(eq(table.wikiId, wiki.id))).toEqual([])
+    expect(await one.db.select().from(revertItems)).toEqual([])
+    expect(await one.db.select().from(schema.pageWords)).toEqual([])
+  })
+
+  /** A wiki with an author, a page and an image. */
+  async function place(name: string) {
+    const [author] = await one.db.insert(schema.accounts).values(account(name)).returning()
+    const [wiki] = await one.db.insert(schema.wikis).values({ address: name, name, joinPolicy: 'request', permissions: {}, status: 'active' }).returning()
+    const contentId = randomUUID()
+    const [page] = await one.db.insert(schema.pages).values({ wikiId: wiki!.id, category: '', name: 'tides', contentId, revision: 1 }).returning()
+    await one.db.insert(schema.pageContents).values({ id: contentId, pageId: page!.id, title: 'Tides', tags: [], license: 'cc-by-sa-4.0', document: { version: 1, children: [] } })
+    await one.db.insert(schema.revisions).values({ wikiId: wiki!.id, pageId: page!.id, number: 1, kind: 'create', contentId, category: '', name: 'tides', authorId: author!.id, summary: '' })
+    const [file] = await one.db.insert(schema.files).values({ wikiId: wiki!.id, name: 'reef.png', description: '', version: 1 }).returning()
+    return { author: author!, wiki: wiki!, page: page!, file: file! }
+  }
+
+  test('older databases learn which versions are deleted and how images were described', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'wikistead-migrations-'))
+    const old = await createTestDatabase({ bare: true })
+    try {
+      await cp(join(import.meta.dirname, '../migrations'), folder, { recursive: true })
+      const journal = join(folder, 'meta/_journal.json')
+      const all = JSON.parse(await readFile(journal, 'utf8'))
+      await writeFile(journal, JSON.stringify({ ...all, entries: all.entries.slice(0, 5) }))
+      await migrate(old.db, folder)
+      await old.db.execute(sql.raw(`
+        insert into accounts (id, username, email, password_hash) values ('${ID(1)}', 'ana', 'ana@example.org', 'x');
+        insert into wikis (id, address, name, join_policy, permissions, status) values ('${ID(2)}', 'old', 'Old', 'request', '{}', 'active');
+        insert into pages (id, wiki_id, category, name, content_id, revision, deleted_at) values ('${ID(3)}', '${ID(2)}', '', 'tides', '${ID(4)}', 2, now());
+        insert into page_contents (id, page_id, title, tags, document, license) values ('${ID(4)}', '${ID(3)}', 'Tides', '{}', '{}', 'cc-by-sa-4.0');
+        insert into revisions (wiki_id, page_id, number, kind, content_id, category, name, author_id, summary) values
+          ('${ID(2)}', '${ID(3)}', 1, 'create', '${ID(4)}', '', 'tides', '${ID(1)}', ''), ('${ID(2)}', '${ID(3)}', 2, 'delete', '${ID(4)}', '', 'tides', '${ID(1)}', '');
+        insert into files (id, wiki_id, name, description, version, deleted_at) values ('${ID(5)}', '${ID(2)}', 'reef.png', 'A reef', 2, now());
+        insert into file_versions (wiki_id, file_id, number, kind, author_id, path, type, width, height, bytes, stored_bytes) values
+          ('${ID(2)}', '${ID(5)}', 1, 'upload', '${ID(1)}', 'x', 'png', 1, 1, 1, 1), ('${ID(2)}', '${ID(5)}', 2, 'delete', '${ID(1)}', 'x', 'png', 1, 1, 1, 0);
+      `))
+      await migrate(old.db)
+      expect(await old.db.select({ deleted: schema.revisions.deleted }).from(schema.revisions).orderBy(schema.revisions.number)).toEqual([{ deleted: false }, { deleted: true }])
+      expect(await old.db.select({ deleted: schema.fileVersions.deleted, description: schema.fileVersions.description }).from(schema.fileVersions).orderBy(schema.fileVersions.number))
+        .toEqual([{ deleted: false, description: 'A reef' }, { deleted: true, description: 'A reef' }])
+      expect((await old.db.select({ approvals: schema.wikis.approvals }).from(schema.wikis))).toEqual([{ approvals: 3 }])
+    } finally {
+      await old.close()
+      await rm(folder, { recursive: true })
+    }
+  })
 })
+
+const ID = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`
