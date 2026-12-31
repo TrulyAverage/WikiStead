@@ -52,6 +52,7 @@
     <p>{error.details?.reason ? `The people who run this website suspended it. Reason: ${error.details.reason}` : 'The people who run this website suspended it.'}</p>
   {:else if error?.code === 'blocked'}
     <p>{error.message}</p>
+    <a class="button quiet" href="/-/report">Report this wiki</a>
   {:else if error?.code === 'no-page'}
     {#if error.details?.mayCreate}
       <a class="button" href={encodeURI(`/-/edit/${error.details.page}`)}>Create this page</a>

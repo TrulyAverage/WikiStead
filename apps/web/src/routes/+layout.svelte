@@ -32,7 +32,9 @@
       {#if counts}
         <Menu label={numbered('Moderate', counts.waiting + counts.reports)}>
           <li><a href="/-/waiting" aria-current={current('/-/waiting')}>{numbered('Waiting', counts.waiting)}</a></li>
+          <li><a href="/-/reports" aria-current={current('/-/reports')}>{numbered('Reports', counts.reports)}</a></li>
           <li><a href="/-/blocks" aria-current={current('/-/blocks')}>Blocked people</a></li>
+          <li><a href="/-/log" aria-current={current('/-/log')}>Log</a></li>
         </Menu>
       {:else if wiki.standing?.waits}
         <a href="/-/waiting" aria-current={current('/-/waiting')}>Your changes</a>
@@ -83,6 +85,7 @@
 
 <footer>
   {#if wiki && !data.singleWiki}<a href={data.siteUrl}>Hosted on WikiStead</a>{/if}
+  {#if wiki}<a href="/-/report">Report this wiki</a>{/if}
   <a href={data.sourceUrl}>Source code</a>
 </footer>
 

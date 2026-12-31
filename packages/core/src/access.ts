@@ -1,6 +1,7 @@
 import { type Queries, schema } from '@wikistead/db'
 import { and, eq, gt, isNull, or, type SQL, sql } from 'drizzle-orm'
 import type { Actor } from './context.ts'
+import type { LogAction } from './log-actions.ts'
 import { type Action, can, type MemberRole, type Permissions, type Role, ROLES } from './permissions.ts'
 import { Problem } from './problem.ts'
 
@@ -140,8 +141,9 @@ export async function enter(
 
 export const pending = () => new Problem('wiki-pending', 'This wiki is waiting for approval.')
 
+/** Writes down what someone did. Without a wiki, it concerns the installation. */
 export async function writeLog(
-  queries: Queries, entry: { wikiId: string; actor: Actor; action: string; targetId?: string; details?: Record<string, unknown>; at: Date },
+  queries: Queries, entry: { wikiId: string | null; actor: Actor; action: LogAction; targetId?: string; details?: Record<string, unknown>; at: Date },
 ): Promise<void> {
   const { wikiId, actor, action, targetId, details, at } = entry
   await queries.insert(moderationLog).values({ wikiId, actorId: actor.accountId, action, targetId, details, createdAt: at })

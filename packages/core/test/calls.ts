@@ -47,6 +47,11 @@ export const CHANGES: Call[] = [
   ['reverts.preview', (core, actor, { wikiId, member }) => core.reverts.preview(actor, wikiId, member.accountId, { since: null, until: null })],
   ['reverts.revert', (core, actor, { wikiId, member }) => core.reverts.revert(actor, wikiId, member.accountId, { since: null, until: null })],
   ['reverts.list', (core, actor, { wikiId, member }) => core.reverts.list(actor, wikiId, member.accountId)],
+  ['log.list', (core, actor, { wikiId }) => core.log.list(actor, wikiId, {})],
+  ['reports.send', (core, actor, { wikiId, page }) => core.reports.send(actor, wikiId, { about: { page }, text: 'x', ip: '10.1.1.1' })],
+  ['reports.list', (core, actor, { wikiId }) => core.reports.list(actor, wikiId, {})],
+  ['reports.settle', (core, actor, { wikiId, page }) => core.reports.settle(actor, wikiId, [page], '')],
+  ['blocks.list', (core, actor, { wikiId }) => core.blocks.list(actor, wikiId)],
   ['blocks.unblock', (core, actor, { wikiId, member }) => core.blocks.unblock(actor, wikiId, member.accountId)],
 ]
 
@@ -68,6 +73,7 @@ export const READS: Call[] = [
   ['files.versions', (core, actor, { file }) => core.files.versions(actor, file)],
   ['files.resolve', (core, actor, { wikiId }) => core.files.resolve(actor, wikiId, ['a.png'])],
   ['people.find', (core, actor, { wikiId, member }) => core.people.find(actor, wikiId, member.username)],
+  ['moderation.counts', (core, actor, { wikiId }) => core.moderation.counts(actor, wikiId)],
   ['members.list', (core, actor, { wikiId }) => core.members.list(actor, wikiId, {})],
 ]
 

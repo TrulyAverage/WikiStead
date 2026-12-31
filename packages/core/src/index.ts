@@ -12,6 +12,8 @@ import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
 import { createOperator, frontPage } from './operator.ts'
 import { createModeration } from './moderation.ts'
+import { createLog } from './log.ts'
+import { createReports } from './reports.ts'
 import { createReverts } from './reverts.ts'
 import { createPeople } from './people.ts'
 import type { PageName } from './page-names.ts'
@@ -33,6 +35,9 @@ export * from './permissions.ts'
 export { excerptOf, imageName, imagesOf, linksOf, pageOfLink } from './content.ts'
 export { diskStore, type FileStore } from './file-store.ts'
 export { type FileEventKind, type FileVersion, type FileView } from './files.ts'
+export type { LogEntry, LogFilter } from './log.ts'
+export { LOG_ACTIONS, LOG_GROUPS, type LogAction, type LogGroup } from './log-actions.ts'
+export type { ReportFilter, ReportGroup, ReportSubject } from './reports.ts'
 export type { Profile } from './people.ts'
 export type { LeftReason, RevertCounts, RevertItem, RevertPreview, RevertRange, RevertSummary, RevertView } from './reverts.ts'
 export type { Change, ChangeFilter, FileChange, PageChange, RevisionView, WaitingItem } from './history.ts'
@@ -73,6 +78,8 @@ export function createCore(options: CoreOptions) {
   const waiting = createWaiting(context, saving, reading, addresses)
   const history = createHistory(context, reading, waiting)
   const reverts = createReverts(context)
+  const people = createPeople(context, history, reverts)
+  const reports = createReports(context, people)
 
   return {
     accounts: createAccounts(context),
@@ -83,11 +90,13 @@ export function createCore(options: CoreOptions) {
     pages,
     waiting,
     history,
-    people: createPeople(context, history, reverts),
+    people,
+    log: createLog(context),
+    reports,
     moderation: createModeration(context),
     reverts,
     files,
-    operator: createOperator(context),
+    operator: createOperator(context, reports),
     frontPage: () => frontPage(context),
 
     /** Which pages exist and where images are, for the editor. What someone may not see is left out. */

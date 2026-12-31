@@ -54,3 +54,13 @@ export function checkLine(field: string, value: string, { min, max }: { min: num
   if (/[\r\n]/.test(text) || hasForbiddenCharacters(text)) throw invalid(field, 'This contains characters that cannot be shown.')
   return text
 }
+
+/** Checks a longer text, in which line breaks are welcome. */
+export function checkText(field: string, value: string, { min, max }: { min: number; max: number }): string {
+  const text = value.replace(/\r\n?/g, '\n').normalize('NFC').trim()
+  if (hasForbiddenCharacters(text.replace(/[\n\t]/g, ''))) throw invalid(field, 'This contains characters that cannot be shown.')
+  const length = [...text].length
+  if (length < min) throw invalid(field, 'Write something here first.')
+  if (length > max) throw invalid(field, `Use at most ${max} characters.`)
+  return text
+}

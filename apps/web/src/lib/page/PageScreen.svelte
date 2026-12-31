@@ -5,6 +5,7 @@
   import Menu from '#lib/look/Menu.svelte'
   import { LICENSE_NAMES } from '#lib/licenses.ts'
   import Notice from '#lib/look/Notice.svelte'
+  import { formatPageName } from '@wikistead/core/page-names'
   import { nameOf, pagePath, toolPath } from '#lib/page-path.ts'
   import { submit } from '#lib/submit.ts'
   import PageBody from './PageBody.svelte'
@@ -92,6 +93,7 @@
       {#if page.licenses.length > 1}
         <p>Text from other versions: {#each page.licenses.slice(1) as license, index (license)}{index > 0 ? ', ' : ''}{@render terms(license)}{/each}</p>
       {/if}
+      <p><a href="/-/report?page={encodeURIComponent(formatPageName(page))}">Report this page</a></p>
     </footer>
   </article>
   {@render after?.()}

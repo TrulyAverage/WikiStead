@@ -4,6 +4,7 @@ import { noWiki, requireOperator } from './access.ts'
 import type { Actor, Context } from './context.ts'
 import { discardFiles } from './file-removal.ts'
 import { invalid, Problem } from './problem.ts'
+import type { createReports } from './reports.ts'
 import type { Lettering } from './wikis.ts'
 
 const { accounts, files, wikis } = schema
@@ -11,7 +12,7 @@ const { accounts, files, wikis } = schema
 export const FRONT_PAGE_SIZE = 10
 
 /** Tasks of the people who run an installation. They have no special rights on wikis they have not joined. */
-export function createOperator(context: Context) {
+export function createOperator(context: Context, reports: ReturnType<typeof createReports>) {
   const { db } = context
 
   return {
@@ -20,6 +21,10 @@ export function createOperator(context: Context) {
       const changed = await db.update(accounts).set({ isOperator: operator }).where(eq(accounts.username, username.trim().toLowerCase())).returning()
       if (changed.length === 0) throw new Problem('no-account', `There is no account named "${username}".`)
     },
+
+    /** Reports about wikis. */
+    reports: reports.listForOperators,
+    settleReports: reports.settleForOperators,
 
     async pending(actor: Actor | null): Promise<{ id: string; address: string; name: string; createdBy: string | null; createdAt: Date }[]> {
       requireOperator(actor)

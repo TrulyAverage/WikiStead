@@ -58,6 +58,5 @@
 <style>
   form { margin-top: 36px; padding-top: 20px; border-top: 2px solid var(--ink); }
   form h2 { margin-top: 0; }
-  .check { display: flex; gap: 10px; align-items: center; font-weight: 650; cursor: pointer; }
-  .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--red); }
+  .check { font-weight: 650; }
 </style>

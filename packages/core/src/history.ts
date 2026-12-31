@@ -1,9 +1,10 @@
 import { schema } from '@wikistead/db'
-import { and, type Column, desc, eq, isNotNull, isNull, lt, or, type SQL, sql } from 'drizzle-orm'
+import { and, type Column, desc, eq, isNotNull, isNull, lt, or, sql } from 'drizzle-orm'
 import { enter, type Entry, holdPerson, requireVerified, writeLog } from './access.ts'
 import { checkSummary } from './content.ts'
 import type { Actor, Context } from './context.ts'
 import { type FileEventKind, visibleFiles } from './files.ts'
+import { cursorOf, olderThan } from './cursors.ts'
 import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
 import { categoryOfPage, enterPage, pagesOpenFor } from './page-access.ts'
@@ -81,14 +82,6 @@ function show(row: { revision: typeof revisions.$inferSelect; author: Person; ap
 }
 
 const stateIs = (approvedBy: Column, { state }: ChangeFilter) => (state === 'approved' ? isNotNull(approvedBy) : state === 'direct' ? isNull(approvedBy) : undefined)
-
-const CURSOR = /^(\d{1,15})_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
-export const cursorOf = (at: Date, id: string) => `${at.getTime()}_${id}`
-/** The condition that something is older than the last entry of the part before. */
-export function olderThan(at: Column, id: Column, cursor: string | undefined): SQL | undefined {
-  const [, time, last] = CURSOR.exec(cursor ?? '') ?? []
-  return last ? sql`(${at}, ${id}) < (${new Date(Number(time)).toISOString()}::timestamptz, ${last}::uuid)` : undefined
-}
 
 export function createHistory(context: Context, heavy: Heavy, waiting: ReturnType<typeof createWaiting>) {
   const { db } = context
@@ -197,7 +190,7 @@ export function createHistory(context: Context, heavy: Heavy, waiting: ReturnTyp
           filter.category === undefined ? undefined : eq(pages.category, filter.category),
           stateIs(revisions.approvedBy, filter), olderThan(revisions.createdAt, revisions.id, filter.before),
         ))
-        .orderBy(desc(revisions.createdAt), desc(revisions.id)).limit(PART + 1)
+        .orderBy(desc(sql`date_trunc('milliseconds', ${revisions.createdAt})`), desc(revisions.id)).limit(PART + 1)
       const events = await fileChanges(entry, filter)
       const all = [
         ...rows.map((row) => ({ id: row.revision.id, at: row.revision.createdAt, row })),
@@ -236,7 +229,7 @@ export function createHistory(context: Context, heavy: Heavy, waiting: ReturnTyp
         filter.category === undefined ? undefined : eq(sql`coalesce(${pages.category}, '')`, filter.category),
         stateIs(fileVersions.approvedBy, filter), olderThan(fileVersions.createdAt, fileVersions.id, filter.before),
       ))
-      .orderBy(desc(fileVersions.createdAt), desc(fileVersions.id)).limit(PART + 1)
+      .orderBy(desc(sql`date_trunc('milliseconds', ${fileVersions.createdAt})`), desc(fileVersions.id)).limit(PART + 1)
     return rows.map(({ version, author, approver, file, page }) => ({
       on: 'file', id: version.id, kind: version.kind, author: authorOf(author), at: version.createdAt,
       approvedBy: moderates && approver ? authorOf(approver) : null,

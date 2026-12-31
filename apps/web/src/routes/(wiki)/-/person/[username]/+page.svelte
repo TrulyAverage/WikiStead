@@ -58,6 +58,7 @@
   {#if data.changes.length === 0}<p>There are none you can see.</p>{/if}
   <ChangeList changes={data.changes} />
   {#if data.more}<a class="button quiet" href="/-/changes?person={name}">All changes</a>{/if}
+  {#if !person.deleted && data.person?.username !== person.username}<p><a href="/-/report?person={name}">Report this person</a></p>{/if}
 </div>
 
 <style>

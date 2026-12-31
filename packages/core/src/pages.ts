@@ -227,7 +227,10 @@ export function createPages(context: Context, heavy: Heavy) {
       const person = requireVerified(actor)
       await changeAs(context, person, wiki.id, async (tx) => {
         await requireStanding(tx, await enterPage(tx, actor, pageId, 'rename'), person.accountId)
-        await tx.delete(redirects).where(and(redirectIs(wiki.id, address), eq(redirects.pageId, pageId)))
+        const { page } = await enterPage(tx, actor, pageId, 'rename')
+        const removed = await tx.delete(redirects).where(and(redirectIs(wiki.id, address), eq(redirects.pageId, pageId))).returning()
+        // Reverting cannot bring it back, so moderators have to be able to find out.
+        if (removed.length > 0) await writeLog(tx, { wikiId: wiki.id, actor: person, action: 'old-address-removed', details: { page: formatPageName(page), pageId, address: formatPageName(address) }, at: context.now() })
       })
     },
 

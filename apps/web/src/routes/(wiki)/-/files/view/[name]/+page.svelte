@@ -25,6 +25,7 @@
     {file.width} × {file.height}, {size(file.bytes)}, added by <Author author={file.uploadedBy} /> on <When date={file.at} /> UTC.
     {#if file.page}Belongs to the page <a href={pagePath(file.page)}>{nameOf(file.page)}</a>.{/if}
   </p>
+  <p><a href="/-/report?image={encodeURIComponent(file.name)}">Report this image</a></p>
   <div>
     <p class="label">To show it on a page, write:</p>
     <code>{data.markup}</code>

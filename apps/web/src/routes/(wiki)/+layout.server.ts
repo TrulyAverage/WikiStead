@@ -8,7 +8,7 @@ import type { LayoutServerLoad } from './$types'
  * People can ask to join a wiki they cannot read, or leave it, and single pages of it can be open to them. These
  * screens check for themselves what to show, and show nothing about the wiki.
  */
-const WITHOUT_WIKI = /\/(join|leave|upload|waiting\/\[id\]|files\/view\/\[name\]|(.*\/)?\[\[?page\]?\](\/.*)?)$/
+const WITHOUT_WIKI = /\/(join|leave|report|upload|waiting\/\[id\]|files\/view\/\[name\]|(.*\/)?\[\[?page\]?\](\/.*)?)$/
 
 export const load: LayoutServerLoad = async (event) => {
   const { place } = event.locals
