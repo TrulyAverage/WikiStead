@@ -11,7 +11,7 @@ import { DELETED_FOR } from './removal.ts'
 import { isNew } from './revise.ts'
 import { invalid, Problem } from './problem.ts'
 import { type Standing, standingOf } from './standing.ts'
-import { addFirstTheme, type Look, lookFor } from './themes.ts'
+import { addFirstTheme, type Look, chooseLook } from './themes.ts'
 
 const { accounts, blocks, members, wikis } = schema
 
@@ -189,7 +189,7 @@ export function createWikis(context: Context) {
       return {
         ...refOf(wiki), name, description, lettering, joinPolicy, role, member, block,
         standing: actor ? await standingOf(db, wiki, role, actor.accountId) : null,
-        look: await lookFor(db, { wiki, role }, { category: '', theme: null }),
+        look: (await chooseLook(db, { wiki, role }, { category: '', theme: null })).look,
         requested: !member && await hasRequested(db, wiki, actor),
         can: Object.fromEntries(ACTIONS.map((action) => [action, can(role, action, wiki.permissions)])) as Record<Action, boolean>,
       }

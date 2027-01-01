@@ -14,6 +14,7 @@
   let { conflict, draft, result, enhance }: Props = $props()
 
   const by = $derived(conflict.by!.name)
+  const themes = $derived(conflict.theme !== null && typeof conflict.theme === 'object' ? conflict.theme : null)
   const titles = $derived(typeof conflict.title === 'string' ? null : conflict.title)
 </script>
 
@@ -29,6 +30,8 @@
   <input type="hidden" name="tags" value={conflict.tags}>
   <input type="hidden" name="title" value={titles ? titles.mine : conflict.title}>
   {#if titles}<input type="hidden" name="title-theirs" value={titles.theirs}>{/if}
+  <input type="hidden" name="theme" value={themes ? themes.mine.id ?? '' : conflict.theme ?? ''}>
+  {#if themes}<input type="hidden" name="theme-theirs" value={themes.theirs.id ?? ''}>{/if}
   {#each conflict.parts as part, index (index)}<input type="hidden" name="part-{index}" value={part.source}>{/each}
   <Differences {conflict} mine={{ heading: 'Your version', keep: 'Keep mine', removed: 'Nothing. You removed it.' }}
     theirs={{ heading: `Version by ${by}`, keep: 'Keep theirs', removed: `Nothing. ${by} removed it.` }} />

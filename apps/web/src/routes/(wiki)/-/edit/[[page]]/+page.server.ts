@@ -12,7 +12,14 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
 export const load: PageServerLoad = async (event) => {
   const wiki = await openWiki(event)
-  return { license: (await currentWiki(event)).license, standing: wiki?.standing ?? null, ...await loadDraft(event) }
+  const rest = await loadDraft(event)
+  return { license: (await currentWiki(event)).license, standing: wiki?.standing ?? null, themes: wiki && await themesFor(event, rest.draft), ...rest }
+}
+
+/** The themes to choose from, and what the page looks like without one of its own. */
+async function themesFor(event: RequestEvent, draft: Draft | null) {
+  const category = parsePageName(draft?.address || event.params.page || '')?.category ?? ''
+  return core.themes.choices(event.locals.actor, (await currentWiki(event)).id, { category, theme: draft?.theme || null })
 }
 
 async function loadDraft(event: RequestEvent) {
@@ -20,7 +27,7 @@ async function loadDraft(event: RequestEvent) {
   // The form shows what was sent. Whatever happened to the page or the session since, that text must stay on the screen.
   if (event.request.method === 'POST') return { signIn, draft: null, mayUpload: false }
   const actor = requireActor(event)
-  const empty: Draft = { pageId: '', base: '', own: '', address: '', title: '', text: '', tags: '', summary: '' }
+  const empty: Draft = { pageId: '', base: '', own: '', address: '', title: '', text: '', tags: '', theme: '', summary: '' }
   if (event.params.page === undefined) {
     const wiki = await core.wikis.open(actor, (await currentWiki(event)).id)
     if (!wiki.can.create && !wiki.block) error(403, { message: 'You may not create pages on this wiki.', code: 'not-allowed' })
@@ -32,12 +39,12 @@ async function loadDraft(event: RequestEvent) {
   if (declined && UUID.test(declined)) {
     const change = await core.waiting.read(actor, declined)
     if (change.own && change.content) {
-      const { title, tags, document } = change.content
+      const { title, tags, theme, document } = change.content
       return {
         signIn, mayUpload: (await openWiki(event))?.can.upload ?? false,
         draft: {
           pageId: change.page?.id ?? '', base: String(change.base ?? ''), own: writeSeen(change), address: formatPageName(change.to ?? change.page!), title,
-          text: serializeMarkup(document, coreRegistry), tags: tags.join(', '), summary: change.summary,
+          text: serializeMarkup(document, coreRegistry), tags: tags.join(', '), theme: theme ?? '', summary: change.summary,
         },
       }
     }
@@ -45,10 +52,10 @@ async function loadDraft(event: RequestEvent) {
   const found = await core.pages.find(actor, (await currentWiki(event)).id, address)
   if (found.kind === 'redirect') redirect(302, toolPath('edit', found.to))
   if (found.kind === 'waiting') {
-    const { title, tags, document, ...change } = found.change
+    const { title, tags, theme, document, ...change } = found.change
     return {
       signIn, mayUpload: (await openWiki(event))?.can.upload ?? false,
-      draft: { ...empty, own: writeSeen(change), address: formatPageName(address), title, text: serializeMarkup(document, coreRegistry), tags: tags.join(', ') },
+      draft: { ...empty, own: writeSeen(change), address: formatPageName(address), title, text: serializeMarkup(document, coreRegistry), tags: tags.join(', '), theme: theme ?? '' },
     }
   }
   if (found.kind === 'missing') {
@@ -59,7 +66,7 @@ async function loadDraft(event: RequestEvent) {
   const { page } = found
   if (!page.can.edit && !await isBlocked(event)) error(403, { message: 'You may not edit this page.', code: 'not-allowed' })
   const own = page.waiting.find(({ kind }) => kind === 'edit')
-  const draft = { ...empty, pageId: page.id, base: String(own?.base ?? page.revision), own: own ? writeSeen(own) : '', address: formatPageName(address), title: page.title, text: serializeMarkup(page.document, coreRegistry), tags: page.tags.join(', ') }
+  const draft = { ...empty, pageId: page.id, base: String(own?.base ?? page.revision), own: own ? writeSeen(own) : '', address: formatPageName(address), title: page.title, text: serializeMarkup(page.document, coreRegistry), tags: page.tags.join(', '), theme: page.theme ?? '' }
   return { signIn, draft, mayUpload: page.can.upload }
 }
 

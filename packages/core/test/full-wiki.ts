@@ -47,7 +47,7 @@ export async function buildFullWiki(world: World, address = 'skerry'): Promise<F
   const markup = parseMarkup(await readFile(new URL('../../../examples/tour.md', import.meta.url), 'utf8'), coreRegistry)
   if (!markup.ok) throw new Error('The example cannot be read.')
   next()
-  const tour = (await core.pages.create(ana, wikiId, at('tour'), { title: 'A tour 🏝️', tags: ['first-steps', 'guide'], summary: 'Everything', document: markup.document as PageDocument })).id
+  const tour = (await core.pages.create(ana, wikiId, at('tour'), { title: 'A tour 🏝️', tags: ['first-steps', 'guide'], theme: null, summary: 'Everything', document: markup.document as PageDocument })).id
   await create(zed, 'guide:مرحبا', 'أهلا', { title: 'مرحبا بكم', tags: ['عربي'] })
   await create(zed, '潮の満ち引き', '満潮', { title: '潮の満ち引き' })
   await create(zed, 'con', 'A name Windows does not allow.')

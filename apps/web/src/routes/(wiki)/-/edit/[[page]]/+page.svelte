@@ -9,6 +9,7 @@
   import type { Found } from '#lib/edit/check.ts'
   import PreviewFrame from '#lib/edit/PreviewFrame.svelte'
   import Problems from '#lib/edit/Problems.svelte'
+  import ThemeField from '#lib/edit/ThemeField.svelte'
   import Toolbar from '#lib/edit/Toolbar.svelte'
   import { type Mode, Writing } from '#lib/edit/writing.svelte.ts'
   import { LICENSE_NAMES } from '#lib/licenses.ts'
@@ -26,13 +27,13 @@
   interface Preview { html: string; css: string; title: string; undescribed: number }
   const result = $derived(form as FormResult | null)
   const sent = () => (result?.values ?? result?.done?.values) as Draft | undefined
-  const empty: Draft = { pageId: '', base: '', own: '', address: '', title: '', text: '', tags: '', summary: '' }
+  const empty: Draft = { pageId: '', base: '', own: '', address: '', title: '', text: '', tags: '', theme: '', summary: '' }
 
   let draft: Draft = $state(untrack(() => ({ ...empty, ...data.draft, ...sent() })))
   const existing = $derived(draft.pageId !== '')
   /** What the server had when this screen was opened. */
   const original: Draft = untrack(() => ({ ...empty, ...data.draft }))
-  const same = (a: Draft, b: Draft) => (['address', 'title', 'text', 'tags', 'summary'] as const).every((name) => a[name] === b[name])
+  const same = (a: Draft, b: Draft) => (['address', 'title', 'text', 'tags', 'theme', 'summary'] as const).every((name) => (a[name] ?? '') === (b[name] ?? ''))
 
   const writing = new Writing({
     changed: edited, pick, image: (file) => images?.open(file), title: () => void panel?.show('title'), note: () => void panel?.show('note'), link: () => link?.open(),
@@ -75,7 +76,8 @@
   const current = (): Draft => ({ ...$state.snapshot(draft), text: writing.mode ? writing.text() : draft.text })
 
   function put(values: Draft): void {
-    draft = { ...values }
+    // What a browser kept from before there were themes has none.
+    draft = { ...empty, ...values }
     void writing.put(values.text)
   }
 
@@ -217,7 +219,7 @@
         <p>You are signed out. Your text is still here. <a href={data.signIn} target="_blank">Sign in in a new tab</a>, then come back and save again.</p>
       </div>
     {:else}
-      <Problem {result} fields={['address', 'title', 'tags', 'summary']} />
+      <Problem {result} fields={['address', 'title', 'tags', 'theme', 'summary']} />
     {/if}
     {#if result?.done?.resolved}<Notice status><p>This is the text with your choices. Look it over, then save it.</p></Notice>{/if}
 
@@ -273,6 +275,8 @@
       <Field label="Tags" name="tags" bind:value={draft.tags} {result} autocomplete="off" help="Separate them with commas." />
       <Field label="What you changed" name="summary" bind:value={draft.summary} {result} maxlength={300} autocomplete="off" help="One line for the history. You can leave it empty." />
     </div>
+    {#if data.themes}<ThemeField bind:value={draft.theme} offers={data.themes.themes} usual={data.themes.usual} {result} />
+    {:else}<input type="hidden" name="theme" value={draft.theme}>{/if}
     <p class="help">
       {#if terms.url}By saving, you agree that others may use your text under <a href={terms.url} target="_blank" rel="license">{terms.name}</a>.
       {:else}By saving, you let this wiki show your text. Apart from that, you keep all rights to it.{/if}

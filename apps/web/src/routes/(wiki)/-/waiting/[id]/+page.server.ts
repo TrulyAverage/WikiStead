@@ -41,7 +41,8 @@ async function goOn(event: RequestEvent, done: 'approved' | 'declined', before: 
 function readPicks(field: Fields) {
   if (!field('revision')) return undefined
   const parts = field('conflicts').split(',').filter(Boolean).map((index) => field(`choice-${index}`) as PickedPart)
-  return { title: (field('title-choice') || undefined) as 'mine' | 'theirs' | undefined, parts, revision: Number(field('revision')) }
+  const side = (name: string) => (field(name) || undefined) as 'mine' | 'theirs' | undefined
+  return { title: side('title-choice'), theme: side('theme-choice'), parts, revision: Number(field('revision')) }
 }
 
 export const actions: Actions = {

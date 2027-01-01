@@ -10,12 +10,13 @@ const text = (value: string, ...marks: ('bold' | 'italic')[]): PageNode =>
   ({ type: 'text', text: value, ...(marks.length && { marks: marks.map((type) => ({ type })) }) })
 const p = (value: string): ElementNode => ({ type: 'paragraph', children: [text(value)] })
 const page = (children: (string | ElementNode)[], more: Partial<Content> = {}): Content =>
-  ({ title: 'Tides', tags: [], document: { version: 1, children: children.map((child) => typeof child === 'string' ? p(child) : child) }, ...more })
+  ({ title: 'Tides', tags: [], theme: null, document: { version: 1, children: children.map((child) => typeof child === 'string' ? p(child) : child) }, ...more })
 const settled = (...values: string[]) => ({ kind: 'settled', elements: values.map(p) })
 
 const contents = fc.record({
   title: fc.constantFrom('Tides', 'Moon'),
   tags: fc.subarray(['a', 'b', 'c']),
+  theme: fc.constantFrom(null, 'a', 'b'),
   document: arbitraryDocument(coreRegistry).map((document) => normalizeDocument(document, coreRegistry)),
 })
 
@@ -59,7 +60,9 @@ describe('merging', () => {
     expect(mergeContents(start, page(['1'], { tags: ['b', 'c'], title: 'Moon' }), page(['1'], { tags: ['a', 'b', 'd'] })))
       .toEqual({ ok: true, content: page(['1'], { tags: ['b', 'c', 'd'], title: 'Moon' }) })
     expect(mergeContents(start, page(['1'], { title: 'Moon' }), page(['2'], { title: 'Sun' })))
-      .toEqual({ ok: false, title: { mine: 'Moon', theirs: 'Sun' }, tags: [], parts: [settled('2')] })
+      .toEqual({ ok: false, title: { mine: 'Moon', theirs: 'Sun' }, tags: [], theme: null, parts: [settled('2')] })
+    expect(mergeContents(start, page(['1'], { theme: 'a' }), page(['2'], { tags: start.tags }))).toMatchObject({ ok: true, content: { theme: 'a' } })
+    expect(mergeContents(start, page(['1'], { theme: 'a', tags: start.tags }), page(['2'], { theme: 'b', tags: start.tags }))).toMatchObject({ ok: false, theme: { mine: 'a', theirs: 'b' }, parts: [settled('2')] })
   })
 
   test('the order of stored keys does not matter', () => {
@@ -119,6 +122,7 @@ describe('comparing', () => {
     )).toEqual({
       title: { before: 'Tides', after: 'The tides' },
       tags: { added: ['c'], removed: ['a'] },
+      theme: null,
       rows: [
         { kind: 'same', count: 1 },
         { kind: 'changed', label: 'Box', settings: [{ label: 'Color', before: 'red', after: 'teal' }], words: [], formatting: false },

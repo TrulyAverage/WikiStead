@@ -340,8 +340,9 @@ function readSame(fields: Fields, own: Set<number>): number {
 function readContent(fields: Fields): ArchiveContent {
   const tags = get(fields, 'tags')
   if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string')) throw new Flaw('This is not a list of texts.', 'tags')
-  const input = { title: readText(fields, 'title'), tags, document: get(fields, 'document') as PageDocument }
-  return { ...check('document', () => checkContent(input)), license: readChoice(fields, 'license', LICENSES), hidden: readFlag(fields, 'hidden') }
+  const input = { title: readText(fields, 'title'), tags, theme: null, document: get(fields, 'document') as PageDocument }
+  const { theme: _, ...content } = check('document', () => checkContent(input))
+  return { ...content, license: readChoice(fields, 'license', LICENSES), hidden: readFlag(fields, 'hidden') }
 }
 
 function readImage(fields: Fields, index: number, now: Date, someone: Someone, pageOf: Someone): ArchiveImage {

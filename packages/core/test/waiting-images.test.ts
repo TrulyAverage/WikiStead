@@ -45,7 +45,7 @@ const resolve = async (actor: Actor | null, name: string, options = {}) => (awai
 const withImages = (...names: string[]) => {
   const result = parseMarkup(names.map((name) => `![x](${name})`).join('\n\n'), coreRegistry)
   if (!result.ok) throw new Error(JSON.stringify(result.problems))
-  return { title: 'Bay', tags: [], summary: '', document: result.document }
+  return { title: 'Bay', tags: [], theme: null, summary: '', document: result.document }
 }
 
 test('a waiting image is shown to its author and moderators only', async () => {

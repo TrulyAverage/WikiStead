@@ -48,3 +48,10 @@ test('stopping finishes what was asked and waits for nothing else', async () => 
   await closed
   expect(Date.now() - before).toBeLessThan(4000)
 })
+
+test('fonts of themes come from here and can be kept', async ({ app }) => {
+  const font = await app.send(`${app.url}/-/fonts/archivo-latin-standard-normal.woff2`)
+  expect(font.status).toBe(200)
+  expect(font.headers).toMatchObject({ 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' })
+  for (const path of ['..%2fpackage.json', 'package.json', 'constructor']) expect((await app.send(`${app.url}/-/fonts/${path}`)).status, path).toBe(404)
+})

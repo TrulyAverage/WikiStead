@@ -10,6 +10,7 @@ import { parseCategory } from './page-names.ts'
 import { can } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { countAttempt } from './rate-limits.ts'
+import type { Comparison, Content, Merge, ThemeRef } from './versions.ts'
 
 const { categories, pageContents, pages, themes, themeVersions, wikis } = schema
 
@@ -34,6 +35,14 @@ export interface ThemeEntry {
   versionId: string
   values: ThemeValues
   usedBy: { wiki: boolean; categories: string[]; pages: number }
+}
+
+/** A theme that someone can choose for a page. */
+export interface ThemeOffer {
+  id: string
+  name: string
+  versionId: string
+  values: ThemeValues
 }
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -61,16 +70,62 @@ export async function findTheme(queries: Queries, wikiId: string, id: string): P
   return theme
 }
 
-/** The theme of a page: its own, or that of its category, or that of the wiki. One that was removed does not count. */
-export async function lookFor(queries: Queries, { wiki, role }: Pick<Entry, 'wiki' | 'role'>, { category, theme }: { category: string; theme: string | null }): Promise<Look> {
+/**
+ * The theme of a page: its own, or that of its category, or that of the wiki. One that was removed does not count.
+ * `theme` is the page's own, as far as the person may know it.
+ */
+export async function chooseLook(
+  queries: Queries, { wiki, role }: Pick<Entry, 'wiki' | 'role'>, { category, theme }: { category: string; theme: string | null },
+): Promise<{ look: Look; theme: string | null; from: 'page' | 'category' | 'wiki' }> {
   const [row] = category === '' ? [] : await queries.select({ id: categories.themeId }).from(categories).where(and(eq(categories.wikiId, wiki.id), eq(categories.name, category)))
-  const wanted = [theme, row?.id, wiki.themeId].filter((id) => typeof id === 'string')
-  const found = wanted.length === 0 ? [] : await queries.select({ id: themes.id, name: themes.name, css: themes.versionId, values: themeVersions.values }).from(themes)
-    .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(and(eq(themes.wikiId, wiki.id), inArray(themes.id, wanted)))
-  const chosen = wanted.map((id) => found.find((theme) => theme.id === id)).find((theme) => theme !== undefined)
+  const wanted = [{ id: theme, from: 'page' as const }, { id: row?.id ?? null, from: 'category' as const }, { id: wiki.themeId, from: 'wiki' as const }]
+  const ids = wanted.flatMap(({ id }) => id ?? [])
+  const found = ids.length === 0 ? [] : await queries.select({ id: themes.id, name: themes.name, css: themes.versionId, values: themeVersions.values }).from(themes)
+    .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(and(eq(themes.wikiId, wiki.id), inArray(themes.id, ids)))
+  const from = wanted.find(({ id }) => found.some((theme) => theme.id === id)) ?? wanted[2]!
+  const chosen = found.find(({ id }) => id === from.id)
   const values = (chosen?.values ?? {}) as ThemeValues
   const known = chosen && can(role, 'view', wiki.permissions)
-  return { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && themeCss(values) !== '' ? chosen.css : null, paper: String(allValues(values).paper) }
+  return {
+    look: { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && themeCss(values) !== '' ? chosen.css : null, paper: String(allValues(values).paper) },
+    theme: known && from.from === 'page' ? chosen.id : null, from: from.from,
+  }
+}
+
+/**
+ * Settles the theme in what someone wants to save. A theme that was removed meanwhile counts as none. One that is kept
+ * for admins can stay on a page, but only they can choose it. `before` is the theme of the version they started from.
+ */
+export async function settleTheme(queries: Queries, { wiki, role }: Pick<Entry, 'wiki' | 'role'>, content: Content, before: string | null): Promise<Content> {
+  if (content.theme === before) return content
+  const found = await queries.select({ id: themes.id, adminsOnly: themes.adminsOnly }).from(themes)
+    .where(and(eq(themes.wikiId, wiki.id), inArray(themes.id, [content.theme, before].filter((id) => id !== null))))
+  const chosen = found.find(({ id }) => id === content.theme)
+  if (chosen?.adminsOnly && !can(role, 'manage', wiki.permissions)) throw invalid('theme', 'Only admins can choose this theme. Choose another one.')
+  // Otherwise saving a page whose theme was removed would count as a change.
+  return { ...content, theme: chosen?.id ?? (found.some(({ id }) => id === before) ? null : before) }
+}
+
+/** A theme, or the two that people have to choose from. */
+export type ThemeChoice = string | null | { mine: ThemeRef; theirs: ThemeRef }
+
+async function namesOf(queries: Queries, { wiki, role }: Pick<Entry, 'wiki' | 'role'>, ids: (string | null)[]): Promise<ThemeRef[]> {
+  const wanted = ids.filter((id) => id !== null)
+  const found = wanted.length === 0 || !can(role, 'view', wiki.permissions) ? [] : await queries.select({ id: themes.id, name: themes.name }).from(themes).where(and(eq(themes.wikiId, wiki.id), inArray(themes.id, wanted)))
+  return ids.map((id) => ({ id, name: found.find((theme) => theme.id === id)?.name ?? null }))
+}
+
+export async function nameChoice(queries: Queries, entry: Pick<Entry, 'wiki' | 'role'>, theme: (Merge & { ok: false })['theme']): Promise<ThemeChoice> {
+  if (theme === null || typeof theme === 'string') return theme
+  const [mine, theirs] = await namesOf(queries, entry, [theme.mine, theme.theirs])
+  return { mine: mine!, theirs: theirs! }
+}
+
+/** Adds the names of the themes to a comparison. */
+export async function nameThemes(queries: Queries, entry: Pick<Entry, 'wiki' | 'role'>, comparison: Comparison): Promise<Comparison> {
+  if (!comparison.theme) return comparison
+  const [before, after] = await namesOf(queries, entry, [comparison.theme.before.id, comparison.theme.after.id])
+  return { ...comparison, theme: { before: before!, after: after! } }
 }
 
 /** Saves what belongs to a category. A category without rules and without a theme needs no row. */
@@ -105,6 +160,24 @@ export function createThemes(context: Context) {
           usedBy: { wiki: wiki.themeId === theme.id, categories: chosen.filter((category) => category.theme === theme.id).map(({ name }) => name).sort(), pages: own.find((row) => row.theme === theme.id)?.pages ?? 0 },
         })),
         categories: [...themeOf].filter(([name]) => name !== '').sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, theme]) => ({ name, theme })),
+      }
+    },
+
+    /**
+     * The themes someone can choose for a page, and what it looks like without one of its own. `theme` is the one it has
+     * now, which can stay although it may be kept for admins.
+     */
+    async choices(actor: Actor | null, wikiId: string, { category, theme }: { category: string; theme: string | null }): Promise<{ themes: ThemeOffer[]; usual: { from: 'category' | 'wiki'; look: Look } }> {
+      const entry = await enter(db, actor, wikiId, 'view')
+      const [found, { from, look }] = await Promise.all([
+        db.select({ id: themes.id, name: themes.name, versionId: themes.versionId, values: themeVersions.values, adminsOnly: themes.adminsOnly }).from(themes)
+          .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(eq(themes.wikiId, wikiId)),
+        chooseLook(db, entry, { category, theme: null }),
+      ])
+      const manages = can(entry.role, 'manage', entry.wiki.permissions)
+      return {
+        themes: found.filter(({ id, adminsOnly }) => manages || !adminsOnly || id === theme).sort((a, b) => a.name.localeCompare(b.name, 'en')).map(({ adminsOnly: _, ...offer }) => offer as ThemeOffer),
+        usual: { from: from === 'category' ? 'category' : 'wiki', look },
       }
     },
 

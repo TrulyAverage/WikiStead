@@ -16,6 +16,8 @@ import type { PageRef } from './pages.ts'
 import { type Action, can, type Role } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { type Author, type AuthorRow, authorColumns, authorOf, findRevision, readContent } from './revise.ts'
+import { chooseLook, type Look, nameChoice, nameThemes, type ThemeChoice } from './themes.ts'
+import { isUndecided } from './merge.ts'
 import type { Comparison, Content, Merge, MergePart } from './versions.ts'
 
 const { accounts, categories, files, fileVersions, pageContents, pages, waitingChanges, wikis } = schema
@@ -71,9 +73,11 @@ export interface WaitingChange extends Seen {
 export interface WaitingDetail extends WaitingChange {
   /** What the page would say. Null for renames, for images, and while a conflict is open. */
   content: Content | null
+  /** The theme it would have. Null if there is no content. */
+  look: Look | null
   /** The difference to what the page says now. While a conflict is open, everything that is taken whatever a moderator chooses. */
   comparison: Comparison | null
-  conflict: { parts: MergePart[]; title: string | { mine: string; theirs: string }; tags: string[]; revision: number } | null
+  conflict: { parts: MergePart[]; title: string | { mine: string; theirs: string }; tags: string[]; theme: ThemeChoice; revision: number } | null
   /** Who can read the page before and after a move, if that changes. */
   viewers: { before: Role; after: Role } | null
   /** The image itself, or those the page shows and that wait as well. */
@@ -95,6 +99,7 @@ export type PickedPart = 'mine' | 'theirs' | 'both'
 /** What a moderator keeps where the change and the page disagree. `mine` is the author's. */
 export interface Picks {
   title?: 'mine' | 'theirs'
+  theme?: 'mine' | 'theirs'
   /** One for each part in conflict, in order. */
   parts: PickedPart[]
   /** The revision they were chosen for. */
@@ -146,7 +151,7 @@ export async function ownPage(queries: Queries, wikiId: string, accountId: strin
   return row ? { id: row.id, version: row.version, address: { category, name }, at: row.changedAt, ...contentOf(row) } : null
 }
 
-export const contentOf = ({ content }: Pick<WaitingRow, 'content'>): Content => content as Content
+export const contentOf = ({ content }: Pick<WaitingRow, 'content'>): Content => ({ theme: null, ...content }) as Content
 
 const sentTwice = () => new Problem('change-outdated', 'You sent another version of this meanwhile, for example from another tab. Reload this page to go on from there.')
 
@@ -407,9 +412,10 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
 
   async function approveEdit(actor: Actor, change: WaitingRow, origin: Origin, picks: Picks | undefined, images: Seen[]): Promise<PageRef> {
     for (let attempt = 0; attempt < RETRIES; attempt++) {
-      const { page } = await enterPage(db, actor, change.pageId!, 'edit')
+      const entry = await enterPage(db, actor, change.pageId!, 'edit')
+      const { page } = entry
       const { current, result } = await joined(page, change)
-      if (!result.ok && picks?.revision !== page.revision) throw await conflict(db, page, result)
+      if (!result.ok && picks?.revision !== page.revision) throw await conflict(db, entry, result)
       const content = result.ok ? result.content : checkContent(resolve(result, picks!))
       const done = await changeAs(context, origin.author, page.wikiId, async (tx) => {
         const { page: locked } = await enterPage(tx, actor, page.id, 'edit', { lock: true })
@@ -456,27 +462,28 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
       const { entry, row } = await find(db, person, id)
       const { change } = row
       const detail: WaitingDetail = {
-        ...show(row, person), content: null, comparison: null, conflict: null, viewers: null,
+        ...show(row, person), content: null, look: null, comparison: null, conflict: null, viewers: null,
         images: change.kind === 'rename' ? [] : change.content ? await imagesFor(entry, person, change) : [await describeImage(change)],
         mayDecide: change.status === 'waiting' && can(entry.role, 'moderate', entry.wiki.permissions) && await mayMake(db, entry, change),
       }
-      if (change.kind === 'create') return { ...detail, content: contentOf(change) }
+      const withContent = async (content: Content) => ({ content, look: (await chooseLook(db, entry, { category: row.page?.category ?? change.category, theme: content.theme })).look })
+      if (change.kind === 'create') return { ...detail, ...await withContent(contentOf(change)) }
       const page = change.pageId ? await findPageEntry(db, person, change.pageId) : null
       if (change.kind === 'rename') return { ...detail, viewers: await viewersAfter(db, page!, change) }
       if (change.kind !== 'edit') return detail
-      if (change.status === 'declined') return { ...detail, content: contentOf(change) }
+      if (change.status === 'declined') return { ...detail, ...await withContent(contentOf(change)) }
       const { current, result } = await joined(page!.page, change)
       if (!result.ok) {
         const settled: Content = {
-          title: typeof result.title === 'string' ? result.title : result.title.theirs, tags: result.tags,
+          title: typeof result.title === 'string' ? result.title : result.title.theirs, tags: result.tags, theme: isUndecided(result.theme) ? result.theme.theirs : result.theme,
           document: { version: 1, children: result.parts.flatMap((part) => (part.kind === 'settled' ? part.elements : part.theirs)) },
         }
         return {
-          ...detail, conflict: { parts: result.parts, title: result.title, tags: result.tags, revision: page!.page.revision },
-          comparison: same(settled, current) ? null : await reading.compare(current, settled),
+          ...detail, conflict: { parts: result.parts, title: result.title, tags: result.tags, theme: await nameChoice(db, entry, result.theme), revision: page!.page.revision },
+          comparison: same(settled, current) ? null : await nameThemes(db, entry, await reading.compare(current, settled)),
         }
       }
-      return { ...detail, content: result.content, comparison: await reading.compare(current, result.content) }
+      return { ...detail, ...await withContent(result.content), comparison: await nameThemes(db, entry, await reading.compare(current, result.content)) }
     },
 
     /** Lets a change through. It belongs to its author, and has to be something the moderator could do themselves. */
@@ -570,7 +577,7 @@ function requireActorOrNone(actor: Actor | null): Actor {
 }
 
 /** Puts a page together from a moderator's choices. */
-function resolve({ parts, title, tags }: Merge & { ok: false }, picks: Picks): Content {
+function resolve({ parts, title, tags, theme }: Merge & { ok: false }, picks: Picks): Content {
   const incomplete = () => invalid('picks', 'Choose a version for every difference.')
   const chosen = [...picks.parts]
   const children = parts.flatMap((part) => {
@@ -580,7 +587,10 @@ function resolve({ parts, title, tags }: Merge & { ok: false }, picks: Picks): C
     return [...(pick === 'theirs' ? [] : part.mine), ...(pick === 'mine' ? [] : part.theirs)]
   })
   if (chosen.length > 0) throw incomplete()
-  if (typeof title === 'string') return { title, tags, document: { version: 1, children } }
-  if (picks.title !== 'mine' && picks.title !== 'theirs') throw incomplete()
-  return { title: title[picks.title], tags, document: { version: 1, children } }
+  const picked = <Value>(value: Value | { mine: Value; theirs: Value }, pick: 'mine' | 'theirs' | undefined): Value => {
+    if (!isUndecided(value)) return value as Value
+    if (pick !== 'mine' && pick !== 'theirs') throw incomplete()
+    return value[pick] as Value
+  }
+  return { title: picked(title, picks.title), tags, theme: picked(theme, picks.theme), document: { version: 1, children } }
 }

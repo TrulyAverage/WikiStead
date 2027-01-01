@@ -13,7 +13,7 @@ if (existsSync(env)) loadEnvFile(env)
 const outside: Plugin = {
   name: 'wikistead-outside',
   enforce: 'pre',
-  resolveId: (id, _, { ssr }: { ssr?: boolean }) => (ssr && /^@wikistead\/(core|db|document|markup|render)$/.test(id) ? { id, external: true } : null),
+  resolveId: (id, _, { ssr }: { ssr?: boolean }) => (ssr && /^@wikistead\/(core|db|document|markup|render|theme|theme\/font-files)$/.test(id) ? { id, external: true } : null),
 }
 
 /** Workers have no document, so they need the version of this package that works without one. */

@@ -5,6 +5,8 @@ import { checkTags, formatPageName, type PageName, parsePageName, suggestPageNam
 import { Problem } from './problem.ts'
 import type { Content } from './versions.ts'
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
 /** Checks what someone wants to store and brings it into canonical form. */
 export function checkContent(input: Content): Content {
   const title = checkLine('title', input.title, { min: 1, max: 200 })
@@ -15,7 +17,13 @@ export function checkContent(input: Content): Content {
   // The code editor could not open a page whose markup is too long.
   const tooLong = checkMarkupSize(document, coreRegistry)
   if (tooLong) throw new Problem('invalid', tooLong, { field: 'text' })
-  return { title, tags, document }
+  return { title, tags, theme: checkTheme(input.theme), document }
+}
+
+/** Whether the theme exists is another question, because someone may remove it while a page is being written. */
+function checkTheme(theme: string | null | undefined): string | null {
+  if (theme !== null && theme !== undefined && !UUID.test(theme)) throw new Problem('invalid', 'Choose a theme from the list.', { field: 'theme' })
+  return theme ?? null
 }
 
 export const checkSummary = (summary: string) => checkLine('summary', summary, { min: 0, max: 300 })

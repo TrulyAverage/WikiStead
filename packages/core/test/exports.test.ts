@@ -121,7 +121,7 @@ describe('an export', () => {
 
   test('says how many changes wait and are left out', async () => {
     await world.db.update(wikis).set({ approvals: 3 })
-    await core.pages.create(place.member, place.wikiId, { category: '', name: 'waits' }, { title: 'x', tags: [], summary: '', document: { version: 1, children: [] } })
+    await core.pages.create(place.member, place.wikiId, { category: '', name: 'waits' }, { title: 'x', tags: [], theme: null, summary: '', document: { version: 1, children: [] } })
     expect((await core.transfers.list(ana, place.wikiId)).waiting).toBe(1)
   })
 

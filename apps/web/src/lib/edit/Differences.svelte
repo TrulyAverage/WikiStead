@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageBody from '#lib/page/PageBody.svelte'
+  import { nameOfTheme } from '#lib/theme-name.ts'
   import type { ConflictView } from '#lib/server/editing.ts'
 
   interface Side {
@@ -9,13 +10,14 @@
     /** Shown in place of a text that this side took out. */
     removed: string
   }
-  /** Lets someone choose a side wherever two versions disagree. The fields are `title-choice` and `choice-` with the number of the part. */
+  /** Lets someone choose a side wherever two versions disagree. The fields are `title-choice`, `theme-choice` and `choice-` with the number of the part. */
   let { conflict, mine, theirs }: { conflict: ConflictView; mine: Side; theirs: Side } = $props()
 
   const numbered = $derived.by(() => {
     let number = 0
     return conflict.parts.map((part) => ({ ...part, number: part.kind === 'conflict' ? ++number : 0 }))
   })
+  const themes = $derived(conflict.theme !== null && typeof conflict.theme === 'object' ? conflict.theme : null)
   const titles = $derived(typeof conflict.title === 'string' ? null : conflict.title)
 </script>
 
@@ -35,6 +37,16 @@
       <div><h2>{theirs.heading}</h2><p>{titles.theirs}</p></div>
     </div>
     {@render choices('title-choice', false)}
+  </fieldset>
+{/if}
+{#if themes}
+  <fieldset>
+    <legend>Theme</legend>
+    <div class="versions">
+      <div><h2>{mine.heading}</h2><p>{nameOfTheme(themes.mine)}</p></div>
+      <div><h2>{theirs.heading}</h2><p>{nameOfTheme(themes.theirs)}</p></div>
+    </div>
+    {@render choices('theme-choice', false)}
   </fieldset>
 {/if}
 {#each numbered as part, index (index)}

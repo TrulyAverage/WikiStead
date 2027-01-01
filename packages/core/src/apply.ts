@@ -9,6 +9,7 @@ import { categoryOverrides, makeEntry, type PageEntry, type PageRow } from './pa
 import { formatPageName, type PageName } from './page-names.ts'
 import { can, type Overrides, type Role } from './permissions.ts'
 import { Problem, violatedConstraint } from './problem.ts'
+import { nameChoice } from './themes.ts'
 import { addContent, authorOf, findRevision, revise, type StoredContent } from './revise.ts'
 import { saveWords } from './search.ts'
 import { type Content, fingerprint, type Merge } from './versions.ts'
@@ -25,7 +26,7 @@ export interface Origin {
 }
 
 export const sameAddress = (one: PageName, other: PageName) => one.category === other.category && one.name === other.name
-export const plain = ({ title, tags, document }: Content): Content => ({ title, tags, document })
+export const plain = ({ title, tags, theme, document }: Content): Content => ({ title, tags, theme, document })
 export const same = (one: Content, other: Content) => fingerprint(plain(one)) === fingerprint(plain(other))
 
 const addressIs = ({ category, name }: PageName): SQL => and(eq(pages.category, category), eq(pages.name, name))!
@@ -185,9 +186,9 @@ export async function join(heavy: Heavy, base: StoredContent, mine: Content, cur
   return { merged: true, result: result.ok ? { ok: true, content: checkContent(result.content) } : result }
 }
 
-export async function conflict(queries: Queries, page: PageRow, { parts, title, tags }: Merge & { ok: false }): Promise<Problem> {
+export async function conflict(queries: Queries, { page, ...entry }: PageEntry, { parts, title, tags, theme }: Merge & { ok: false }): Promise<Problem> {
   const by = await findRevision(queries, page.id, page.revision)
   return new Problem('conflict', 'Someone else changed the same part of this page. Choose which version to keep.', {
-    details: { parts, title, tags, revision: page.revision, by: authorOf(by!.author) },
+    details: { parts, title, tags, theme: await nameChoice(queries, entry, theme), revision: page.revision, by: authorOf(by!.author) },
   })
 }

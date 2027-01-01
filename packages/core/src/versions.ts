@@ -4,12 +4,20 @@ import type { ElementNode, PageDocument } from '@wikistead/document'
 export interface Content {
   title: string
   tags: string[]
+  /** The theme chosen for this page. Without one, it looks like its category or the wiki. */
+  theme: string | null
   document: PageDocument
+}
+
+/** A theme that someone chose. It has no name if it was removed, or if the reader may not see the wiki as a whole. */
+export interface ThemeRef {
+  id: string | null
+  name: string | null
 }
 
 export type Merge =
   | { ok: true; content: Content }
-  | { ok: false; parts: MergePart[]; title: string | { mine: string; theirs: string }; tags: string[] }
+  | { ok: false; parts: MergePart[]; title: string | { mine: string; theirs: string }; tags: string[]; theme: string | null | { mine: string | null; theirs: string | null } }
 
 export type MergePart =
   | { kind: 'settled'; elements: ElementNode[] }
@@ -18,6 +26,7 @@ export type MergePart =
 export interface Comparison {
   title: { before: string; after: string } | null
   tags: { added: string[]; removed: string[] }
+  theme: { before: ThemeRef; after: ThemeRef } | null
   rows: ComparisonRow[]
 }
 

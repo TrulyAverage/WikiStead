@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type { ParseResult } from '@wikistead/markup'
-import { mergeTags, mergeTitle } from './merge.ts'
+import { mergeTags, mergeValue } from './merge.ts'
 import { Problem } from './problem.ts'
 import type { Comparison, Content, Merge } from './versions.ts'
 
@@ -96,7 +96,7 @@ export function createHeavy(options: { workers: number; timeout: number; queue: 
       } catch (error) {
         if (!(error instanceof Problem) || error.code !== 'too-complex') throw error
         return {
-          ok: false, title: mergeTitle(base.title, mine.title, theirs.title), tags: mergeTags(base.tags, mine.tags, theirs.tags),
+          ok: false, title: mergeValue(base.title, mine.title, theirs.title), tags: mergeTags(base.tags, mine.tags, theirs.tags), theme: mergeValue(base.theme, mine.theme, theirs.theme),
           parts: [{ kind: 'conflict', mine: mine.document.children, theirs: theirs.document.children }],
         }
       }

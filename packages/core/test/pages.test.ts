@@ -120,7 +120,7 @@ describe('saving', () => {
     const { id } = await create('tides', texts)
     await save(id, 1, ['1', 'zwei', '3', '4'], bo, { title: 'Moon' })
     await expect(save(id, 1, ['1', 'two', '3', '4!'], ana, { title: 'Sun' })).rejects.toEqual(problem('conflict', {
-      details: {
+      details: { theme: null,
         revision: 2, tags: [], title: { mine: 'Sun', theirs: 'Moon' }, parts: expect.arrayContaining([
           { kind: 'conflict', mine: content('two').document.children, theirs: content('zwei').document.children },
         ]), by: { name: 'bea', username: 'bea', deleted: false, imported: false },

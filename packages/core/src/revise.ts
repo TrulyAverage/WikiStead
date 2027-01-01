@@ -39,7 +39,7 @@ export function authorOf({ username, deletedAt, importedInto, importedName }: Au
   return { name: deletedAt ? 'Deleted account' : username, username, deleted: deletedAt !== null, imported: false }
 }
 
-export type StoredContent = Content & { id: string; theme: string | null; hidden: boolean }
+export type StoredContent = Content & { id: string; hidden: boolean }
 
 export async function readContent(queries: Queries, contentId: string): Promise<StoredContent> {
   const [row] = await queries.select().from(pageContents).where(eq(pageContents.id, contentId))
@@ -59,9 +59,9 @@ export async function findRevision(queries: Queries, pageId: string, number: num
   return row ? { ...row, content: storedContent(row.content) } : null
 }
 
-export async function addContent(queries: Queries, pageId: string, { title, tags, document }: Content, { id = randomUUID() as string, license }: { id?: string; license?: License } = {}): Promise<string> {
+export async function addContent(queries: Queries, pageId: string, { title, tags, theme, document }: Content, { id = randomUUID() as string, license }: { id?: string; license?: License } = {}): Promise<string> {
   await queries.insert(pageContents).values({
-    id, pageId, title, tags, document,
+    id, pageId, title, tags, themeId: theme, document,
     license: license ?? sql`(select w.content_license from wikis w join pages p on p.wiki_id = w.id where p.id = ${pageId})`,
   })
   return id

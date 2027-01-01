@@ -56,10 +56,10 @@ export { safePath, type NewSession, type Session } from './sessions.ts'
 export type { SearchResult, SearchResults } from './search.ts'
 export { removeLeftFolders, temporaryFolder } from './temporary.ts'
 export type { Marked } from './words.ts'
-export type { Look, ThemeEntry } from './themes.ts'
+export type { Look, ThemeChoice, ThemeEntry, ThemeOffer } from './themes.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
-export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
+export type { Comparison, ComparisonRow, Content, MergePart, ThemeRef } from './versions.ts'
 export { type Lettering, LETTERINGS, type License, LICENSES, type Deletion, type OwnWiki, type WikiRef, type WikiSettings, type WikiStatus, type WikiView } from './wikis.ts'
 
 export type Core = ReturnType<typeof createCore>

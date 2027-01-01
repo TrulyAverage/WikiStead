@@ -37,7 +37,7 @@ describe('search', () => {
 
   test('reads every part of a page that has words', async () => {
     await core.pages.create(ana, wikiId, at('parts'), {
-      title: 'Parts', tags: [], summary: '', document: { version: 1, children: [
+      title: 'Parts', tags: [], theme: null, summary: '', document: { version: 1, children: [
         { type: 'paragraph', children: [{ type: 'text', text: 'beforehand' }, { type: 'footnote', children: [{ type: 'text', text: 'annotated' }] }, { type: 'text', text: 'afterwards' }] },
         { type: 'collapsible', settings: { title: 'Concealed' }, children: [paragraph('innermost')] },
         { type: 'image', settings: { file: 'boat.png', alt: 'Dinghy' } },

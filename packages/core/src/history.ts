@@ -15,6 +15,7 @@ import { Problem } from './problem.ts'
 import { saveWords } from './search.ts'
 import { approverColumns, approvers, type Author, type AuthorRow, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
 import { waits } from './standing.ts'
+import { chooseLook, type Look, nameThemes } from './themes.ts'
 import type { Comparison, Content } from './versions.ts'
 import { type createWaiting, submitRestored, type WaitingChange } from './waiting.ts'
 
@@ -106,15 +107,16 @@ export function createHistory(context: Context, heavy: Heavy, waiting: ReturnTyp
       return { revisions: rows.slice(0, PART).map((row) => show(row, may('moderate'))), more: rows.length > PART }
     },
 
-    async read(actor: Actor | null, pageId: string, number: number): Promise<RevisionView & Content> {
+    async read(actor: Actor | null, pageId: string, number: number): Promise<RevisionView & Content & { look: Look }> {
       const { entry, found } = await open(actor, pageId, number)
-      const { title, tags, document, hidden } = found.content
-      return { ...show({ ...found, hiddenAt: hidden ? new Date() : null }, entry.may('moderate')), title, tags, document }
+      const { title, tags, theme, document, hidden } = found.content
+      const { look } = await chooseLook(db, entry, { category: entry.page.category, theme })
+      return { ...show({ ...found, hiddenAt: hidden ? new Date() : null }, entry.may('moderate')), title, tags, theme, document, look }
     },
 
     async compare(actor: Actor | null, pageId: string, from: number, to: number): Promise<Comparison> {
       const [before, after] = [await open(actor, pageId, from), await open(actor, pageId, to)]
-      return heavy.compare(before.found.content, after.found.content)
+      return nameThemes(db, before.entry, await heavy.compare(before.found.content, after.found.content))
     },
 
     /** Brings an old version back as a new revision. `base` is the revision the person saw as the current one. */

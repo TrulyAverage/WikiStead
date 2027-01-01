@@ -31,7 +31,7 @@ export interface App {
   core: Core
   actor(username: string): Promise<Actor>
   /** Creates a page or changes one, as someone. */
-  write(username: string, wiki: string, path: string, markup: string, more?: { title?: string; tags?: string[]; summary?: string }): Promise<string>
+  write(username: string, wiki: string, path: string, markup: string, more?: { title?: string; tags?: string[]; theme?: string | null; summary?: string }): Promise<string>
   sql: Awaited<ReturnType<typeof createTestDatabase>>['db']['$client']
   close(): Promise<void>
 }
@@ -81,13 +81,13 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
       const [row] = await database.db.$client`select id, is_operator from accounts where username = ${username}`
       return { accountId: row!.id, username, verified: true, operator: row!.is_operator }
     },
-    async write(username, wiki, path, markup, { title = path, tags = [], summary = '' } = {}) {
+    async write(username, wiki, path, markup, { title = path, tags = [], theme, summary = '' } = {}) {
       const actor = await app.actor(username)
       const { id: wikiId } = (await core.wikis.find(wiki))!
       const result = parseMarkup(markup, coreRegistry)
       if (!result.ok) throw new Error(result.problems[0]!.message)
-      const input = { title, tags, document: result.document, summary }
       const found = await core.pages.find(actor, wikiId, parsePageName(path)!)
+      const input = { title, tags, theme: theme ?? (found.kind === 'page' ? found.page.theme : null), document: result.document, summary }
       if (found.kind !== 'page') return (await core.pages.create(actor, wikiId, parsePageName(path)!, input)).id
       await core.pages.save(actor, found.page.id, { ...input, base: found.page.revision, own: found.page.waiting.find(({ kind }) => kind === 'edit') })
       return found.page.id

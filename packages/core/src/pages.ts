@@ -22,7 +22,7 @@ import { countAttempt } from './rate-limits.ts'
 import { type Author, authorOf, countChange, findRevision, readContent, revise } from './revise.ts'
 import { type Content, fingerprint } from './versions.ts'
 import { requireStanding, waits } from './standing.ts'
-import { type Look, lookFor, saveCategory } from './themes.ts'
+import { type Look, chooseLook, saveCategory, settleTheme } from './themes.ts'
 import { contentOf, describeOwn, discardChanges, dropEdit, dropPage, dropRename, type OwnChange, ownChanges, ownPage, type Seen, submitEdit, submitPage, submitRename, type WaitingPage } from './waiting.ts'
 import type { License } from './wikis.ts'
 
@@ -42,6 +42,8 @@ export interface PageView extends PageRef, Content {
   waiting: OwnChange[]
   /** Whether title, tags and text are those of the person's waiting edit. */
   shown: 'published' | 'waiting'
+  /** The theme chosen for this page alone. */
+  theme: string | null
   look: Look
   can: Record<'edit' | 'rename' | 'delete' | 'upload' | 'moderate' | 'manage', boolean>
 }
@@ -66,7 +68,7 @@ const refOf = ({ id, category, name }: PageRow): PageRef => ({ id, category, nam
 const starter = ([['home', 'Welcome'], ['guide', 'How to write here']] as const).map(([name, title]) => {
   const result = parseMarkup(readFileSync(new URL(`./starter/${name}.md`, import.meta.url), 'utf8'), coreRegistry)
   if (!result.ok) throw new Error(`The page ${name} for new wikis has a mistake in line ${result.problems[0]!.line}.`)
-  return { name, content: { title, tags: [], document: result.document } }
+  return { name, content: { title, tags: [], theme: null, document: result.document } }
 })
 
 /** Gives a new wiki its first pages. */
@@ -86,9 +88,9 @@ export function createPages(context: Context, heavy: Heavy) {
       db.selectDistinct({ license: pageContents.license, current: eq(pageContents.id, page.contentId).mapWith(Boolean) }).from(pageContents).where(eq(pageContents.pageId, page.id)),
     ])
     const content = edit ? contentOf(edit) : current
-    const look = await lookFor(db, entry, { category: page.category, theme: current.theme })
+    const { look, theme } = await chooseLook(db, entry, { category: page.category, theme: content.theme })
     return {
-      ...refOf(page), waiting: own.map(describeOwn), shown: edit ? 'waiting' : 'published', title: content.title, tags: content.tags, document: content.document, look,
+      ...refOf(page), waiting: own.map(describeOwn), shown: edit ? 'waiting' : 'published', title: content.title, tags: content.tags, document: content.document, look, theme,
       revision: page.revision, changedAt: page.changedAt, changedBy: authorOf(revision!.author),
       licenses: [...new Set(licenses.sort((a, b) => Number(b.current) - Number(a.current)).map(({ license }) => license))],
       can: {
@@ -123,7 +125,7 @@ export function createPages(context: Context, heavy: Heavy) {
       requireOpen(entry)
       await mayCreate(db, actor, entry, address)
       const person = requireVerified(actor)
-      const content = checkContent(input)
+      const content = await settleTheme(db, entry, checkContent(input), null)
       const summary = checkSummary(input.summary)
       await countChange(context, person, entry)
 
@@ -159,18 +161,20 @@ export function createPages(context: Context, heavy: Heavy) {
     async save(actor: Actor | null, pageId: string, input: PageInput & { base: number; own?: Seen }): Promise<{ page: PageRef; revision: number; merged: boolean; changed: boolean; waiting: boolean }> {
       const entry = await enterPage(db, actor, pageId, 'edit')
       const person = requireVerified(actor)
-      const mine = checkContent(input)
+      const sent = checkContent(input)
       const summary = checkSummary(input.summary)
       const base = await findRevision(db, pageId, input.base)
       if (!base) throw new Problem('invalid', 'This form is out of date. Reload the page and try again.')
+      const mine = await settleTheme(db, entry, sent, base.content.theme)
       await countChange(context, person, entry)
 
       // Merging can take a while, so the page is locked only afterwards. If it changed again meanwhile, start over.
       for (let attempt = 0; attempt < RETRIES; attempt++) {
-        const { page } = await enterPage(db, actor, pageId, 'edit')
+        const now = await enterPage(db, actor, pageId, 'edit')
+        const { page } = now
         const current = await readContent(db, page.contentId)
         const { merged, result } = await join(heavy, base.content, mine, current)
-        if (!result.ok) throw await conflict(db, page, result)
+        if (!result.ok) throw await conflict(db, now, result)
         const saved = await changeAs(context, person, entry.wiki.id, async (tx) => {
           const { page: locked, ...entry } = await enterPage(tx, actor, pageId, 'edit', { lock: true })
           if (locked.revision !== page.revision) return null

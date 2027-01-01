@@ -8,7 +8,7 @@ const start = (more: Partial<Parameters<typeof createHeavy>[0]> = {}) => { heavy
 
 const HOSTILE = '*a_ '.repeat(9000)
 const content = (...lines: string[]) => ({
-  title: 'T', tags: [], document: { version: 1 as const, children: lines.map((text) => ({ type: 'paragraph', children: [{ type: 'text' as const, text }] })) },
+  title: 'T', tags: [], theme: null, document: { version: 1 as const, children: lines.map((text) => ({ type: 'paragraph', children: [{ type: 'text' as const, text }] })) },
 })
 
 describe('slow work', () => {
@@ -36,7 +36,7 @@ describe('slow work', () => {
     const long = (step: number) => content(...Array.from({ length: 8000 }, (_, index) => String(index * step % 7)))
     const [base, mine, theirs] = [long(1), long(2), long(3)]
     expect(await heavy.merge(base, mine, theirs)).toEqual({
-      ok: false, title: 'T', tags: [], parts: [{ kind: 'conflict', mine: mine.document.children, theirs: theirs.document.children }],
+      ok: false, title: 'T', tags: [], theme: null, parts: [{ kind: 'conflict', mine: mine.document.children, theirs: theirs.document.children }],
     })
     await expect(heavy.compare(base, mine)).rejects.toEqual(problem('too-complex'))
   })

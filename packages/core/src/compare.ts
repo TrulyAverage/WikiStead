@@ -42,6 +42,8 @@ export function compareContents(before: Content, after: Content): Comparison {
   return {
     title: before.title === after.title ? null : { before: before.title, after: after.title },
     tags: { added: after.tags.filter((tag) => !before.tags.includes(tag)), removed: before.tags.filter((tag) => !after.tags.includes(tag)) },
+    // The names are filled in where the database is at hand.
+    theme: before.theme === after.theme ? null : { before: { id: before.theme, name: null }, after: { id: after.theme, name: null } },
     rows,
   }
 }

@@ -1,19 +1,21 @@
 <script lang="ts">
   import type { Comparison } from '@wikistead/core'
+  import { nameOfTheme } from '#lib/theme-name.ts'
 
   /** What changed between two versions of a page. */
   let { comparison }: { comparison: Comparison } = $props()
 
-  const { title, tags, rows } = $derived(comparison)
-  const same = $derived(!title && tags.added.length + tags.removed.length === 0 && rows.every(({ kind }) => kind === 'same'))
+  const { title, tags, theme, rows } = $derived(comparison)
+  const same = $derived(!title && !theme && tags.added.length + tags.removed.length === 0 && rows.every(({ kind }) => kind === 'same'))
   const KINDS = { added: 'Added', removed: 'Removed', changed: 'Changed' }
 </script>
 
 <div class="stack">
   {#if same}<p>These versions are the same.</p>{/if}
-  {#if title || tags.added.length > 0 || tags.removed.length > 0}
+  {#if title || theme || tags.added.length > 0 || tags.removed.length > 0}
     <ul class="facts">
       {#if title}<li>Title: {title.after}, was {title.before}</li>{/if}
+      {#if theme}<li>Theme: {nameOfTheme(theme.after)}, was {nameOfTheme(theme.before)}</li>{/if}
       {#each tags.added as tag (tag)}<li>Tag added: {tag}</li>{/each}
       {#each tags.removed as tag (tag)}<li>Tag removed: {tag}</li>{/each}
     </ul>

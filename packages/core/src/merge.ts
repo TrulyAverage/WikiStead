@@ -5,13 +5,17 @@ import { type Content, fingerprint, type Merge, type MergePart } from './version
 /** Combines two changed versions of a page. Both have to be in canonical form, like `base`. */
 export function mergeContents(base: Content, mine: Content, theirs: Content): Merge {
   const parts = mergeElements(base.document.children, mine.document.children, theirs.document.children)
-  const title = mergeTitle(base.title, mine.title, theirs.title)
+  const title = mergeValue(base.title, mine.title, theirs.title)
+  const theme = mergeValue(base.theme, mine.theme, theirs.theme)
   const tags = mergeTags(base.tags, mine.tags, theirs.tags)
-  if (typeof title !== 'string' || parts.some((part) => part.kind === 'conflict')) return { ok: false, parts, title, tags }
-  return { ok: true, content: { title, tags, document: { version: 1, children: parts.flatMap((part) => part.kind === 'settled' ? part.elements : []) } } }
+  if (isUndecided(title) || isUndecided(theme) || parts.some((part) => part.kind === 'conflict')) return { ok: false, parts, title, tags, theme }
+  return { ok: true, content: { title, tags, theme, document: { version: 1, children: parts.flatMap((part) => part.kind === 'settled' ? part.elements : []) } } }
 }
 
-export function mergeTitle(base: string, mine: string, theirs: string): string | { mine: string; theirs: string } {
+/** Whether two people chose different values. */
+export const isUndecided = (value: unknown): value is { mine: unknown; theirs: unknown } => value !== null && typeof value === 'object'
+
+export function mergeValue<Value extends string | null>(base: Value, mine: Value, theirs: Value): Value | { mine: Value; theirs: Value } {
   if (mine === theirs || theirs === base) return mine
   return mine === base ? theirs : { mine, theirs }
 }
