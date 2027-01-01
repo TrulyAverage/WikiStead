@@ -1,10 +1,12 @@
-import type { RequestEvent } from '@sveltejs/kit'
+import { redirect, type RequestEvent } from '@sveltejs/kit'
 import { parsePageName } from '@wikistead/core'
 import { coreRegistry, type PageDocument } from '@wikistead/document'
 import { parseMarkup } from '@wikistead/markup'
 import { renderDocument } from '@wikistead/render'
 import { core } from './app.ts'
+import { formAction } from './forms.ts'
 import { render } from './pages.ts'
+import { currentWiki } from './place.ts'
 
 /** What the editor of a theme shows it on. */
 export type ShownPage = { kind: 'list' } | { kind: 'page'; title: string; html: string; css: string }
@@ -71,7 +73,7 @@ Code keeps its spaces,
 /** Headings and notes would share their ids with the screen around the page. Text cannot contain the quotes, so this finds only attributes. */
 const withoutIds = (html: string) => html.replace(/ id="[^"]*"/g, '')
 
-const everything = (() => {
+export const everything = (() => {
   const result = parseMarkup(EVERYTHING, coreRegistry)
   if (!result.ok) throw new Error(`The page with every element cannot be read: ${result.problems[0]!.message}`)
   const { html, css } = renderDocument(result.document as PageDocument, {
@@ -96,3 +98,9 @@ export async function readShown(event: RequestEvent, wikiId: string): Promise<Sh
   event.locals.pageCss = shown.css || null
   return shown
 }
+
+/** Publishes an earlier version of a theme again. */
+export const bringBack = formAction<RequestEvent & { params: { id: string } }>(async (event, field) => {
+  const { number } = await core.themes.bringBack(event.locals.actor, (await currentWiki(event)).id, event.params.id, Number(field('number')))
+  redirect(303, `/-/themes/${event.params.id}/versions?published=${number}`)
+})

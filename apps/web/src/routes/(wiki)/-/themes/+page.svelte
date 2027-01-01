@@ -8,6 +8,7 @@
   import { themeAddress } from '#lib/look/theme-address.ts'
   import type { FormResult } from '#lib/server/forms.ts'
   import { submit } from '#lib/submit.ts'
+  import { placesOf } from '#lib/theme/values.ts'
   import type { PageProps } from './$types'
 
   let { data, form }: PageProps = $props()
@@ -19,11 +20,7 @@
   const list = (items: string[]) => new Intl.ListFormat('en-GB').format(items)
   const pages = (number: number) => (number === 1 ? '1 page' : `${number} pages`)
 
-  /** Where a theme is used, for a line below its name. */
-  const places = ({ usedBy }: ThemeEntry) => [
-    ...(usedBy.wiki ? ['The whole wiki'] : []), ...usedBy.categories.map((name) => `Category ${name}`), ...(usedBy.pages > 0 ? [`${pages(usedBy.pages)} with a theme of ${usedBy.pages === 1 ? 'its' : 'their'} own`] : []),
-  ]
-  /** The same as the start of a sentence, for the question whether to remove it. */
+  /** Where else a theme is used, for the question whether to remove it. */
   function users({ usedBy: { categories, pages: number } }: ThemeEntry): string | null {
     const parts = [...(categories.length > 0 ? [`${categories.length === 1 ? 'the category' : 'the categories'} ${list(categories)}`] : []), ...(number > 0 ? [pages(number)] : [])]
     const text = list(parts)
@@ -53,7 +50,7 @@
       <li>
         <LiveSample {...wiki} html={data.sample} of={theme.versionId} logo={logoOf(theme.values)} />
         <h3>{theme.name}</h3>
-        {#each places(theme) as place (place)}<p class="help">{place}</p>{:else}<p class="help">Not used yet</p>{/each}
+        {#each placesOf(theme.usedBy) as place (place)}<p class="help">{place}</p>{:else}<p class="help">Not used yet</p>{/each}
         {#if theme.adminsOnly}<p class="help">Only admins can choose it</p>{/if}
         {#if theme.drafts.length > 0}<p class="help">{drafts(theme)}</p>{/if}
         <p class="edit"><a href="/-/themes/{theme.id}">Edit its look<span class="hidden"> ({theme.name})</span></a></p>

@@ -1,4 +1,4 @@
-import { checkTheme, FONTS, type FontName, type ThemePart, themeSettings, type ThemeValue, type ThemeValues } from '@wikistead/theme'
+import { changedSettings, checkTheme, FONTS, type FontName, type ThemePart, themeSettings, type ThemeValue, type ThemeValues } from '@wikistead/theme'
 
 export const PART_NAMES: Record<ThemePart, string> = { colors: 'Colors', text: 'Text', background: 'Background', header: 'Header', menu: 'Menu', page: 'Page', elements: 'Elements' }
 export const settingsOf = (part: ThemePart): string[] => Object.keys(themeSettings).filter((name) => themeSettings[name]!.part === part)
@@ -69,3 +69,13 @@ export function inWords(name: string, value: ThemeValue): string {
 /** The names of the images in a theme. */
 export const imagesOf = (values: ThemeValues): string[] =>
   Object.keys(themeSettings).flatMap((name) => (themeSettings[name]!.kind === 'image' && values[name] ? [String(values[name])] : []))
+
+/** Where a theme is used, in lines. */
+export const placesOf = (usedBy: { wiki: boolean; categories: string[]; pages: number }): string[] => [
+  ...(usedBy.wiki ? ['The whole wiki'] : []), ...usedBy.categories.map((name) => `Category ${name}`),
+  ...(usedBy.pages > 0 ? [usedBy.pages === 1 ? '1 page with a theme of its own' : `${usedBy.pages} pages with a theme of their own`] : []),
+]
+
+/** What changes from one theme to another, such as “Size of text: 17, now 19”. */
+export const changesOf = (before: ThemeValues, after: ThemeValues): { name: string; label: string; was: string; now: string }[] =>
+  changedSettings(before, after).map((name) => ({ name, label: themeSettings[name]!.label, was: inWords(name, valueOf(before, name)), now: inWords(name, valueOf(after, name)) }))
