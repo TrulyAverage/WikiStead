@@ -251,7 +251,7 @@ describe('while an archive is written', () => {
 
   test('the progress goes up to the end', async () => {
     const steps: [number, number][] = []
-    await writeArchive(world.context, wiki.wikiId, join(folder, 'progress.zip'), (done, total) => steps.push([done, total]))
+    await writeArchive(world.context, wiki.wikiId, join(folder, 'progress.zip'), { progress: (done, total) => steps.push([done, total]) })
     expect(steps.at(-1)![0]).toBe(steps.at(-1)![1])
     expect(steps.map(([done]) => done)).toEqual(steps.map(([done]) => done).sort((a, b) => a - b))
   })

@@ -21,5 +21,7 @@ export const actions: Actions = {
     return { now: field('now') === 'on' }
   })),
   keep: forOperators(formAction(({ locals }, field) => core.wikis.keep(locals.actor, readId(field, 'wiki')))),
+  refuseExport: forOperators(formAction(({ locals }, field) => core.operator.refuseExport(locals.actor, readId(field, 'wiki'), field('reason')))),
+  allowExport: forOperators(formAction(({ locals }, field) => core.operator.allowExport(locals.actor, readId(field, 'wiki')))),
   resume: forOperators(formAction(({ locals }, field) => core.operator.resumeWiki(locals.actor, readId(field, 'wiki')))),
 }

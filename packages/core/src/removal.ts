@@ -2,11 +2,12 @@ import { type Queries, schema } from '@wikistead/db'
 import { and, eq, isNotNull, lte } from 'drizzle-orm'
 import { type WikiRow, writeLog } from './access.ts'
 import { type Context, DAY } from './context.ts'
-import { discardFiles, discardPaths } from './file-removal.ts'
+import { discardFiles } from './file-removal.ts'
 import { describe } from './problem.ts'
+import { discardExports } from './transfers.ts'
 import { discardChanges } from './waiting.ts'
 
-const { files, transfers, waitingChanges, wikis } = schema
+const { files, waitingChanges, wikis } = schema
 
 /** How long a deleted wiki can still be brought back. */
 export const DELETED_FOR = 14 * DAY
@@ -21,8 +22,7 @@ export async function removeWiki(context: Context, tx: Queries, wikiId: string, 
   await discardFiles(context, tx, eq(files.wikiId, wikiId))
   await discardChanges(context, tx, eq(waitingChanges.wikiId, wikiId))
   // What is known about a failed restore stays, so that the person can read what went wrong.
-  const gone = await tx.delete(transfers).where(and(eq(transfers.wikiId, wikiId), eq(transfers.kind, 'export'))).returning({ path: transfers.path })
-  await discardPaths(context, tx, gone.flatMap(({ path }) => path ?? []))
+  await discardExports(context, tx, wikiId)
   await tx.delete(wikis).where(eq(wikis.id, wikiId))
   return wiki
 }

@@ -96,6 +96,8 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   'wiki-deleted': ({ details }) => [details.wiki ? `deleted the wiki ${details.name} at ${details.wiki}${details.now ? ' for good' : ''}` : 'deleted this wiki', ...withReason(details.reason)],
   'wiki-kept': ({ details }) => [details.wiki ? `brought back the deleted wiki ${details.name} at ${details.wiki}` : 'brought this wiki back after it was deleted'],
   'wiki-removed': ({ details }) => [`The deleted wiki ${details.name} at ${details.wiki} was removed for good`],
+  'export-refused': ({ details }) => [`refused exports of the wiki ${details.name} at ${details.wiki}`, ...withReason(details.reason)],
+  'export-allowed': ({ details }) => [`allowed exports of the wiki ${details.name} at ${details.wiki} again`],
   'wiki-approved': ({ details }) => [`approved the wiki ${details.name} at ${details.wiki}`],
   'wiki-declined': ({ details }) => [`declined the wiki ${details.name} at ${details.wiki}`],
   'account-suspended': ({ details }, target) => ['suspended the account of ', target, ...withReason(details.reason)],

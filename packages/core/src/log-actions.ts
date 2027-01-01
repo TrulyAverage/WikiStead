@@ -4,7 +4,7 @@ export const LOG_ACTIONS = {
   'hide-revision': 'pages', 'remove-page': 'pages', 'page-access': 'pages', 'category-access': 'pages', 'old-address-removed': 'pages',
   settings: 'settings', 'wiki-suspended': 'settings', 'wiki-resumed': 'settings', 'wiki-deleted': 'settings', 'wiki-kept': 'settings',
   approved: 'moderation', declined: 'moderation', 'declined-all': 'moderation', reverted: 'moderation', 'revert-undone': 'moderation', blocked: 'moderation', unblocked: 'moderation', 'reports-settled': 'moderation',
-  'wiki-approved': 'operator', 'wiki-declined': 'operator', 'wiki-removed': 'operator', 'account-suspended': 'operator', 'account-resumed': 'operator',
+  'wiki-approved': 'operator', 'wiki-declined': 'operator', 'wiki-removed': 'operator', 'export-refused': 'operator', 'export-allowed': 'operator', 'account-suspended': 'operator', 'account-resumed': 'operator',
 } as const
 
 export type LogAction = keyof typeof LOG_ACTIONS

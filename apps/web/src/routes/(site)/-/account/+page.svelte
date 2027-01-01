@@ -39,6 +39,7 @@
               </td>
               <td>{ROLE_NAMES[wiki.role]}</td>
               <td>
+                {#if wiki.role === 'owner' && wiki.status !== 'restoring'}<a href="/-/export/{wiki.address}" aria-label="Export {wiki.name}">Export</a>{/if}
                 {#if wiki.role === 'owner' && (wiki.status === 'active' || wiki.status === 'pending' || wiki.deleted)}
                   <a href="/-/delete-wiki/{wiki.address}" aria-label="{wiki.deleted ? 'Bring back' : 'Delete'} {wiki.name}">{wiki.deleted ? 'Bring back' : 'Delete'}</a>
                 {/if}

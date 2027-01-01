@@ -5,13 +5,13 @@
   import Author from '#lib/page/Author.svelte'
   import { FILE_EVENTS } from '#lib/page/revisions.ts'
   import { nameOf, pagePath } from '#lib/page-path.ts'
+  import { sizeOf } from '#lib/size.ts'
   import { submit } from '#lib/submit.ts'
   import type { PageProps } from './$types'
 
   let { data, form }: PageProps = $props()
 
   const { file } = $derived(data)
-  const size = (bytes: number) => (bytes >= 1_000_000 ? `${(bytes / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1000))} KB`)
   const of = (action: string) => (form?.action === action ? form : null)
 </script>
 
@@ -22,7 +22,7 @@
   <a class="picture" href={file.url}><img src={file.pageUrl} alt={file.description || file.name} width={file.width} height={file.height}></a>
   <p>{file.description || 'This image has no description.'}</p>
   <p class="faint">
-    {file.width} × {file.height}, {size(file.bytes)}, added by <Author author={file.uploadedBy} /> on <When date={file.at} /> UTC.
+    {file.width} × {file.height}, {sizeOf(file.bytes)}, added by <Author author={file.uploadedBy} /> on <When date={file.at} /> UTC.
     {#if file.page}Belongs to the page <a href={pagePath(file.page)}>{nameOf(file.page)}</a>.{/if}
   </p>
   <p><a href="/-/report?image={encodeURIComponent(file.name)}">Report this image</a></p>

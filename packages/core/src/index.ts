@@ -7,6 +7,8 @@ import { type Actor, type Context, type CoreOptions, DAY, later } from './contex
 import { createFileAddresses } from './file-addresses.ts'
 import { removeDiscarded } from './file-removal.ts'
 import { removeDeletedWikis } from './removal.ts'
+import { forgetTransfers } from './transfer-jobs.ts'
+import { createTransfers, type Jobs, startThread } from './transfers.ts'
 import { openStore } from './file-store.ts'
 import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
@@ -39,6 +41,7 @@ export * from './permissions.ts'
 export { excerptOf, imageName, imagesOf, linksOf, pageOfLink } from './content.ts'
 export { type FileStore, openStore, type StoreOptions } from './file-store.ts'
 export { type FileEventKind, type FileVersion, type FileView } from './files.ts'
+export type { Transfer } from './transfers.ts'
 export type { LogEntry, LogFilter } from './log.ts'
 export { LOG_ACTIONS, LOG_GROUPS, type LogAction, type LogGroup } from './log-actions.ts'
 export type { ReportFilter, ReportGroup, ReportSubject } from './reports.ts'
@@ -89,6 +92,9 @@ export function createCore(options: CoreOptions) {
   const people = createPeople(context, history, reverts)
   const reports = createReports(context, people)
 
+  const { announce, onWake, ...transfers } = createTransfers(context)
+  let jobs: Jobs | null = null
+
   return {
     accounts: createAccounts(context),
     sessions: createSessions(context),
@@ -105,6 +111,7 @@ export function createCore(options: CoreOptions) {
     reverts,
     files,
     operator: createOperator(context, reports),
+    transfers,
     search: createSearch(context),
     frontPage: () => frontPage(context),
 
@@ -130,8 +137,15 @@ export function createCore(options: CoreOptions) {
       await forgetDeclined(context)
       await forgetAddresses(context)
       await removeDeletedWikis(context)
+      await forgetTransfers(context)
       await removeDiscarded(context)
       await fillWords(context)
+    },
+
+    /** Starts the thread for exports and restores. Without it, they wait until another server does them. */
+    startJobs(databaseUrl: string): void {
+      jobs ??= startThread(options, databaseUrl, (finished) => context.background(announce(finished)))
+      onWake(jobs.wake)
     },
 
     /** Waits for work that continues after an answer was sent, such as some mails. */
@@ -139,9 +153,9 @@ export function createCore(options: CoreOptions) {
       while (pending.size > 0) await Promise.all(pending)
     },
 
-    /** Stops the threads for slow work. */
+    /** Stops the threads for slow work. An export or restore goes back to the queue. */
     async close(): Promise<void> {
-      await Promise.all([saving.close(), reading.close()])
+      await Promise.all([saving.close(), reading.close(), jobs?.close()])
     },
   }
 }

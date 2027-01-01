@@ -18,7 +18,10 @@ const { accounts, categories, fileVersions, members, wikis } = schema
 const ROWS = 500
 const TEXTS = 25
 
-type Progress = (done: number, total: number) => void
+export interface ArchiveOptions {
+  progress?: (done: number, total: number) => void
+  signal?: AbortSignal
+}
 
 const isoTime = (column: string) => sql.raw(`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`)
 const address = (table: string) => sql.raw(`case when ${table}.category = '' then ${table}.name else ${table}.category || ':' || ${table}.name end`)
@@ -26,8 +29,9 @@ const address = (table: string) => sql.raw(`case when ${table}.category = '' the
 const numbered = (wikiId: string) => sql`(select *, row_number() over (order by created_at, id)::int as page from pages where wiki_id = ${wikiId})`
 
 /** Writes a wiki to a file. What is in it is described in `docs/archive-format.md`. */
-export async function writeArchive(context: TransferContext, wikiId: string, target: string, progress: Progress = () => {}): Promise<void> {
+export async function writeArchive(context: TransferContext, wikiId: string, target: string, { progress = () => {}, signal }: ArchiveOptions = {}): Promise<void> {
   const zip = openZip(target, context.now())
+  signal?.addEventListener('abort', zip.abort, { once: true })
   try {
     const count = { done: 0, total: 0 }
     const step = () => progress(++count.done, count.total)
@@ -39,6 +43,8 @@ export async function writeArchive(context: TransferContext, wikiId: string, tar
   } catch (error) {
     zip.abort()
     throw error
+  } finally {
+    signal?.removeEventListener('abort', zip.abort)
   }
 }
 

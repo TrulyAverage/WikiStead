@@ -10,6 +10,7 @@ import { invalid, Problem } from './problem.ts'
 import { DELETED_FOR, removeWiki } from './removal.ts'
 import type { createReports } from './reports.ts'
 import { authorOf } from './revise.ts'
+import { discardExports } from './transfers.ts'
 import { type Deletion, deletionOf, type Lettering, type WikiStatus } from './wikis.ts'
 
 const { accountAddresses, accounts, accountTokens, invitations, members, moderationLog, pages, sessions, wikis } = schema
@@ -28,6 +29,8 @@ export interface WikiCard {
   status: WikiStatus
   suspended: Suspension | null
   deleted: Deletion | null
+  /** Set if the owners may not export it. */
+  exportRefused: { reason: string } | null
   createdBy: string | null
   createdAt: Date
   members: number
@@ -110,7 +113,7 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
       const owners = await db.select({ username: accounts.username }).from(members).innerJoin(accounts, eq(accounts.id, members.accountId))
         .where(and(eq(members.wikiId, wiki.id), eq(members.role, 'owner'))).orderBy(asc(accounts.username)).limit(20)
       return {
-        id: wiki.id, address: wiki.address, name: wiki.name, status: wiki.status, suspended: suspensionOf(wiki), deleted: deletionOf(wiki), createdBy: creator?.username ?? null, createdAt: wiki.createdAt,
+        id: wiki.id, address: wiki.address, name: wiki.name, status: wiki.status, suspended: suspensionOf(wiki), deleted: deletionOf(wiki), exportRefused: wiki.exportRefusedAt && { reason: wiki.exportRefusedReason ?? '' }, createdBy: creator?.username ?? null, createdAt: wiki.createdAt,
         members: await db.$count(members, eq(members.wikiId, wiki.id)), pages: await db.$count(pages, and(eq(pages.wikiId, wiki.id), isNull(pages.deletedAt))), owners: owners.map(({ username }) => username),
       }
     },
@@ -155,6 +158,26 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
           status: 'deleted', statusBefore: wiki.status === 'deleted' ? wiki.statusBefore : wiki.status, deletedReason: text, deleteAt: wiki.deleteAt ?? later(context, DELETED_FOR),
         }).where(eq(wikis.id, wikiId))
         await write(tx, person, 'wiki-deleted', { wikiId, details: { operator: true, reason: text } })
+      })
+    },
+
+    /** Keeps the owners from exporting a wiki, and takes the archives there are away. */
+    async refuseExport(actor: Actor | null, wikiId: string, reason: string): Promise<void> {
+      const person = requireOperator(actor)
+      const text = checkLine('reason', reason, { min: 1, max: 300 })
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.update(wikis).set({ exportRefusedAt: context.now(), exportRefusedReason: text }).where(eq(wikis.id, wikiId)).returning()
+        if (!wiki) throw noWiki()
+        await discardExports(context, tx, wikiId)
+        await write(tx, person, 'export-refused', { details: { ...named(wiki), reason: text } })
+      })
+    },
+
+    async allowExport(actor: Actor | null, wikiId: string): Promise<void> {
+      const person = requireOperator(actor)
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.update(wikis).set({ exportRefusedAt: null, exportRefusedReason: null }).where(and(eq(wikis.id, wikiId), isNotNull(wikis.exportRefusedAt))).returning()
+        if (wiki) await write(tx, person, 'export-allowed', { details: named(wiki) })
       })
     },
 

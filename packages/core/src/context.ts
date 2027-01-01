@@ -52,7 +52,7 @@ export const MINUTE = 60 * SECOND
 export const HOUR = 60 * MINUTE
 export const DAY = 24 * HOUR
 
-export const later = (context: Context, milliseconds: number) => new Date(context.now().getTime() + milliseconds)
+export const later = (context: Pick<Context, 'now'>, milliseconds: number) => new Date(context.now().getTime() + milliseconds)
 
 /** Where a wiki is found. */
 export const wikiUrl = ({ baseUrl, singleWiki }: Pick<CoreOptions, 'baseUrl' | 'singleWiki'>, address: string) =>

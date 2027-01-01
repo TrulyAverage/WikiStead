@@ -128,6 +128,15 @@
 
     <button class="button">Save settings</button>
   </form>
+
+  {#if data.wiki?.role === 'owner'}
+    <h2>The whole wiki</h2>
+    <p>Only owners can do this. You may have to sign in again on the main website.</p>
+    <ul>
+      <li><a href="{data.siteUrl}/-/export/{data.wiki.address}">Export this wiki</a></li>
+      <li><a href="{data.siteUrl}/-/delete-wiki/{data.wiki.address}">Delete this wiki</a></li>
+    </ul>
+  {/if}
 </div>
 
 <style>

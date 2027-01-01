@@ -56,9 +56,26 @@
         <p>Nobody can read or change the wiki while it is suspended, and its images do not load. Nothing is deleted. Members see the reason.</p>
       </Suspend>
     {/if}
+    {#if wiki.exportRefused}
+      <Notice>
+        <p>The owners may not export this wiki. Reason: {wiki.exportRefused.reason}</p>
+        <form method="post" action="?/allowExport&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
+          <input type="hidden" name="wiki" value={wiki.id}>
+          <button class="button">Allow exports</button>
+        </form>
+      </Notice>
+    {:else}
+      <form class="narrow stack" method="post" action="?/refuseExport&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
+        <h2>Refuse exports</h2>
+        <p>Owners can download an archive of their wiki at any time, also while it is suspended or deleted. Refuse this if the content must not go anywhere else. Archives that exist are removed.</p>
+        <input type="hidden" name="wiki" value={wiki.id}>
+        <Field label="Reason for refusing exports" name="reason" value={form?.action === 'refuseExport' ? form.values?.reason : ''} result={form?.action === 'refuseExport' ? form : null} required maxlength={300} autocomplete="off" />
+        <button class="button">Refuse exports</button>
+      </form>
+    {/if}
     {#if wiki.status !== 'restoring'}
       <form class="narrow stack" method="post" action="?/delete&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
-        <h3>Delete this wiki</h3>
+        <h2>Delete this wiki</h2>
         <p>It closes at once and is removed for good after 14 days. Until then only an operator can bring it back. Owners can export it in that time, unless you refuse that.</p>
         <input type="hidden" name="wiki" value={wiki.id}>
         <Field label="Reason for deleting it" name="reason" value={form?.action === 'delete' ? form.values?.reason : ''} result={form?.action === 'delete' ? form : null} required maxlength={300} />

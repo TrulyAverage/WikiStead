@@ -17,6 +17,8 @@ export const PASSWORD = 'a quiet harbour'
 export interface World {
   core: Core
   db: CoreOptions['db']
+  /** Where the database is, for threads that open it themselves. */
+  databaseUrl: string
   mails: Mail[]
   /** What exporting and restoring need, for calling them without a job. */
   context: TransferContext
@@ -68,6 +70,7 @@ export async function createWorld({ approval = false, fewWikis = false, ...optio
   const world: World = {
     core,
     db: database.db,
+    databaseUrl: database.url,
     mails,
     context: { db: database.db, files: openStore(files), now, baseUrl, singleWiki: false, uploadLimit: 5_000_000, wikiStorage: 50_000_000, ...options as object },
     storedFiles: async () => s3 ? countStored(s3) : (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length,
