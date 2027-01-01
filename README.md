@@ -13,8 +13,10 @@ WikiStead is in early development. These parts work:
 - Reverting everything a person did on a wiki in one step, which can be undone, and blocking them.
 - Reports from readers and a log of what moderators and admins did.
 - Search through the titles, tags and texts of a wiki.
+- Exporting a whole wiki with its history as one file, and restoring it on another installation. The [format of the file](docs/archive-format.md) is described for other tools.
+- Deleting a wiki, with 14 days to change your mind.
 
-Themes without code and the Wikidot importer are planned. There is no guide for running WikiStead in public yet.
+Themes without code and the Wikidot importer are planned. To run WikiStead in public, follow the [guide for hosting](docs/hosting.md).
 
 ## Working on it
 
@@ -29,7 +31,7 @@ pnpm dev
 
 Then open http://wikistead.localhost:5173. Wikis get addresses such as http://harbour.wikistead.localhost:5173, which work without further setup in Chrome, Edge and Firefox. Every mail the website sends arrives at http://localhost:8025.
 
-Uploaded images are stored in the folder named by `FILES_DIR` in `.env`, which is `data/files` unless you change it. The database only knows their names, so a backup needs both.
+Uploaded images are stored in the folder named by `FILES_DIR` in `.env`, which is `data/files` unless you change it. The database only knows their names, so a backup needs both. They can also be kept with an S3 service, which `.env.example` explains. `pnpm files copy` moves the ones you have.
 
 To approve wikis and choose the ones on the front page, make your account an operator:
 
@@ -51,6 +53,9 @@ Operators also read reports about whole wikis, suspend wikis and accounts, and s
 | Reports, with the name of whoever sent them | moderators, or operators if they are about a whole wiki | as long as the wiki |
 | Logs of what moderators, admins and operators did | moderators or operators | as long as the wiki, or as long as the installation |
 | Pages, edits and images | whoever may read them | as long as the wiki, with "Deleted account" as the author once the account is deleted |
+| Archives of a wiki, with the usernames of everyone who wrote there | owners of the wiki | 7 days. A copy that an owner downloaded is out of reach |
+| Names of authors in a restored wiki | whoever may read what they wrote | as long as the wiki, or until an owner or operator takes the name away |
+| A wiki that was deleted | nobody, except that its owners can export it | 14 days |
 
 A network address counts how often something was tried, such as signing in, for at most a day. For IPv6 only the first half of an address is stored.
 

@@ -72,6 +72,7 @@ for (const single of [false, true]) {
     try {
       if (single) {
         await pages[0].goto(app.url)
+        await expect(pages[0].getByText('docker compose exec app node packages/core/scripts/operator.ts add your-username')).toBeVisible()
         await expect(pages[0].getByText('pnpm operator add your-username')).toBeVisible()
         await checkScreen(pages[0], 'not set up yet')
       }
