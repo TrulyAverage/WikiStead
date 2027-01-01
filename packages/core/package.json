@@ -7,19 +7,25 @@
   "exports": {
     ".": "./src/index.ts",
     "./permissions": "./src/permissions.ts",
-    "./page-names": "./src/page-names.ts"
+    "./page-names": "./src/page-names.ts",
+    "./store-settings": "./src/store-settings.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
     "@wikistead/db": "workspace:*",
     "@wikistead/document": "workspace:*",
     "@wikistead/markup": "workspace:*",
+    "aws4fetch": "^1.0.20",
     "diff": "^10.0.1",
     "drizzle-orm": "^0.45.4",
     "node-diff3": "^4.0.0",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
+    "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "fast-check": "^5.0.1"
   }
 }

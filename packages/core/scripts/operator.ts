@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { loadEnvFile } from 'node:process'
 import { connect, migrate } from '@wikistead/db'
-import { createCore, diskStore, Problem } from '../src/index.ts'
+import { createCore, Problem } from '../src/index.ts'
 
 const [command, username] = process.argv.slice(2)
 if ((command !== 'add' && command !== 'remove') || !username) {
@@ -19,7 +19,7 @@ try {
   await migrate(db)
   const core = createCore({
     db, mailer: { send: async () => {} }, baseUrl: new URL('http://localhost'), singleWiki: false, wikiLimit: 0, approveWikis: false,
-    files: diskStore('.'), uploadLimit: 0, wikiStorage: 0,
+    files: { kind: 'disk', folder: '.' }, uploadLimit: 0, wikiStorage: 0,
   })
   await core.operator.appoint(username, command === 'add')
   console.log(command === 'add' ? `${username} is now an operator.` : `${username} is no longer an operator.`)

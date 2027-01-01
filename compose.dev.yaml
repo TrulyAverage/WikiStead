@@ -14,5 +14,17 @@ services:
     image: axllent/mailpit
     ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
 
+  # Keeps files through the S3 protocol. Only the tests use it.
+  files:
+    image: chrislusf/seaweedfs
+    command: server -s3 -s3.config=/keys.json -dir=/data
+    configs: [{ source: keys, target: /keys.json }]
+    ports: ["127.0.0.1:8333:8333"]
+
+configs:
+  keys:
+    content: |
+      {"identities": [{"name": "tests", "credentials": [{"accessKey": "wikistead", "secretKey": "wikistead"}], "actions": ["Admin", "Read", "Write", "List"]}]}
+
 volumes:
   database:

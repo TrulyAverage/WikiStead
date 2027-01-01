@@ -9,7 +9,7 @@ const valid = {
 test('reads settings and fills in the defaults', () => {
   expect(readConfig(valid)).toMatchObject({
     baseUrl: new URL('https://wikistead.example'), singleWiki: false, wikiLimit: 5, approveWikis: false, secure: true,
-    filesDir: '/var/lib/wikistead', uploadLimit: 10_000_000, wikiStorage: 1_024_000_000,
+    files: { kind: 'disk', folder: '/var/lib/wikistead' }, uploadLimit: 10_000_000, wikiStorage: 1_024_000_000,
   })
   expect(readConfig({ ...valid, SINGLE_WIKI: 'true', WIKI_LIMIT: '2', APPROVE_WIKIS: 'true' })).toMatchObject({ singleWiki: true, wikiLimit: 2, approveWikis: true })
 })
@@ -24,6 +24,15 @@ test('reads the limits for images', () => {
   for (const wrong of ['0', '-1', 'many', '101']) expect(() => readConfig({ ...valid, UPLOAD_LIMIT_MB: wrong }), wrong).toThrow(/UPLOAD_LIMIT_MB/)
   const { FILES_DIR, ...without } = valid
   expect(() => readConfig(without)).toThrow(/FILES_DIR/)
+})
+
+test('keeps files with an S3 service if a bucket is set', () => {
+  const s3 = { ...valid, FILES_DIR: '', S3_BUCKET: 'wikis', S3_ENDPOINT: 'https://s3.example.com', S3_ACCESS_KEY: 'key', S3_SECRET_KEY: 'secret' }
+  expect(readConfig(s3).files).toEqual({ kind: 's3', endpoint: new URL('https://s3.example.com'), bucket: 'wikis', region: 'us-east-1', accessKey: 'key', secretKey: 'secret', prefix: '' })
+  expect(readConfig({ ...s3, S3_REGION: 'eu-north-1', S3_PREFIX: 'wikistead/' }).files).toMatchObject({ region: 'eu-north-1', prefix: 'wikistead/' })
+  for (const name of ['S3_ENDPOINT', 'S3_ACCESS_KEY', 'S3_SECRET_KEY']) expect(() => readConfig({ ...s3, [name]: '' }), name).toThrow(new RegExp(name))
+  expect(() => readConfig({ ...s3, S3_ENDPOINT: 's3.example.com' })).toThrow(/S3_ENDPOINT/)
+  expect(() => readConfig({ ...s3, S3_PREFIX: '../x y' })).toThrow(/S3_PREFIX/)
 })
 
 test('allows plain http only on this machine', () => {

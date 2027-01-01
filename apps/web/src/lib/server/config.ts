@@ -1,3 +1,6 @@
+import type { StoreOptions } from '@wikistead/core'
+import { readStore } from '@wikistead/core/store-settings'
+
 export interface Config {
   baseUrl: URL
   /** Whether people connect over https. */
@@ -8,8 +11,8 @@ export interface Config {
   singleWiki: boolean
   wikiLimit: number
   approveWikis: boolean
-  /** Folder for uploaded images. */
-  filesDir: string
+  /** Where images and archives are kept. */
+  files: StoreOptions
   /** Largest image people can upload, and all images of a wiki together, in bytes. */
   uploadLimit: number
   wikiStorage: number
@@ -49,7 +52,7 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     singleWiki: flag('SINGLE_WIKI'),
     wikiLimit,
     approveWikis: flag('APPROVE_WIKIS'),
-    filesDir: required('FILES_DIR'),
+    files: readStore(env, problems),
     uploadLimit: megabytes('UPLOAD_LIMIT_MB', 10, 100),
     wikiStorage: megabytes('WIKI_STORAGE_MB', 1024, 1_000_000),
     behindProxy: flag('BEHIND_PROXY'),

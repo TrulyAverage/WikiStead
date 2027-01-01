@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
 import { type Browser, type BrowserContext, expect, type Page, test as base } from '@playwright/test'
-import { type Actor, type Core, createCore, diskStore, parsePageName } from '@wikistead/core'
+import { type Actor, type Core, createCore, parsePageName } from '@wikistead/core'
 import { coreRegistry } from '@wikistead/document'
 import { parseMarkup } from '@wikistead/markup'
 import { createTestDatabase, ignoreLimit } from '@wikistead/db/testing'
@@ -72,7 +72,7 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
 
   const core = createCore({
     db: database.db, mailer: { send: async () => {} }, baseUrl: new URL(url), singleWiki: env.SINGLE_WIKI === 'true', wikiLimit: 100, approveWikis: false,
-    files: diskStore(files), uploadLimit: 10_000_000, wikiStorage: 1_000_000_000,
+    files: { kind: 'disk', folder: files }, uploadLimit: 10_000_000, wikiStorage: 1_000_000_000,
   })
   const app: App = {
     core,

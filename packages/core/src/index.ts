@@ -6,6 +6,7 @@ import { createBlocks } from './blocks.ts'
 import { type Actor, type Context, type CoreOptions, DAY, later } from './context.ts'
 import { createFileAddresses } from './file-addresses.ts'
 import { removeDiscarded } from './file-removal.ts'
+import { openStore } from './file-store.ts'
 import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
 import { createHistory } from './history.ts'
@@ -35,7 +36,7 @@ export { checkTags, formatPageName, type PageName, parseCategory, parsePageName,
 export { type Found, type PageEntryInList, type PageInput, type PageRef, type PageView } from './pages.ts'
 export * from './permissions.ts'
 export { excerptOf, imageName, imagesOf, linksOf, pageOfLink } from './content.ts'
-export { diskStore, type FileStore } from './file-store.ts'
+export { type FileStore, openStore, type StoreOptions } from './file-store.ts'
 export { type FileEventKind, type FileVersion, type FileView } from './files.ts'
 export type { LogEntry, LogFilter } from './log.ts'
 export { LOG_ACTIONS, LOG_GROUPS, type LogAction, type LogGroup } from './log-actions.ts'
@@ -66,6 +67,7 @@ export function createCore(options: CoreOptions) {
   const context: Context = {
     now: () => new Date(),
     ...options,
+    files: openStore(options.files),
     filesUrl: filesUrl(options),
     background(work) {
       const tracked = work.catch((error) => console.error('Background work failed:', describe(error))).finally(() => pending.delete(tracked))

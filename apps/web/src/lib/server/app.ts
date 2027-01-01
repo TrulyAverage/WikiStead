@@ -1,5 +1,5 @@
 import type { EventEmitter } from 'node:events'
-import { type Core, createCore, describe, diskStore } from '@wikistead/core'
+import { type Core, createCore, describe, openStore } from '@wikistead/core'
 import { connect, migrate } from '@wikistead/db'
 import { createTransport } from 'nodemailer'
 import { type Config, readConfig } from './config.ts'
@@ -14,6 +14,7 @@ export async function start(env: Record<string, string | undefined>): Promise<vo
   config = readConfig(env)
   const db = connect(config.databaseUrl)
   await migrate(db)
+  await openStore(config.files).check()
   const transport = createTransport(
     { url: config.smtpUrl, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000 }, { from: config.mailFrom },
   )
@@ -24,7 +25,7 @@ export async function start(env: Record<string, string | undefined>): Promise<vo
     singleWiki: config.singleWiki,
     wikiLimit: config.wikiLimit,
     approveWikis: config.approveWikis,
-    files: diskStore(config.filesDir),
+    files: config.files,
     uploadLimit: config.uploadLimit,
     wikiStorage: config.wikiStorage,
   })

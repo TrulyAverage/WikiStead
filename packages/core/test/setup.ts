@@ -6,7 +6,8 @@ import { schema } from '@wikistead/db'
 import type { ElementNode } from '@wikistead/document'
 import { and, eq } from 'drizzle-orm'
 import { expect } from 'vitest'
-import { type Actor, type Content, type Core, type CoreOptions, createCore, type Mail, diskStore, type MemberRole, type Overrides, parsePageName, type Role } from '../src/index.ts'
+import { countStored, s3ForTests } from './s3.ts'
+import { type Actor, type Content, type Core, type CoreOptions, createCore, type Mail, type MemberRole, type Overrides, parsePageName, type Role } from '../src/index.ts'
 
 export const PASSWORD = 'a quiet harbour'
 
@@ -28,7 +29,8 @@ export interface World {
 
 /**
  * A core on its own database, with a clock and a mailbox the test controls. With `approval`, new wikis let work by
- * newcomers wait, as they do outside of tests. With `fewWikis`, the limit on new wikis works, too.
+ * newcomers wait, as they do outside of tests. With `fewWikis`, the limit on new wikis works, too. Files are on S3 if
+ * `TEST_FILES` says so.
  */
 export async function createWorld({ approval = false, fewWikis = false, ...options }: Partial<CoreOptions> & { approval?: boolean; fewWikis?: boolean } = {}): Promise<World> {
   const database = await createTestDatabase()
@@ -37,6 +39,7 @@ export async function createWorld({ approval = false, fewWikis = false, ...optio
   if (!fewWikis) await ignoreLimit(database.db, 'new-wikis:')
   const mails: Mail[] = []
   const folder = await mkdtemp(join(tmpdir(), 'wikistead-files-'))
+  const s3 = process.env.TEST_FILES === 's3' ? await s3ForTests!() : null
   let clock = Date.now()
   let ip = 0
 
@@ -47,7 +50,7 @@ export async function createWorld({ approval = false, fewWikis = false, ...optio
     singleWiki: false,
     wikiLimit: 5,
     approveWikis: false,
-    files: diskStore(folder),
+    files: s3 ?? { kind: 'disk', folder },
     uploadLimit: 5_000_000,
     wikiStorage: 50_000_000,
     now: () => new Date(clock),
@@ -58,7 +61,7 @@ export async function createWorld({ approval = false, fewWikis = false, ...optio
     core,
     db: database.db,
     mails,
-    storedFiles: async () => (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length,
+    storedFiles: async () => s3 ? countStored(s3) : (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length,
     lastMail(to) {
       const mail = mails.findLast((mail) => mail.to === to)
       if (!mail) throw new Error(`No mail to ${to}`)
