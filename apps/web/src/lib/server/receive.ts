@@ -14,6 +14,8 @@ const REST = 1_000_000
 export interface Receiving {
   /** Who sends it. One person can send one archive at a time. */
   person: string
+  /** What people call it, if that is not "archive". */
+  what?: string
   /** The field with the archive, and the ones that have to come before it. */
   field: string
   needed: string[]
@@ -41,7 +43,7 @@ export interface Received {
   remove(): Promise<void>
 }
 
-const tooLarge = ({ field, most }: Pick<Receiving, 'field' | 'most'>) => new Problem('archive-too-large', `This archive is too large. The limit is ${Math.floor(most / 1_000_000)} MB.`, { field })
+const tooLarge = ({ field, most, what = 'archive' }: Pick<Receiving, 'field' | 'most' | 'what'>) => new Problem('archive-too-large', `This ${what} is too large. The limit is ${Math.floor(most / 1_000_000)} MB.`, { field })
 
 /** Who is sending an archive, and how large it can be. */
 const sending = new Map<string, number>()
@@ -51,8 +53,8 @@ export async function receive(request: Request, options: Receiving): Promise<Rec
   const { person } = options
   await options.before()
   const length = Number(request.headers.get('content-length') ?? options.most + REST)
-  if (sending.has(person)) throw new Problem('restore-running', 'You are already sending an archive. Wait until that is over.')
-  if (sending.size >= AT_ONCE) throw new Problem('busy', 'Other people are sending archives right now. Try again in a few minutes.')
+  if (sending.has(person)) throw new Problem('restore-running', 'You are already sending a file. Wait until that is over.')
+  if (sending.size >= AT_ONCE) throw new Problem('busy', 'Other people are sending files right now. Try again in a few minutes.')
   sending.set(person, length)
   let folder: string | null = null
   const remove = async () => {
@@ -76,11 +78,11 @@ export async function receive(request: Request, options: Receiving): Promise<Rec
   }
 }
 
-async function readForm(request: Request, path: string, { field, needed, most, accept, patience = 60_000, fieldsWithin = 30_000, grace = 10 * 60_000, slowest = 50_000 }: Receiving): Promise<Record<string, string>> {
+async function readForm(request: Request, path: string, { field, needed, most, accept, what = 'archive', patience = 60_000, fieldsWithin = 30_000, grace = 10 * 60_000, slowest = 50_000 }: Receiving): Promise<Record<string, string>> {
   const wrongForm = () => new Problem('invalid', 'This form is out of date. Reload the page and try again.')
-  const noArchive = () => new Problem('invalid', 'Choose an archive.', { field })
-  const slow = () => new Problem('upload-slow', 'The archive arrives too slowly. Try again with a faster connection.', { field })
-  const ended = () => new Problem('upload-ended', 'The archive did not arrive completely. Try again.', { field })
+  const noArchive = () => new Problem('invalid', `Choose ${/^[aeiou]/.test(what) ? 'an' : 'a'} ${what}.`, { field })
+  const slow = () => new Problem('upload-slow', `The ${what} arrives too slowly. Try again with a faster connection.`, { field })
+  const ended = () => new Problem('upload-ended', `The ${what} did not arrive completely. Try again.`, { field })
 
   const type = request.headers.get('content-type') ?? ''
   if (!request.body || !/^multipart\/form-data\s*;.*boundary=/i.test(type)) throw wrongForm()
@@ -114,11 +116,11 @@ async function readForm(request: Request, path: string, { field, needed, most, a
 
   parser.on('field', (name, value) => { if (needed.includes(name)) fields[name] = value })
   parser.on('file', (name, file, filename) => {
-    file.once('limit', () => fail(tooLarge({ field, most })))
+    file.once('limit', () => fail(tooLarge({ field, most, what })))
     stored = store(name, file, filename)
     stored.catch(fail)
   })
-  parser.on('filesLimit', () => fail(new Problem('invalid', 'Send one archive at a time.', { field })))
+  parser.on('filesLimit', () => fail(new Problem('invalid', `Send one ${what} at a time.`, { field })))
   parser.on('fieldsLimit', () => fail(wrongForm()))
   // What is wrong with the form itself comes from a connection that ended, because browsers do not make mistakes here.
   parser.on('error', () => fail(ended()))
@@ -136,7 +138,7 @@ async function readForm(request: Request, path: string, { field, needed, most, a
       const { done, value } = await orFail(left < patience ? inTime(reader.read(), left, slow) : inTime(reader.read(), patience, ended))
       if (done) break
       size += value.length
-      if (size > most + REST) throw tooLarge({ field, most })
+      if (size > most + REST) throw tooLarge({ field, most, what })
       if (!parser.write(Buffer.from(value.buffer, value.byteOffset, value.length))) {
         await orFail(new Promise<void>((resolve) => parser.once('drain', resolve)))
       }

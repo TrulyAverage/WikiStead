@@ -16,6 +16,13 @@ const MOST_PROBLEMS = 100
 const MOST_MISTAKES = 1000
 const MOST_MATCHES = 10_000
 
+/** A place in CSS that names an image. */
+export interface ImagePlace {
+  name: string
+  start: number
+  end: number
+}
+
 export interface CssProblem {
   line: number
   column: number
@@ -109,7 +116,7 @@ function readTokens(source: string): { problems: { offset: number; message: stri
  * understood, so nothing that it skipped gets through. `frame` is the class of the only frame to change, such as that
  * of a preview. `rules` receives every rule that is not refused. Never throws.
  */
-export function compileCss(text: string, frame?: string, rules?: CssRule[]): CompiledCss {
+export function compileCss(text: string, frame?: string, rules?: CssRule[], places?: ImagePlace[]): CompiledCss {
   const result: CompiledCss = { css: '', problems: [], images: [], fonts: [], sets: [] }
   if (isTooLong(text)) return { ...result, problems: [{ line: 1, column: 1, message: TOO_LONG }] }
   const source = text.replace(/\r\n?|\f/g, '\n')
@@ -228,6 +235,7 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[]): Com
     walk(value, (node: CssNode) => {
       if (node.type !== 'Url') return
       urls.push(imageUrl(node.value))
+      places?.push({ name: node.value, start: startOf(node), end: node.loc!.end.offset })
       node.value = `ws-${urls.length - 1}`
     })
     // The generator would write addresses without quotes, which not every name survives.
@@ -372,4 +380,25 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[]): Com
   const css = readList(tree.children).map((rule) => `${rule}\n`).join('')
   Object.assign(result, { images: [...seen.images], fonts: [...seen.fonts], sets: [...seen.sets].map(([property, line]) => ({ property, line })) })
   return finish(css)
+}
+
+/** Finds every image that CSS names, in the order of the text. Lines have to end with a single character, as `tidyCss` leaves them. */
+export function findImages(css: string): ImagePlace[] {
+  const places: ImagePlace[] = []
+  compileCss(css, undefined, undefined, places)
+  return places.sort((a, b) => a.start - b.start)
+}
+
+/** Puts other names in the places that `findImages` found. `nameOf` gives the new name, or nothing to leave one as it is. */
+export function renameImages(css: string, places: ImagePlace[], nameOf: (name: string) => string | undefined): string {
+  let text = ''
+  let end = 0
+  for (const place of places) {
+    const name = nameOf(place.name)
+    if (name === undefined) continue
+    const alone = /^["']/.test(css.slice(place.start, place.end))
+    text += css.slice(end, place.start) + (alone ? JSON.stringify(name) : `url(${JSON.stringify(name)})`)
+    end = place.end
+  }
+  return text + css.slice(end)
 }

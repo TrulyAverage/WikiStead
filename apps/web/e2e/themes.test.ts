@@ -111,7 +111,7 @@ test('a browser does not keep the look of an older version of the website', asyn
   const link = /<link id="theme-css"[^>]* href="([^"]*)"/.exec((await app.send(`${url}/`)).body)![1]!
   const built = JSON.parse((await app.send(`${app.url}/_app/version.json`)).body).version
   // An update can change what a theme produces, so it also changes the address.
-  expect(link).toMatch(new RegExp(`^/-/theme/[0-9a-f-]{36}\\.css\\?${built}$`))
+  expect(link).toMatch(new RegExp(`^/-/theme/[0-9a-f-]{36}\\.css\\?${built}(&controls)?$`))
   expect((await app.send(url + link)).headers['cache-control']).toContain('immutable')
 })
 

@@ -1,7 +1,7 @@
 import { parentPort } from 'node:worker_threads'
 import { coreRegistry } from '@wikistead/document'
 import { parseMarkup } from '@wikistead/markup'
-import { compileCss } from '@wikistead/theme'
+import { compileCss, findImages } from '@wikistead/theme'
 import { compareContents, compareLines } from './compare.ts'
 import { mergeContents } from './merge.ts'
 
@@ -10,6 +10,7 @@ export const TASKS = {
   merge: mergeContents,
   compare: compareContents,
   css: compileCss,
+  images: findImages,
   lines: compareLines,
 }
 

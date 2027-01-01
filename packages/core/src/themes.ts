@@ -13,6 +13,7 @@ import { can } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { countAttempt } from './rate-limits.ts'
 import { createThemeDrafts, draftsOn } from './theme-drafts.ts'
+import { createThemeFiles } from './theme-files.ts'
 import type { Comparison, Content, Merge, ThemeRef } from './versions.ts'
 
 const { categories, pageContents, pages, themes, themeVersions, wikis } = schema
@@ -61,8 +62,9 @@ const hasCss = sql<boolean>`${themeVersions.css} <> ''`
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const noTheme = () => new Problem('no-theme', 'There is no such theme here. Someone may have removed it.')
-const nameTaken = (error: unknown) => (violatedConstraint(error) === 'themes_name' ? invalid('name', 'There is already a theme with this name.') : error)
-const checkName = (name: string) => checkLine('name', name, { min: 1, max: MOST_THEME_NAME })
+export const themeLimit = () => new Problem('theme-limit', `A wiki can have ${MOST_THEMES} themes. Remove one that nobody uses first.`)
+export const nameTaken = (error: unknown) => (violatedConstraint(error) === 'themes_name' ? invalid('name', 'There is already a theme with this name.') : error)
+export const checkThemeName = (name: string) => checkLine('name', name, { min: 1, max: MOST_THEME_NAME })
 
 /** The values of a finished theme without those that say the same as the default. */
 function valuesOf(name: StarterName): ThemeValues {
@@ -175,6 +177,7 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
 
   return {
     ...createThemeDrafts(context, publishing, change, findTheme),
+    ...createThemeFiles(context, publishing),
 
     /** All themes with what uses them, and every category with its theme. */
     async list(actor: Actor | null, wikiId: string): Promise<{ themes: ThemeEntry[]; categories: { name: string; theme: string | null }[]; cssOff: Suspension | null }> {
@@ -221,12 +224,12 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
     /** Adds a copy of a finished theme. */
     async add(actor: Actor | null, wikiId: string, input: { from: string; name: string }): Promise<string> {
       await enter(db, actor, wikiId, 'manage')
-      const name = checkName(input.name)
+      const name = checkThemeName(input.name)
       if (!Object.hasOwn(STARTERS, input.from)) throw invalid('from', 'Choose a theme to start from.')
       await countAttempt(context, { key: `themes:${actor!.accountId}`, count: 200, period: HOUR })
       return change(actor, wikiId, async (tx) => {
         const [found] = await tx.select({ themes: count() }).from(themes).where(eq(themes.wikiId, wikiId))
-        if (found!.themes >= MOST_THEMES) throw new Problem('theme-limit', `A wiki can have ${MOST_THEMES} themes. Remove one that nobody uses first.`)
+        if (found!.themes >= MOST_THEMES) throw themeLimit()
         const id = await insertTheme(context, tx, wikiId, { name, values: valuesOf(input.from as StarterName), authorId: actor!.accountId })
         await writeLog(tx, { wikiId, actor, action: 'theme-added', details: { theme: name }, at: context.now() })
         return id
@@ -237,7 +240,7 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
       await change(actor, wikiId, async (tx) => {
         const theme = await findTheme(tx, wikiId, themeId)
         const after: { name?: string; adminsOnly?: boolean } = {}
-        if (input.name !== undefined && checkName(input.name) !== theme.name) after.name = checkName(input.name)
+        if (input.name !== undefined && checkThemeName(input.name) !== theme.name) after.name = checkThemeName(input.name)
         if (input.adminsOnly !== undefined && input.adminsOnly !== theme.adminsOnly) after.adminsOnly = input.adminsOnly
         if (Object.keys(after).length === 0) return
         await tx.update(themes).set(after).where(eq(themes.id, themeId))

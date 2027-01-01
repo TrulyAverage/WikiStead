@@ -16,11 +16,11 @@ const plain = (status: number, text: string) => new Response(text, { status, hea
 /** The largest request for some screens, and the largest file. */
 const LIMITS: [RegExp, () => { most: number; file?: number }][] = [
   [/\/-\/edit/, () => ({ most: 5_000_000 })],
+  // The forms for archives and theme files look after their size themselves, so that the answer can be shown next to the field.
+  [/\/-\/(restore|themes\/open)$/, () => ({ most: Infinity })],
   // A theme with the most CSS it can have, written the way forms do.
   [/\/-\/themes\/\[id\]/, () => ({ most: 1_000_000 })],
   [/\/-\/look-up/, () => ({ most: 200_000 })],
-  // The form for archives looks after its size itself, so that the answer can be shown next to the field.
-  [/\/-\/restore$/, () => ({ most: Infinity })],
   [/\/-\/(upload|files)/, () => ({ most: config.uploadLimit + 1_000_000, file: config.uploadLimit })],
 ]
 

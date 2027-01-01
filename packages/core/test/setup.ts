@@ -152,4 +152,4 @@ export async function override(world: World, wikiId: string, on: { page?: string
 }
 
 /** A small image. */
-export const picture = (): Promise<Buffer> => sharp({ create: { width: 8, height: 8, channels: 3, background: 'teal' } }).png().toBuffer()
+export const picture = ({ width = 8 } = {}): Promise<Buffer> => sharp({ create: { width, height: 8, channels: 3, background: 'teal' } }).png().toBuffer()

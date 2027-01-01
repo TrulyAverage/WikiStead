@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit'
-import { Problem } from '@wikistead/core'
+import { imageName, Problem } from '@wikistead/core'
 import { themeSettings } from '@wikistead/theme'
 import { core } from '#lib/server/app.ts'
 import { type Fields, formAction } from '#lib/server/forms.ts'
@@ -15,7 +15,9 @@ export const load: PageServerLoad = async (event) => {
   const { id } = await currentWiki(event)
   const { searchParams } = event.url
   const [edit, shown, { files }, wiki] = await Promise.all([core.themes.edit(actor, id, event.params.id), readShown(event, id), core.files.list(actor, id, {}), openWiki(event)])
-  return { ...edit, shown, show: searchParams.get('show') ?? '', address: searchParams.get('page') ?? '', mayUpload: wiki?.can.upload ?? false, names: files.map(({ name }) => name) }
+  // Only names of images that the theme really has, because anyone can write an address.
+  const renamed = searchParams.getAll('renamed').slice(0, 30).map((text) => text.split('/')).flatMap(([from = '', to = '']) => (edit.images[to] === 'ok' && from === imageName(from) ? [{ from, to }] : []))
+  return { ...edit, renamed, shown, show: searchParams.get('show') ?? '', address: searchParams.get('page') ?? '', mayUpload: wiki?.can.upload ?? false, names: files.map(({ name }) => name) }
 }
 
 /** Saves what the form holds as a draft. Returns where the screen goes on. */

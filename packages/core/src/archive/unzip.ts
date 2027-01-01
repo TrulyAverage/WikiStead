@@ -10,6 +10,7 @@ const LINE_END = 0x0a
 
 export interface Unzip {
   has(name: string): boolean
+  names(): string[]
   /** Size of a file after unpacking. Reading one with another size fails. */
   size(name: string): number
   read(name: string): Promise<Buffer>
@@ -49,6 +50,7 @@ export async function unzip(path: string, wanted: (name: string) => boolean, { e
     }
     return {
       has: (name) => entries.has(name),
+      names: () => [...entries.keys()],
       size: (name) => entries.get(name)?.uncompressedSize ?? 0,
       async read(name) {
         const chunks: Buffer[] = []

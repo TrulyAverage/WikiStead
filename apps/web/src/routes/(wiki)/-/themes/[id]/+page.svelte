@@ -215,6 +215,12 @@
       <a class="button quiet" href="/-/themes">All themes</a>
     </div>
     <CssOff off={data.cssOff} />
+    {#if data.renamed.length > 0}
+      <Notice status>
+        <p>Some images have another name in this wiki, and the theme now uses that:</p>
+        <ul>{#each data.renamed as { from, to } (from)}<li>{from} is {to}</li>{/each}</ul>
+      </Notice>
+    {/if}
     {#if data.newer}
       <Notice><p>{data.newer.by ?? 'Someone'} published another version after you started. When you publish yours, you see what is different and can choose.</p></Notice>
     {/if}

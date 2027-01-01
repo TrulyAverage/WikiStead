@@ -1,4 +1,10 @@
-import { expect, test } from 'vitest'
+import { createWriteStream } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import { ZipFile } from 'yazl'
 import type { Actor, Core } from '../src/index.ts'
 import { build } from './calls.ts'
 import { appoint, at, content, createWorld, PASSWORD } from './setup.ts'
@@ -39,6 +45,10 @@ const CALLS: [string, (string | undefined)[], (core: Core, actor: Actor | null, 
   ['themes.saveDraft', ADMINS, (core, actor, { wiki, theme, version }) => core.themes.saveDraft(actor, wiki, theme, { values: { bodySize: 20 }, css: '', base: version, saved: 0 })],
   ['themes.discardDraft', ADMINS, (core, actor, { wiki, theme }) => core.themes.discardDraft(actor, wiki, theme)],
   ['themes.publish', ADMINS, (core, actor, { wiki, theme, version }) => core.themes.publish(actor, wiki, theme, { values: { bodySize: 20 }, css: '', base: version, note: '' })],
+  ['themes.describeFile', ADMINS, (core, actor, { wiki, theme }) => core.themes.describeFile(actor, wiki, theme)],
+  ['themes.writeFile', ADMINS, async (core, actor, { wiki, theme }) => { (await core.themes.writeFile(actor, wiki, theme)).data.destroy() }],
+  ['themes.mayOpenFile', ADMINS, (core, actor, { wiki }) => core.themes.mayOpenFile(actor, wiki)],
+  ['themes.openFile', ADMINS, (core, actor, { wiki }) => core.themes.openFile(actor, wiki, THEME_FILE, '')],
   ['themes.bringBack', ADMINS, (core, actor, { wiki, theme }) => core.themes.bringBack(actor, wiki, theme, 1)],
   ['log.list', MODERATORS, (core, actor, { wiki }) => core.log.list(actor, wiki, {})],
   ['reports.list', MODERATORS, (core, actor, { wiki }) => core.reports.list(actor, wiki, {})],
@@ -73,6 +83,16 @@ const CALLS: [string, (string | undefined)[], (core: Core, actor: Actor | null, 
   ['operator.deleteWiki', OPERATORS, (core, actor, { wiki }) => core.operator.deleteWiki(actor, wiki, { reason: 'x', now: false })],
   ['operator.log', OPERATORS, (core, actor) => core.operator.log(actor, {})],
 ]
+
+const folder = await mkdtemp(join(tmpdir(), 'wikistead-everyone-'))
+const THEME_FILE = join(folder, 'theme.zip')
+beforeAll(async () => {
+  const zip = new ZipFile()
+  zip.addBuffer(Buffer.from('{"format":1,"name":"x","values":{},"css":""}'), 'theme.json')
+  zip.end()
+  await pipeline(zip.outputStream, createWriteStream(THEME_FILE))
+})
+afterAll(() => rm(folder, { recursive: true }))
 
 /** A wiki where something waits, was reported and was reverted, and someone who looks at it. */
 async function prepare(who: Who) {

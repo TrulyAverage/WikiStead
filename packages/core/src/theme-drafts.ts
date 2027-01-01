@@ -26,6 +26,8 @@ const MOST_SAVES = 1500
 const MOST_IMAGES = 200
 /** Room to count up from, within what the database can store. */
 const MOST_START = 1_000_000_000
+/** Any number, so that a window from before an earlier draft was thrown away is told apart. */
+export const firstSave = () => randomInt(1, MOST_START)
 
 /** What someone changed in a theme and has not published yet. */
 export interface ThemeDraft extends ThemeContent {
@@ -94,7 +96,7 @@ function checkValues(values: unknown): ThemeValues {
   return result.values
 }
 
-function checkContent({ values, css }: ThemeContent): ThemeContent {
+export function checkThemeContent({ values, css }: ThemeContent): ThemeContent {
   const checked = checkValues(values)
   if (typeof css !== 'string') throw invalid('css', 'This is not text.')
   const tidy = tidyCss(css)
@@ -102,7 +104,8 @@ function checkContent({ values, css }: ThemeContent): ThemeContent {
   return { values: checked, css: tidy }
 }
 
-const imagesIn = (...themes: ThemeValues[]) => [...new Set(themes.flatMap((values) => Object.keys(themeSettings).filter((name) => themeSettings[name]!.kind === 'image').map((name) => String(values[name] ?? ''))))].filter((name) => name !== '')
+/** The images that settings name. */
+export const imagesIn = (...themes: ThemeValues[]) => [...new Set(themes.flatMap((values) => Object.keys(themeSettings).filter((name) => themeSettings[name]!.kind === 'image').map((name) => String(values[name] ?? ''))))].filter((name) => name !== '')
 
 /** People whose drafts count. Someone who may no longer manage the wiki keeps theirs, out of reach. */
 const MANAGERS = ['admin', 'owner'] as const
@@ -207,7 +210,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     /** Looks up the images of a theme that is being changed. */
     async images(actor: Actor | null, wikiId: string, input: ThemeContent): Promise<Pick<ThemeEdit, 'images' | 'cssImages'>> {
       const entry = await enter(db, actor, wikiId, 'manage')
-      const { values, css } = checkContent(input)
+      const { values, css } = checkThemeContent(input)
       const { images } = await readCss(css)
       return { cssImages: images, images: await statesOf(entry, [...new Set([...imagesIn(values), ...images])].slice(0, MOST_IMAGES)) }
     },
@@ -215,7 +218,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     /** Keeps what someone changed. Returns what to give next time as `saved`. */
     async saveDraft(actor: Actor | null, wikiId: string, themeId: string, input: ThemeDraft): Promise<{ saved: number }> {
       await enter(db, actor, wikiId, 'manage')
-      const content = checkContent(input)
+      const content = checkThemeContent(input)
       await countAttempt(context, { key: `theme-drafts:${actor!.accountId}`, count: MOST_SAVES, period: HOUR })
       return change(actor, wikiId, async (tx) => {
         const theme = await findTheme(tx, wikiId, themeId)
@@ -228,8 +231,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
           await tx.delete(themeDrafts).where(own)
           return { saved: 0 }
         }
-        // A new draft starts at any number, so that a window from before an earlier one was thrown away is told apart.
-        const row = { ...content, baseId: base.id, saved: draft ? draft.saved + 1 : randomInt(1, MOST_START), updatedAt: context.now() }
+        const row = { ...content, baseId: base.id, saved: draft ? draft.saved + 1 : firstSave(), updatedAt: context.now() }
         await tx.insert(themeDrafts).values({ themeId, accountId: actor!.accountId, ...row }).onConflictDoUpdate({ target: [themeDrafts.themeId, themeDrafts.accountId], set: row })
         return { saved: row.saved }
       })
@@ -245,7 +247,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     /** Makes something the look that readers see. CSS must not have a mistake. `base` is the version the person started from. */
     async publish(actor: Actor | null, wikiId: string, themeId: string, input: ThemeContent & { base: string; note: string }): Promise<{ number: number }> {
       await enter(db, actor, wikiId, 'manage')
-      const content = checkContent(input)
+      const content = checkThemeContent(input)
       const note = checkLine('note', input.note, { min: 0, max: MOST_NOTE })
       await countChange(actor)
       const [problem] = content.css === '' ? [] : (await heavy.css(content.css)).problems
