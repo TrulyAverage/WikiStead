@@ -45,6 +45,7 @@ for (const javaScript of [true, false]) {
     if (javaScript) await checkScreen(page, 'theme-file-opened')
 
     await page.getByRole('button', { name: 'Publish…' }).click()
+    await expect(page.getByRole('heading', { name: 'Publish Cliff' })).toBeVisible()
     await page.getByRole('button', { name: /^Publish/ }).click()
     await expect.poll(async () => (await app.core.themes.list(to.ada, to.id)).themes.find(({ name }) => name === 'Cliff')).toMatchObject({ css: true, values: { ink: '#112233' } })
   })
