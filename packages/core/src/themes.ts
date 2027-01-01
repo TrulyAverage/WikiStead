@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { allValues, checkTheme, fontsOf, STARTERS, type StarterName, themeCss, type ThemeValues } from '@wikistead/theme'
+import { allValues, checkTheme, fontsOf, type Logo, logoOf, STARTERS, type StarterName, themeCss, type ThemeValues } from '@wikistead/theme'
 import { fontFaces } from '@wikistead/theme/font-files'
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { type Entry, enter, writeLog } from './access.ts'
@@ -26,6 +26,7 @@ export interface Look {
   css: string | null
   /** The color behind the text, for telling whether other colors can be read on it. */
   paper: string
+  logo: Logo | null
 }
 
 export interface ThemeEntry {
@@ -94,7 +95,7 @@ export async function chooseLook(
   const values = (chosen?.values ?? {}) as ThemeValues
   const known = chosen && can(role, 'view', wiki.permissions)
   return {
-    look: { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && themeCss(values) !== '' ? chosen.css : null, paper: String(allValues(values).paper) },
+    look: { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && themeCss(values) !== '' ? chosen.css : null, paper: String(allValues(values).paper), logo: logoOf(values) },
     theme: known && from.from === 'page' ? chosen.id : null, from: from.from,
   }
 }

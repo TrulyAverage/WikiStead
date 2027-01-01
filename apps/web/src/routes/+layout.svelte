@@ -44,7 +44,7 @@
   </Notice></aside>
 {/if}
 
-{#if area}<WikiArea {wiki}>{@render children()}</WikiArea>
+{#if area}<WikiArea {wiki} logo={look?.logo ?? null}>{@render children()}</WikiArea>
 {:else}<main id="content" tabindex="-1">{@render children()}</main>{/if}
 
 <footer>

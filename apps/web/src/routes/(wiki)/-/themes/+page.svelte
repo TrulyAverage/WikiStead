@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ThemeEntry } from '@wikistead/core'
+  import { logoOf } from '@wikistead/theme'
   import Field from '#lib/look/Field.svelte'
   import LiveSample from '#lib/look/LiveSample.svelte'
   import Notice from '#lib/look/Notice.svelte'
@@ -46,7 +47,7 @@
     {#each data.themes as theme (theme.id)}
       {const wrong = $derived(of('change', theme.id) ?? of('remove', theme.id))}
       <li>
-        <LiveSample {...wiki} html={data.sample} of={theme.versionId} />
+        <LiveSample {...wiki} html={data.sample} of={theme.versionId} logo={logoOf(theme.values)} />
         <h3>{theme.name}</h3>
         {#each places(theme) as place (place)}<p class="help">{place}</p>{:else}<p class="help">Not used yet</p>{/each}
         {#if theme.adminsOnly}<p class="help">Only admins can choose it</p>{/if}

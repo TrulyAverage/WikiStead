@@ -4,6 +4,7 @@ import {
 } from '@wikistead/core'
 import { coreRegistry, type PageDocument } from '@wikistead/document'
 import { renderDocument } from '@wikistead/render'
+import type { Logo } from '@wikistead/theme'
 import { pagePath, toolPath } from '#lib/page-path.ts'
 import { core } from './app.ts'
 import { readCookie } from './cookies.ts'
@@ -14,14 +15,15 @@ export interface Shown {
   /** The version of the theme. Null if it needs no CSS. */
   css: string | null
   plain: boolean
+  logo: Logo | null
 }
 
 /** Makes the answer bring the CSS of a theme, unless this person turned themes off. */
-export function showLook(event: Pick<RequestEvent, 'locals' | 'cookies'>, of: 'page' | 'wiki', look: { css: string | null } | null): Shown | null {
+export function showLook(event: Pick<RequestEvent, 'locals' | 'cookies'>, of: 'page' | 'wiki', look: { css: string | null; logo?: Logo | null } | null): Shown | null {
   if (!look) return null
   const plain = readCookie(event.cookies, 'plain') !== undefined
   event.locals.theme[of] = plain ? null : look.css
-  return { css: look.css, plain }
+  return { css: look.css, plain, logo: plain ? null : look.logo ?? null }
 }
 
 export interface Rendered {

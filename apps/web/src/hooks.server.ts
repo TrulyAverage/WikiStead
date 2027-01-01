@@ -117,8 +117,8 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
   if (!headers.has('referrer-policy')) headers.set('referrer-policy', 'same-origin')
   headers.set('x-content-type-options', 'nosniff')
-  // Fonts and the CSS of themes never change under the same address.
-  if (!headers.get('cache-control')?.includes('immutable')) headers.set('cache-control', event.locals.actor ? 'private, no-store' : 'private, no-cache')
+  // Fonts and the CSS of themes never change under the same address. Images of themes say how long they can be kept.
+  if (!/max-age=[1-9]/.test(headers.get('cache-control') ?? '')) headers.set('cache-control', event.locals.actor ? 'private, no-store' : 'private, no-cache')
   if (config.secure) headers.set('strict-transport-security', 'max-age=31536000')
   return response
 }

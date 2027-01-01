@@ -1,25 +1,30 @@
 <script lang="ts">
   import '@wikistead/render/base.css'
-  import '@wikistead/theme/area.css'
+  import type { Logo } from '@wikistead/theme'
+  import WikiLook from './WikiLook.svelte'
 
   /** A small wiki with real elements in a theme. It is only a picture, so nothing in it can be used. */
-  let { name, lettering, description, html, of }: {
+  let { name, lettering, description, html, of, logo = null }: {
     name: string
     lettering: string
     description: string
     html: string
     /** What the style sheet of the sample calls it. */
     of: string
+    logo?: Logo | null
   } = $props()
+
+  const wiki = $derived({
+    name, lettering, description: description || 'What this wiki is about',
+    menu: [{ label: 'Pages', to: '/-/pages' }, { label: 'Recent changes', to: '/-/changes' }, { label: 'Members', to: '/-/members' }],
+  })
 </script>
 
 <div class="sample" aria-hidden="true" inert>
   <div class="ws-area sample-{of}">
-    <div class="ws-layout">
-      <div class="ws-header"><span class="ws-name lettering {lettering}">{name}</span><p class="ws-description">{description || 'What this wiki is about'}</p></div>
-      <div class="ws-menu"><ul class="ws-links"><li>Pages</li><li>Recent changes</li><li>Members</li></ul></div>
-      <div class="ws-sheet"><h1>A page</h1><div class="ws-page">{@html html}</div></div>
-    </div>
+    <WikiLook {wiki} {logo} still>
+      {#snippet sheet()}<div class="ws-sheet"><h1>A page</h1><div class="ws-page">{@html html}</div></div>{/snippet}
+    </WikiLook>
   </div>
 </div>
 
