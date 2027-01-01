@@ -71,7 +71,7 @@ Sign up on your website and open the link in the mail. Then make your account an
 docker compose exec app node packages/core/scripts/operator.ts add your-username
 ```
 
-It answers `your-username is now an operator.` and your website has an **Operator** link from then on. Operators read reports about whole wikis, suspend or delete wikis, and suspend accounts. To take the role back, write `remove` in place of `add`.
+It answers `your-username is now an operator.` and your website has an **Operator** link from then on. Operators read reports about whole wikis, suspend or delete wikis, switch off their CSS, and suspend accounts. To take the role back, write `remove` in place of `add`.
 
 Create a wiki and open it, to see whether its subdomain works.
 

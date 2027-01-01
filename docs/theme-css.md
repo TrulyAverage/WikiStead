@@ -9,7 +9,7 @@ Most of a theme is settings. For what they do not cover, admins can write CSS in
 - Images are images of the wiki, written by name: `url("star.png")`. Addresses of other websites are refused, and so are `@import` and `@font-face`.
 - Fonts are those of the settings, by name: `font-family: "Lora"`. Fonts that devices have can be used as well.
 - `@media`, `@container`, `@supports`, `@starting-style`, `@keyframes` and nested rules work.
-- It can have 100,000 characters.
+- It can have 100 KB.
 
 A theme with a mistake in its CSS cannot be published. The editor names the line and says what to do instead. What a browser does not know, or what makes pages harder to read, is only a hint.
 

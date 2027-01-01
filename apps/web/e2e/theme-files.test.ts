@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
-import { type App, checkScreen, expect, test } from './app.ts'
+import { type App, checkScreen, expect, press, test, type } from './app.ts'
 
 const picture = (background: string) => sharp({ create: { width: 30, height: 30, channels: 3, background } }).png().toBuffer()
 async function wiki(app: App, address: string, background: string) {
@@ -49,3 +49,52 @@ for (const javaScript of [true, false]) {
     await expect.poll(async () => (await app.core.themes.list(to.ada, to.id)).themes.find(({ name }) => name === 'Cliff')).toMatchObject({ css: true, values: { ink: '#112233' } })
   })
 }
+
+test('CSS is written, mended, published and taken to another wiki without a mouse', async ({ app, person }, { outputDir }) => {
+  const from = await wiki(app, 'keys-from', 'teal')
+  const to = await wiki(app, 'keys-to', 'navy')
+  const page = await person('ada')
+  await page.goto(`${from.url}/-/enter?to=${encodeURIComponent('/-/themes')}`)
+  await press(page, 'Edit its look')
+  await page.locator('#tab-look').waitFor()
+  await press(page, 'Look', 'ArrowRight')
+  await page.locator('.cm-editor').waitFor()
+  await press(page, 'CSS', '')
+  await page.keyboard.type('.ws-sheet {\n  background: url(sea.png);\n}\n.ws-name { color: rgb(200 0 0) }\n@import "x";')
+  await expect(page.getByText(/^Line 5/)).toBeVisible()
+  await press(page, 'Line 5')
+  await expect(page.getByRole('textbox', { name: 'CSS', exact: true })).toBeFocused()
+  await page.keyboard.press('End')
+  for (let step = 0; step < 12; step++) await page.keyboard.press('Backspace')
+  await expect(page.getByText(/^Line 5/)).toBeHidden()
+  await press(page, 'Publish…')
+  await expect(page.getByRole('heading', { name: 'Publish Standard' })).toBeVisible()
+  await press(page, 'Publish')
+  await expect.poll(async () => (await app.core.themes.list(from.ada, from.id)).themes[0]!.css).toBe(true)
+
+  await page.goto(`${from.url}/-/themes`)
+  await press(page, 'save it as a file')
+  const downloading = page.waitForEvent('download')
+  await press(page, 'Save file')
+  const path = `${outputDir}/keys.zip`
+  await (await downloading).saveAs(path)
+
+  await page.goto(`${to.url}/-/enter?to=${encodeURIComponent('/-/themes')}`)
+  await press(page, 'open the theme file')
+  await expect(page.getByRole('heading', { name: 'Open a theme file' })).toBeVisible()
+  await type(page, 'Name', 'Cliff')
+  const choosing = page.waitForEvent('filechooser')
+  await press(page, 'Theme file')
+  await (await choosing).setFiles({ name: 'keys.theme.zip', mimeType: 'application/zip', buffer: await readFile(path) })
+  await press(page, 'Open theme')
+  await expect(page.getByRole('heading', { name: 'Cliff', level: 1 })).toBeVisible()
+  await press(page, 'Publish…')
+  await expect(page.getByRole('heading', { name: 'Publish Cliff' })).toBeVisible()
+  await press(page, 'Publish')
+  const cliff = async () => (await app.core.themes.list(to.ada, to.id)).themes.find(({ name }) => name === 'Cliff')
+  await expect.poll(async () => (await cliff())?.css).toBe(true)
+  await app.write('ada', 'keys-to', 'tide', 'High at noon.', { title: 'Tide', theme: (await cliff())!.id })
+  await page.goto(`${to.url}/tide`)
+  await expect(page.locator('.ws-name')).toHaveCSS('color', 'rgb(200, 0, 0)')
+  await expect(page.locator('.ws-sheet')).toHaveCSS('background-image', /sea-2\.png/)
+})

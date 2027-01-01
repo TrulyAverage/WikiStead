@@ -3,7 +3,7 @@ import walk from 'css-tree/walker'
 import * as fc from 'fast-check'
 import { expect, test } from 'vitest'
 import { compileCss, MOST_CSS } from '../src/index.ts'
-import { HOSTILE_SHEETS, hostileSheet } from './hostile.ts'
+import { HOSTILE_SHEETS, hostileRules, hostileSheet } from './hostile.ts'
 
 const TOP = ':is(.ws-frame,#ws-css) '
 const clean = (source: string, frame?: string) => {
@@ -131,6 +131,7 @@ test.each(HOSTILE_SHEETS)('limits %s', (source) => inspect(compileCss(source).cs
 
 test('whatever someone writes, the result is harmless and can be read again', async () => {
   await fc.assert(fc.property(hostileSheet, (source) => inspect(compileCss(source).css)), { numRuns: 1000, seed: 7 })
+  await fc.assert(fc.property(hostileRules, (source) => inspect(compileCss(source).css)), { numRuns: 1000, seed: 7 })
 }, 60_000)
 
 test('very large and very deep text is refused quickly', () => {

@@ -10,6 +10,8 @@ WikiStead is in early development. These parts work:
 - Merging, when two people edit a page at once.
 - Themes for a whole wiki, for a category or for a single page, with eight finished ones to choose from. Each was checked for contrast, and readers can turn themes off.
 - An editor for themes that needs no code. Colors, fonts, images and the layout have controls beside a page that changes at once. It warns about text that is hard to read, and every published version can be brought back.
+- CSS for themes, for those who want more than the controls. It changes the page while you write, and it cannot reach anything outside the wiki. The [names it can rely on](docs/theme-css.md) are listed with examples.
+- Themes as files, with their images, for taking a theme to another wiki.
 - A menu that admins fill with their own links.
 - Page history with comparing, restoring, renaming and deleting, and a list of recent changes.
 - Approval for the first changes of newcomers, which readers do not see until a moderator lets them through.
@@ -19,7 +21,7 @@ WikiStead is in early development. These parts work:
 - Exporting a whole wiki with its history as one file, and restoring it on another installation. The [format of the file](docs/archive-format.md) is described for other tools.
 - Deleting a wiki, with 14 days to change your mind.
 
-CSS for themes is next, and the Wikidot importer is planned. To run WikiStead in public, follow the [guide for hosting](docs/hosting.md).
+The Wikidot importer is planned. To run WikiStead in public, follow the [guide for hosting](docs/hosting.md).
 
 ## Working on it
 
@@ -42,7 +44,7 @@ To approve wikis and choose the ones on the front page, make your account an ope
 pnpm operator add your-username
 ```
 
-Operators also read reports about whole wikis, suspend wikis and accounts, and see what other operators did. They find this under **Operator** on the main domain. A suspended wiki keeps its content and its address, and a suspended account keeps what it wrote. Both can be taken back.
+Operators also read reports about whole wikis, suspend wikis and accounts, switch off the CSS of a wiki, and see what other operators did. They find this under **Operator** on the main domain. A suspended wiki keeps its content and its address, and a suspended account keeps what it wrote. All of this can be taken back.
 
 ## Personal data
 

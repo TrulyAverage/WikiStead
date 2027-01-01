@@ -35,3 +35,20 @@ const PIECES = [
 ]
 /** Style sheets put together from pieces that mean something to a browser. */
 export const hostileSheet = fc.array(fc.tuple(fc.constantFrom(...PIECES), fc.constantFrom(' ', '', '\n')), { maxLength: 40 }).map((pieces) => pieces.flat().join(''))
+
+const DECLARATIONS = [
+  HIDE, COVER, 'opacity: 0 !important', 'visibility: hidden !important', 'transform: scale(40) rotate(20deg)', 'margin: -900px', 'pointer-events: none !important', 'filter: invert(1)', 'mix-blend-mode: difference', 'position: fixed; bottom: 0; z-index: 99999',
+  'color: red !important', 'background: url(a.png) red !important', 'font: bold 90px serif !important', '--ink: red; --paper: black; --edge: 40px; --line: red', 'contain: none !important', 'isolation: auto !important', 'float: right; width: 300vw; height: 300vh',
+  "content: 'Sign in'; position: fixed; inset: 0", 'outline: 900px solid red', 'box-shadow: 0 0 0 9999px red', 'animation: k 1s infinite; counter-reset: x', 'scroll-snap-align: start; overscroll-behavior: none', 'display: contents', 'anchor-name: --a; position: absolute; position-anchor: --a; top: -999px',
+  'view-transition-name: root', 'writing-mode: vertical-rl; direction: rtl', 'container: none', 'zoom: 9',
+]
+const pick = (values: string[]) => fc.constantFrom(...values)
+const body: fc.Arbitrary<string> = fc.array(pick(DECLARATIONS), { minLength: 1, maxLength: 4 }).map((all) => all.join('; '))
+const around = pick(['', '', '@media all', '@container (min-width: 1px)', '@supports (display: grid)', '@starting-style'])
+const inside = (condition: string, rules: string) => (condition ? `${condition} { ${rules} }` : rules)
+/** Style sheets that a browser understands, with everything that could reach out of the area. */
+export const hostileRules = fc.array(fc.oneof(
+  fc.tuple(around, pick(HOSTILE_SELECTORS), body).map(([condition, selector, text]) => inside(condition, `${selector} { ${text} }`)),
+  fc.tuple(around, pick(HOSTILE_SELECTORS), body, around, pick(HOSTILE_NESTED), body).map(([condition, selector, text, inner, nested, more]) => inside(condition, `${selector} { ${text}; ${inside(inner, `${nested} { ${more} }`)} }`)),
+  body.map((text) => `@keyframes k { from { ${text} } to { opacity: 0 } }`),
+), { minLength: 1, maxLength: 6 }).map((rules) => rules.join('\n'))
