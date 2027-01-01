@@ -138,6 +138,7 @@ export function s3Store(options: S3Options, { partSize = 64_000_000, patience = 
     async remove(path) {
       await done(call('DELETE', path)).catch((error) => { if (error.code !== 'ENOENT') throw error })
     },
+    free: async () => null,
     async check() {
       await tryOut(store).catch((error: Error) => { throw new Error(`Files cannot be stored with the S3 service. Look at ${settingFor(error)}. ${error.message}`) })
     },

@@ -21,7 +21,7 @@
 
 <div class="screen stack">
   <h1>Export {data.own.name}</h1>
-  <p>An export is an archive of the whole wiki. You can keep it as a backup, or restore the wiki from it on any website that runs WikiStead.</p>
+  <p>An export is an archive of the whole wiki. You can keep it as a backup, or restore the wiki from it on any website that runs WikiStead. Only the latest archive is kept here, for 7 days.</p>
   <h2>What is in it</h2>
   <p>Every page and image with all its versions, the settings, and the log. It also has what readers cannot see: pages with view limits, deleted pages and images, and hidden texts. Think about who you give it to.</p>
   <h2>What is left out</h2>
@@ -54,7 +54,7 @@
           {#if transfer.available}
             <a href="/-/export/file/{transfer.id}" download>Download the archive</a> ({sizeOf(transfer.bytes ?? 0)}). It is there until <Day date={transfer.expiresAt!} />.
           {:else if transfer.status === 'ready'}
-            This archive was removed after 7 days.
+            This archive was removed, because it was older than 7 days or there is a newer one.
           {:else}
             This export failed. {transfer.problem?.message}
           {/if}

@@ -17,22 +17,30 @@ export interface ArchiveLimits {
   line: number
   people: number
   pages: number
+  /** Addresses that pages had before, all together. */
+  addresses: number
   revisions: number
+  imageVersions: number
+  /** Entries of the wiki's log. */
+  log: number
   /** Bytes of one image, and of all of them. */
   image: number
   images: number
   now(): Date
 }
 
-export const limitsOf = ({ uploadLimit, wikiStorage, now }: Pick<Context, 'uploadLimit' | 'wikiStorage' | 'now'>): ArchiveLimits =>
-  ({ entries: 500_000, text: 8e9, line: 12_000_000, people: 100_000, pages: 500_000, revisions: 5_000_000, image: uploadLimit, images: wikiStorage, now })
+export const limitsOf = ({ wikiStorage, now }: Pick<Context, 'wikiStorage' | 'now'>): ArchiveLimits => ({
+  entries: 500_000, text: 8e9, line: 12_000_000, people: 100_000, pages: 500_000, addresses: 500_000, revisions: 5_000_000, imageVersions: 1_000_000, log: 2_000_000, images: wikiStorage, now,
+  // The limit for uploads would be wrong here. Cleaning can make an image larger, and it is the clean one that is stored.
+  image: 200_000_000,
+})
 
 /** An archive in which everything was checked. */
 export interface Archive {
   wiki: ArchiveWiki
   people: ArchivePerson[]
-  /** `images` counts stored data. Versions that share it count once. */
-  totals: { pages: number; revisions: number; images: number; bytes: number }
+  /** `images` and `bytes` are about stored data. Versions that share it count once. `text` is the size of everything else. */
+  totals: { pages: number; revisions: number; images: number; bytes: number; text: number }
   pages(): AsyncGenerator<ArchivePage>
   history(): AsyncGenerator<ArchiveRevision>
   images(): AsyncGenerator<ArchiveImage>
@@ -91,7 +99,8 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
   async function readEverything(): Promise<Archive> {
     const wiki = await readWhole('wiki.json', (value) => readWiki(readFields(value), now))
     for (const name of TEXTS) if (!zip.has(name)) throw new Flaw(`${name} is missing.`)
-    if (TEXTS.reduce((sum, name) => sum + zip.size(name), 0) > limits.text) throw new Oversize(`The archive has more text than can be restored. The limit is ${size(limits.text)}.`)
+    const text = TEXTS.reduce((sum, name) => sum + zip.size(name), 0)
+    if (text > limits.text) throw new Oversize(`The archive has more text than can be restored. The limit is ${size(limits.text)}.`)
     const people = await readWhole('people.json', (value) => {
       if (!Array.isArray(value)) throw new Flaw('This is not a list.')
       if (value.length > limits.people) throw new Oversize(`The archive names too many people. The limit is ${limits.people.toLocaleString('en-GB')}.`)
@@ -176,7 +185,8 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     const old = new Set<string>()
     const taken: string[] = []
     for await (const { page, address, oldAddresses, deletedAt } of pages()) {
-      if (page > limits.pages) throw new Oversize(`The archive has too many pages. The limit is ${limits.pages.toLocaleString('en-GB')}.`)
+      atMost('pages', page, limits.pages)
+      atMost('old addresses of pages', old.size + oldAddresses.length, limits.addresses)
       places.push({ address, deleted: deletedAt !== null })
       const report = (part: string, message: string) => { if (taken.length < MOST_FLAWS) taken.push(`pages.jsonl, line ${page}, ${part}: ${message}`) }
       if (deletedAt === null) {
@@ -196,13 +206,15 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     }
     if (taken.length > 0) throw flawed(taken.slice(0, MOST_FLAWS))
 
-    const totals = { pages: places.length, revisions: 0, images: 0, bytes: 0 }
-    for await (const _ of history()) if (++totals.revisions > limits.revisions) throw new Oversize(`The archive has too many versions of pages. The limit is ${limits.revisions.toLocaleString('en-GB')}.`)
+    const totals = { pages: places.length, revisions: 0, images: 0, bytes: 0, text }
+    for await (const _ of history()) atMost('versions of pages', ++totals.revisions, limits.revisions)
 
     const names = new Set<string>()
     const files = new Set<string>()
     const flaws: string[] = []
+    let imageVersions = 0
     for await (const { image, name, deletedAt, versions } of images()) {
+      atMost('versions of images', imageVersions += versions.length, limits.imageVersions)
       const report = (part: string, message: string) => { if (flaws.length < MOST_FLAWS) flaws.push(`images.jsonl, line ${image}, ${part}: ${message}`) }
       if (deletedAt === null) {
         if (names.has(name)) report('name', 'Another image already has this name.')
@@ -221,7 +233,8 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     }
     if (flaws.length > 0) throw flawed(flaws)
     if (totals.bytes > limits.images) throw new Oversize(`The images need more space than a wiki has here. They take up ${size(totals.bytes)}, and the limit is ${size(limits.images)}.`)
-    for await (const _ of log());
+    let entries = 0
+    for await (const _ of log()) atMost('entries in its log', ++entries, limits.log)
 
     return { wiki, people, totals, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
   }
@@ -232,6 +245,10 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     zip.close()
     throw explain(error)
   }
+}
+
+function atMost(what: string, count: number, limit: number): void {
+  if (count > limit) throw new Oversize(`The archive has too many ${what}. The limit is ${limit.toLocaleString('en-GB')}.`)
 }
 
 /** What is wrong, with the place it was found in. */

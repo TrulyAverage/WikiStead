@@ -16,6 +16,7 @@ import { buildFullWiki } from './full-wiki.ts'
 import { appoint, at, cast, content, createWorld, problem, type World } from './setup.ts'
 import { json, lines, readZip } from './zip.ts'
 
+const usual = process.env.TMPDIR
 let folder: string
 /** The wiki from which everything here comes, and its archive. */
 let source: World
@@ -24,6 +25,8 @@ let good: string
 let files: Map<string, Buffer>
 beforeAll(async () => {
   folder = await mkdtemp(join(tmpdir(), 'wikistead-restore-test-'))
+  // Other tests make temporary folders at the same time.
+  process.env.TMPDIR = folder
   good = join(folder, 'good.zip')
   source = await createWorld()
   original = (await buildFullWiki(source)).wikiId
@@ -32,6 +35,8 @@ beforeAll(async () => {
 }, 30_000)
 afterAll(async () => {
   await source.close()
+  if (usual === undefined) delete process.env.TMPDIR
+  else process.env.TMPDIR = usual
   await rm(folder, { recursive: true })
 })
 
@@ -161,6 +166,26 @@ describe('a restored wiki', () => {
   })
 })
 
+test('an image that got larger when it was uploaded can be restored', async () => {
+  const from = await createWorld({ uploadLimit: 1_000_000 })
+  try {
+    const noise = Buffer.from(Array.from({ length: 1700 * 1700 * 3 }, (_, index) => (index * 2654435761) >>> 24))
+    const photo = await sharp(noise, { raw: { width: 1700, height: 1700, channels: 3 } }).jpeg({ quality: 50 }).toBuffer()
+    const ana = await from.person('ana')
+    const wiki = await from.core.wikis.create(ana, { address: 'photos', name: 'Photos', preset: 'open' })
+    await from.core.files.upload(ana, wiki.id, { pageId: null, name: 'noise.jpg', description: '', data: photo, replace: false })
+    const archive = join(folder, 'photos.zip')
+    await writeArchive(from.context, wiki.id, archive)
+    expect(photo.length).toBeLessThan(1_000_000)
+    expect((await readZip(archive)).get('images/noise.jpg')!.length).toBeGreaterThan(1_000_000)
+    await world.close()
+    await begin({ uploadLimit: 1_000_000 })
+    await restore(archive)
+  } finally {
+    await from.close()
+  }
+})
+
 describe('people of the original', () => {
   const author = async (wikiId: string) => (await core.history.list(rex, (await core.pages.find(rex, wikiId, at('guide:newer-name')) as any).page.id)).revisions[0]!.author
 
@@ -258,6 +283,14 @@ describe('starting a restore', () => {
     expect(await world.storedFiles()).toBe(0)
   })
 
+  test('is refused before the form is read to those who cannot restore anything', async () => {
+    await core.transfers.mayUpload(rex)
+    await expect(core.transfers.mayUpload(null)).rejects.toEqual(problem('signed-out'))
+    await expect(core.transfers.mayUpload(await world.person('new', { confirmed: false }))).rejects.toEqual(problem('unverified'))
+    await start()
+    await expect(core.transfers.mayUpload(rex)).rejects.toEqual(problem('restore-running'))
+  })
+
   test('counts toward the number of wikis a person can have', async () => {
     await world.close()
     await begin({ wikiLimit: 1 })
@@ -343,6 +376,14 @@ describe('a restore that cannot work', () => {
     const { id } = await start()
     expect(await runNext({ ...world.context, wikiStorage: sum + 10 })).toMatchObject({ status: 'failed' })
     expect((await core.transfers.find(rex, id)).problem).toMatchObject({ code: 'archive-too-large' })
+    await nothingLeft()
+  })
+
+  test.each([['to read the archive', 1_000_000_000], ['for what is in it', 1_000_010_000]])('needs enough space %s', async (_, free) => {
+    const { id, bytes } = await start()
+    const room = async () => free === 1_000_000_000 ? free : free + bytes!
+    expect(await runNext(world.context, { room })).toMatchObject({ status: 'failed' })
+    expect((await core.transfers.find(rex, id)).problem).toMatchObject({ code: 'no-room' })
     await nothingLeft()
   })
 

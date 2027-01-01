@@ -30,7 +30,7 @@ function requestOf(chunks: Iterable<string | Uint8Array | Error> | AsyncIterable
   }, { highWaterMark: 0 })
   return { request: new Request('http://x/', { method: 'POST', body, duplex: 'half', headers: { 'content-type': type } } as RequestInit), count }
 }
-const options: Receiving = { person: 'ana', field: 'archive', needed: ['name', 'address'], most: 10_000_000, accept: async () => {} }
+const options: Receiving = { person: 'ana', field: 'archive', needed: ['name', 'address'], most: 10_000_000, accept: async () => {}, before: async () => {}, room: async () => {} }
 const left = async () => (await readdir(tmpdir())).filter((name) => name.startsWith(`wikistead-upload-${process.pid}-`))
 afterEach(async () => expect(await left()).toEqual([]))
 
@@ -92,11 +92,49 @@ test('an upload that stands still is given up', async () => {
   await expect(receive(requestOf(never()).request, { ...options, patience: 100 })).rejects.toEqual(problem('upload-ended'))
 })
 
-test('two people can send an archive at the same time', async () => {
+test('a form that arrives in tiny parts does not keep its place', async () => {
+  const slowly = async function* (text: string) { for (;;) { yield text; await new Promise((resolve) => setTimeout(resolve, 20)) } }
+  const fields = async function* () { yield field('name', 'x').slice(0, 50); yield* slowly('x') }
+  await expect(receive(requestOf(fields()).request, { ...options, patience: 200, fieldsWithin: 300 })).rejects.toEqual(problem('upload-slow'))
+  const archive = async function* () { yield START; yield* slowly('zip') }
+  await expect(receive(requestOf(archive()).request, { ...options, patience: 200, fieldsWithin: 300, grace: 500 })).rejects.toEqual(problem('upload-slow'))
+})
+
+test('a slow upload goes on as long as enough of it arrives', async () => {
+  const steady = async function* () { yield START; for (let index = 0; index < 20; index++) { yield Buffer.alloc(10_000); await new Promise((resolve) => setTimeout(resolve, 20)) } yield END }
+  await (await receive(requestOf(steady()).request, { ...options, grace: 100, slowest: 100_000 })).remove()
+})
+
+test('someone who cannot restore anything takes nobody\'s place', async () => {
+  const { request, count } = requestOf([START, 'zip', END])
+  await expect(receive(request, { ...options, before: async () => { throw new Problem('unverified', 'x') } })).rejects.toEqual(problem('unverified'))
+  expect(count.read).toBe(0)
+})
+
+test('there has to be room for everything that is on its way', async () => {
+  let go!: () => void
+  const gate = new Promise<void>((resolve) => { go = resolve })
+  const asked: number[] = []
+  const room = async (bytes: number) => { asked.push(bytes); if (bytes > 2_500_000) throw new Problem('no-room', 'x') }
+  const send = (person: string, length?: number) => {
+    const { request } = requestOf([START, 'zip', END])
+    if (length) request.headers.set('content-length', String(length))
+    return receive(request, { ...options, person, room, accept: () => gate })
+  }
+  const first = send('ana', 2_000_000)
+  await expect(send('bea', 1_000_000)).rejects.toEqual(problem('no-room'))
+  // Without a size, it could be as large as is allowed.
+  await expect(send('joe')).rejects.toEqual(problem('no-room'))
+  expect(asked).toEqual([2_000_000, 3_000_000, 13_000_000])
+  go()
+  await (await first).remove()
+})
+
+test('four people can send an archive at the same time', async () => {
   let go!: () => void
   const gate = new Promise<void>((resolve) => { go = resolve })
   const slow = (person: string) => receive(requestOf([START, 'zip', END]).request, { ...options, person, accept: () => gate })
-  const first = [slow('ana'), slow('bea')]
+  const first = ['ana', 'bea', 'kim', 'lou'].map(slow)
   await expect(slow('ana')).rejects.toEqual(problem('restore-running'))
   await expect(slow('joe')).rejects.toEqual(problem('busy'))
   go()

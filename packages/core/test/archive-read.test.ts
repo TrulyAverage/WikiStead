@@ -90,7 +90,8 @@ describe('reading what was written', () => {
       wiki: json(files, 'wiki.json'), people: json(files, 'people.json'), pages: lines(files, 'pages.jsonl'), history: lines(files, 'history.jsonl'), images: lines(files, 'images.jsonl'), log: lines(files, 'log.jsonl'),
     })
     const stored = [...files].filter(([name]) => /^image(s|-versions)\//.test(name))
-    expect(archive.totals).toEqual({ pages: read.pages.length, revisions: read.history.length, images: stored.length, bytes: stored.reduce((sum, [, data]) => sum + data.length, 0) })
+    expect(archive.totals).toEqual({ pages: read.pages.length, revisions: read.history.length, images: stored.length, bytes: stored.reduce((sum, [, data]) => sum + data.length, 0),
+      text: [...files].filter(([name]) => /^[a-z]+\.jsonl?$/.test(name)).reduce((sum, [, data]) => sum + data.length, 0) })
     for (const [name, data] of stored) expect((await archive.image(name)).equals(data), name).toBe(true)
     await archive.close()
   })
@@ -233,8 +234,15 @@ describe('an archive made to do harm', () => {
   })
 
   test.each([
-    ['too many people', { people: 0 }], ['a large image', { image: 5 }], ['many images', { images: 5 }], ['many entries', { entries: 3 }], ['many pages', { pages: 0 }], ['many versions', { revisions: 0 }],
+    ['too many people', { people: 0 }], ['a large image', { image: 5 }], ['many images', { images: 5 }], ['many entries', { entries: 3 }], ['many pages', { pages: 0 }], ['many versions', { revisions: 0 }], ['many versions of images', { imageVersions: 0 }], ['many entries in the log', { log: 0 }],
   ])('cannot have %s', async (_, other) => expect(await flaws(await pack(base()), other)).toEqual(['archive-too-large']))
+
+  test('cannot have a million old addresses, on one page or on many', async () => {
+    const addresses = (from: number, count: number) => Array.from({ length: count }, (_, index) => `a${(from + index).toString(36)}`)
+    expect(await flaws(await pack({ ...base(), 'pages.jsonl': [{ ...PAGE, oldAddresses: addresses(0, 1_000_000) }] }))).toEqual(['archive-too-large'])
+    const pages = [0, 1, 2].map((index) => ({ ...PAGE, page: index + 1, address: `p${index}`, oldAddresses: addresses(index * 10, 10) }))
+    expect(await flaws(await pack({ ...base(), 'pages.jsonl': pages }), { addresses: 29 })).toEqual(['archive-too-large'])
+  })
 
   test('cannot have a million entries', async () => {
     const path = join(folder, 'many.zip')

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, open, rename, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdir, open, rename, rm, stat, statfs } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { text } from 'node:stream/consumers'
@@ -17,6 +17,8 @@ export interface FileStore {
   size(path: string): Promise<number | null>
   /** Does nothing if there is no such file. */
   remove(path: string): Promise<void>
+  /** How many bytes still fit, or null if nobody can know. */
+  free(): Promise<number | null>
   /** Writes, reads and removes a small file. The error says which setting to look at. */
   check(): Promise<void>
 }
@@ -76,6 +78,11 @@ function diskStore(folder: string): FileStore {
     },
     async remove(path) {
       await Promise.all([rm(join(folder, path), { force: true }), rm(join(folder, `${path}.part`), { force: true })])
+    },
+    async free() {
+      await mkdir(folder, { recursive: true })
+      const { bavail, bsize } = await statfs(folder)
+      return bavail * bsize
     },
     async check() {
       await tryOut(store).catch((error: Error) => { throw new Error(`Files cannot be stored in the folder that FILES_DIR names: ${error.message}`) })

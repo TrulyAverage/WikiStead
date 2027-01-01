@@ -11,6 +11,7 @@ import { copyPath, discardFiles } from '../file-removal.ts'
 import { type CleanImage, keepImage } from '../images.ts'
 import { parsePageName } from '../page-names.ts'
 import { Problem } from '../problem.ts'
+import { requireSpace } from '../room.ts'
 import { fillWords } from '../search.ts'
 import type { Job, Outcome } from '../transfer-jobs.ts'
 import { flawed, MOST_FLAWS } from './flaws.ts'
@@ -29,12 +30,15 @@ export async function runRestore(job: Job): Promise<Outcome> {
   const { context, row, folder, signal } = job
   const wikiId = row.wikiId
   if (!wikiId || !row.path) throw new Problem('no-wiki', 'This wiki does not exist any more.')
-  if (await job.room() < row.bytes! + 10_000_000) throw new Problem('no-room', 'The server does not have enough free space to read this archive right now. Tell the people who run this website.')
+  requireSpace(row.bytes!, await job.room(), 'to read this archive')
   await job.guarded((tx) => empty(job, tx, wikiId))
   const path = join(folder, 'archive.zip')
   await pipeline(await context.files.read(row.path), createWriteStream(path), { signal })
   const archive = await openArchive(path, limitsOf(context))
   try {
+    const { text, bytes } = archive.totals
+    // Short entries take up more in the database than in the archive. Large images are also stored in a smaller copy.
+    requireSpace(text * 3 + (await context.files.free() === null ? 0 : bytes * 1.5), await job.room(), 'for everything in this archive')
     const count = { done: 0, total: archive.totals.revisions + archive.totals.images }
     const step = (steps: number) => { count.done += steps; job.progress(count.done, count.total) }
     step(0)
@@ -77,6 +81,9 @@ function createIds(): () => string {
   return () => (++count).toString(16).padStart(8, '0') + randomUUID().slice(8)
 }
 
+/** The id for what a version of a page contains. */
+const contentIdOf = (pageId: string, number: number) => number.toString(16).padStart(8, '0') + pageId.slice(8)
+
 /** Authors are accounts nobody can sign in to. Their usernames say nothing, so that they never meet those of others. */
 async function writePeople({ context, guarded }: Job, wikiId: string, { people }: Archive): Promise<string[]> {
   const rows = people.map(({ name, role }) => ({
@@ -115,25 +122,21 @@ async function writePages({ context, guarded }: Job, wikiId: string, archive: Ar
   const list = archive.pages()
   let page: ArchivePage | null = null
   let values: PageValues | null = null
-  let contents = new Map<number, string>()
   for await (const revision of archive.history()) {
     const at = new Date(revision.at)
     if (revision.page !== page?.page) {
       page = (await list.next()).value as ArchivePage
-      contents = new Map()
       const id = newId()
       ids.push(id)
       values = {
         id, wikiId, ...parsePageName(page.address)!, contentId: id, revision: 0, overrides: page.overrides, deletedAt: dateOf(page.deletedAt), createdAt: at, changedAt: at,
       }
-      batch.redirects.push(...page.oldAddresses.map((address) => ({ wikiId, pageId: id, ...parsePageName(address)! })))
+      for (const address of page.oldAddresses) batch.redirects.push({ wikiId, pageId: id, ...parsePageName(address)! })
     }
     const { number, content, kind, summary, deleted, restoredFrom } = revision
-    let contentId: string
-    if ('sameAs' in content) contentId = contents.get(content.sameAs)!
-    else {
-      contentId = randomUUID()
-      contents.set(number, contentId)
+    // Made from the number, because a list of them all could fill the memory.
+    const contentId = contentIdOf(values!.id!, 'sameAs' in content ? content.sameAs : number)
+    if (!('sameAs' in content)) {
       const { title, tags, document, license, hidden } = content
       batch.contents.push({ id: contentId, pageId: values!.id!, title, tags, document, license, hiddenAt: hidden ? context.now() : null })
       batch.text += JSON.stringify(document).length

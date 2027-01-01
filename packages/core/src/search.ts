@@ -1,3 +1,4 @@
+import { setImmediate } from 'node:timers/promises'
 import { type Queries, schema } from '@wikistead/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { enter } from './access.ts'
@@ -15,7 +16,9 @@ const PAGE_SIZE = 20
 const MOST_PAGES = 10
 const EXCERPT = 200
 /** How many pages are prepared at a time. */
-const GROUP = 100
+const GROUP = 20
+/** After so many milliseconds of work, others get their turn. */
+const TURN = 20
 
 export interface SearchResult {
   page: PageRef
@@ -39,16 +42,23 @@ export async function saveWords(queries: Queries, pageId: string, contentId: str
   await queries.insert(pageWords).values({ pageId, contentId, words }).onConflictDoUpdate({ target: pageWords.pageId, set: { contentId, words } })
 }
 
-/** Prepares pages whose words are missing or out of date, on one wiki or on all. */
+/** Prepares pages whose words are missing or out of date, on one wiki or on all. A wiki that is being restored has to be named. */
 export async function fillWords(context: TransferContext, wikiId?: string): Promise<void> {
   let after = '00000000-0000-0000-0000-000000000000'
   while (true) {
     const rows = await context.db.select({ id: pages.id, contentId: pages.contentId, title: pageContents.title, tags: pageContents.tags, document: pageContents.document }).from(pages)
       .innerJoin(pageContents, eq(pageContents.id, pages.contentId)).leftJoin(pageWords, eq(pageWords.pageId, pages.id))
-      .where(and(sql`${pages.id} > ${after}::uuid`, wikiId ? eq(pages.wikiId, wikiId) : undefined, sql`${pageWords.contentId} is distinct from ${pages.contentId}`))
+      .where(and(sql`${pages.id} > ${after}::uuid`, wikiId ? eq(pages.wikiId, wikiId) : sql`${pages.wikiId} not in (select id from wikis where status = 'restoring')`, sql`${pageWords.contentId} is distinct from ${pages.contentId}`))
       .orderBy(pages.id).limit(GROUP)
     if (rows.length === 0) return
-    const ready = rows.map(({ id, contentId, ...content }) => ({ id, content: contentId, words: wordsIn(content as Content) }))
+    const ready: { id: string; content: string; words: string }[] = []
+    let start = performance.now()
+    for (const { id, contentId, ...content } of rows) {
+      ready.push({ id, content: contentId, words: wordsIn(content as Content) })
+      if (performance.now() - start < TURN) continue
+      await setImmediate()
+      start = performance.now()
+    }
     // A page that someone is changing right now is left to them. The lock keeps older words from replacing newer ones.
     await context.db.execute(sql`
       with ready as (select * from jsonb_to_recordset(${JSON.stringify(ready)}::text::jsonb) as x(id uuid, content uuid, words text)),

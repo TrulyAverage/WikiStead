@@ -1,8 +1,7 @@
-import { rm, stat, statfs } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { type Queries, schema } from '@wikistead/db'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm'
 import { runRestore } from './archive/restore.ts'
 import { writeArchive } from './archive/write.ts'
 import { DAY, later, MINUTE, SECOND, type TransferContext } from './context.ts'
@@ -10,6 +9,7 @@ import { discardPaths } from './file-removal.ts'
 import { describe, Problem } from './problem.ts'
 import { forgetAttempt } from './rate-limits.ts'
 import { removeWiki } from './removal.ts'
+import { copiesOnDisk, freeSpace, requireSpace } from './room.ts'
 import { temporaryFolder } from './temporary.ts'
 import { newWikis } from './wikis.ts'
 
@@ -36,7 +36,7 @@ export interface JobOptions {
   signal?: AbortSignal
   /** How often to write down the progress. */
   everySeconds?: number
-  /** How many bytes fit into the folder for temporary files. */
+  /** How many bytes fit on the disk. */
   room?: () => Promise<number>
 }
 
@@ -64,7 +64,7 @@ async function runExport({ context, row, folder, signal, progress, room }: Job):
   const [size] = await db.execute<{ bytes: string }>(sql`select
     (select coalesce(sum(bytes), 0) from (select distinct path, bytes from file_versions where wiki_id = ${row.wikiId}) as images)
     + (select coalesce(sum(pg_column_size(c.*)), 0) from page_contents c join pages p on p.id = c.page_id where p.wiki_id = ${row.wikiId}) * 2 + 10000000 as bytes`)
-  if (await room() < Number(size!.bytes)) throw new Problem('no-room', 'The server does not have enough free space for this export right now. Tell the people who run this website.')
+  requireSpace(Number(size!.bytes) * await copiesOnDisk(files), await room(), 'for this export')
   const file = join(folder, 'archive.zip')
   await writeArchive(context, row.wikiId!, file, { progress, signal })
   // Each attempt has a file of its own. Someone who was replaced may still be writing.
@@ -76,7 +76,7 @@ async function runExport({ context, row, folder, signal, progress, room }: Job):
 }
 
 /** Takes the next transfer from the queue and does it. Returns null if there is none, or if it is not finished yet. */
-export async function runNext(context: TransferContext, { signal, everySeconds = 5, room = freeSpace }: JobOptions = {}): Promise<Finished | null> {
+export async function runNext(context: TransferContext, { signal, everySeconds = 5, room = () => freeSpace(context.files) }: JobOptions = {}): Promise<Finished | null> {
   const { db } = context
   const row = await claim(context)
   if (!row) return null
@@ -88,6 +88,13 @@ export async function runNext(context: TransferContext, { signal, everySeconds =
       const changed = await tx.update(transfers).set({ status, finishedAt: context.now(), ...change }).where(isMine).returning({ id: transfers.id })
       if (changed.length === 0) return null
       if (change.path) await tx.delete(fileRemovals).where(eq(fileRemovals.path, change.path))
+      if (row.kind === 'export' && status === 'ready') {
+        // Only the latest archive is kept. Otherwise one wiki could fill the disk with them.
+        const older = await tx.select({ id: transfers.id, path: transfers.path }).from(transfers)
+          .where(and(eq(transfers.wikiId, row.wikiId!), eq(transfers.kind, 'export'), ne(transfers.id, row.id), isNotNull(transfers.path))).for('update')
+        await tx.update(transfers).set({ path: null }).where(inArray(transfers.id, older.map(({ id }) => id)))
+        await discardPaths(context, tx, older.map(({ path }) => path!))
+      }
       if (row.kind === 'restore') {
         if (row.path) await discardPaths(context, tx, [row.path])
         const more = status === 'ready' ? await settle?.(tx) : await undoRestore(context, tx, row)
@@ -162,11 +169,6 @@ function untilStopped<Result>(signal: AbortSignal, work: Promise<Result>): Promi
     signal.addEventListener('abort', stop, { once: true })
     work.then(resolve, reject)
   })
-}
-
-async function freeSpace(): Promise<number> {
-  const { bavail, bsize } = await statfs(tmpdir())
-  return bavail * bsize
 }
 
 /** Removes archives whose time is over, and forgets transfers after a while. */

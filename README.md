@@ -53,7 +53,7 @@ Operators also read reports about whole wikis, suspend wikis and accounts, and s
 | Reports, with the name of whoever sent them | moderators, or operators if they are about a whole wiki | as long as the wiki |
 | Logs of what moderators, admins and operators did | moderators or operators | as long as the wiki, or as long as the installation |
 | Pages, edits and images | whoever may read them | as long as the wiki, with "Deleted account" as the author once the account is deleted |
-| Archives of a wiki, with the usernames of everyone who wrote there | owners of the wiki | 7 days. A copy that an owner downloaded is out of reach |
+| Archives of a wiki, with the usernames of everyone who wrote there | owners of the wiki | 7 days, or until there is a newer one. A copy that an owner downloaded is out of reach |
 | Names of authors in a restored wiki | whoever may read what they wrote | as long as the wiki, or until an owner or operator takes the name away |
 | A wiki that was deleted | nobody, except that its owners can export it | 14 days |
 

@@ -1,15 +1,24 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buffer } from 'node:stream/consumers'
 import { schema } from '@wikistead/db'
 import { eq, sql } from 'drizzle-orm'
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Actor, Core } from '../src/index.ts'
 import { runNext } from '../src/transfer-jobs.ts'
 import { build, type Place } from './calls.ts'
 import { appoint, cast, createWorld, PASSWORD, problem, type World } from './setup.ts'
+
+// Other tests make temporary folders at the same time.
+const usual = process.env.TMPDIR
+beforeAll(async () => { process.env.TMPDIR = await mkdtemp(join(tmpdir(), 'wikistead-exports-test-')) })
+afterAll(async () => {
+  await rm(process.env.TMPDIR!, { recursive: true })
+  if (usual === undefined) delete process.env.TMPDIR
+  else process.env.TMPDIR = usual
+})
 
 let world: World
 let core: Core
@@ -131,6 +140,18 @@ describe('an export', () => {
     world.pass({ days: 30 })
     await core.cleanUp()
     expect(await rows()).toEqual([])
+  })
+
+  test('takes the place of the one before it', async () => {
+    const files = await world.storedFiles()
+    const first = await make()
+    world.pass({ minutes: 1 })
+    const second = await make()
+    await expect(core.transfers.open(ana, first)).rejects.toEqual(problem('no-export'))
+    await core.transfers.open(ana, second).then(({ stream }) => stream.destroy())
+    await core.cleanUp()
+    expect(await world.storedFiles()).toBe(files + 1)
+    expect((await core.transfers.list(ana, place.wikiId)).transfers).toMatchObject([{ id: second, available: true }, { id: first, status: 'ready', available: false }])
   })
 
   test('is gone together with its wiki', async () => {
@@ -292,6 +313,17 @@ describe('the queue', () => {
     await core.transfers.export(ana, place.wikiId)
     expect(await runNext(world.context, { room: async () => 1000 })).toMatchObject({ status: 'failed' })
     expect((await rows())[0]!.problem).toMatchObject({ code: 'no-room' })
+  })
+
+  test('needs room for two copies if archives are stored on the same disk, and never takes the last of it', async () => {
+    const { files } = world.context
+    const room = async () => 1_015_000_000
+    await core.transfers.export(ana, place.wikiId)
+    expect(await runNext({ ...world.context, files: { ...files, free: async () => 1e12 } }, { room })).toMatchObject({ status: 'failed' })
+    await core.transfers.export(ana, place.wikiId)
+    expect(await runNext({ ...world.context, files: { ...files, free: async () => null } }, { room })).toMatchObject({ status: 'ready' })
+    await core.transfers.export(ana, place.wikiId)
+    expect(await runNext({ ...world.context, files: { ...files, free: async () => 900_000_000 } })).toMatchObject({ status: 'failed' })
   })
 
   test('gets back what was running when the server stops', async () => {

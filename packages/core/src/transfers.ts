@@ -12,6 +12,7 @@ import { checkLine } from './names.ts'
 import { PRESETS } from './permissions.ts'
 import { checkAttempts, countAttempt, forgetAttempt } from './rate-limits.ts'
 import { type Author, authorColumns, authorOf } from './revise.ts'
+import { copiesOnDisk, freeSpace, requireSpace } from './room.ts'
 import type { Finished, TransferRow } from './transfer-jobs.ts'
 import { addWiki, newAddress, newWikiLimit, newWikis, requireCreator, requireRoom } from './wikis.ts'
 import type { FromWorker, WorkerSettings } from './transfer-worker.ts'
@@ -79,7 +80,7 @@ export function createTransfers(context: Context) {
     await context.mailer.send({
       to: found.account.email,
       subject: `The export of ${found.row.name} is ready`,
-      text: `The archive of ${found.row.name} is ready. You can download it for 7 days:\n${new URL(`/-/export/${found.row.address}`, context.baseUrl).href}\n`,
+      text: `The archive of ${found.row.name} is ready. You can download it for 7 days, or until there is a newer one:\n${new URL(`/-/export/${found.row.address}`, context.baseUrl).href}\n`,
     })
   }
 
@@ -118,6 +119,18 @@ export function createTransfers(context: Context) {
 
   return {
     mostBytes,
+
+    /** Throws if someone cannot restore anything now, whatever the archive is. Asked before the form is read. */
+    async mayUpload(actor: Actor | null): Promise<void> {
+      const { accountId } = requireCreator(context, actor)
+      await requireNone(db, accountId)
+      await checkAttempts(context, restoreLimit(accountId))
+    },
+
+    /** Throws if uploads of this size do not fit on the disk, where each is stored a second time when it is complete. */
+    async requireSpaceFor(bytes: number): Promise<void> {
+      requireSpace(bytes * await copiesOnDisk(files), await freeSpace(files), 'for this archive')
+    },
 
     /** Throws if someone could not restore a wiki now. Asked before the archive is sent, because that can take long. */
     async mayRestore(actor: Actor | null, input: { name: string; address: string }): Promise<void> {
@@ -226,9 +239,9 @@ export interface Jobs {
 }
 
 /** Runs transfers in a thread of their own, so that they hold nobody up. */
-export function startThread({ baseUrl, singleWiki, approveWikis, uploadLimit, wikiStorage, files }: CoreOptions, databaseUrl: string, done: (finished: Finished) => void): Jobs {
+export function startThread({ baseUrl, singleWiki, approveWikis, wikiStorage, files }: CoreOptions, databaseUrl: string, done: (finished: Finished) => void): Jobs {
   const settings: WorkerSettings = {
-    databaseUrl, baseUrl: baseUrl.href, singleWiki, approveWikis, uploadLimit, wikiStorage, files: files.kind === 's3' ? { ...files, endpoint: files.endpoint.href } : files,
+    databaseUrl, baseUrl: baseUrl.href, singleWiki, approveWikis, wikiStorage, files: files.kind === 's3' ? { ...files, endpoint: files.endpoint.href } : files,
   }
   let worker: Worker
   let closing = false

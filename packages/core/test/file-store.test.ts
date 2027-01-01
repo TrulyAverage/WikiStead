@@ -1,4 +1,4 @@
-import { mkdtemp, open, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, open, rm, statfs, writeFile } from 'node:fs/promises'
 import { createServer, type RequestListener, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -59,6 +59,14 @@ describe.each(kinds)('files on %s', (_, make) => {
   })
 
   test('can be checked', () => store.check())
+})
+
+test('a folder knows how much still fits into it, and a service does not', async () => {
+  const folder = join(await mkdtemp(join(tmpdir(), 'wikistead-free-')), 'not', 'there', 'yet')
+  const { bavail, bsize } = await statfs(tmpdir())
+  const free = await openStore({ kind: 'disk', folder }).free()
+  expect(Math.abs(free! - bavail * bsize)).toBeLessThan(1e9)
+  expect(await openStore({ kind: 's3', endpoint: new URL('http://127.0.0.1:1'), bucket: 'b', region: 'r', accessKey: 'a', secretKey: 's', prefix: '' }).free()).toBeNull()
 })
 
 test('a folder that cannot be written is found out', async () => {

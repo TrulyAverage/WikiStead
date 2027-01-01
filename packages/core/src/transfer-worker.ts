@@ -8,7 +8,6 @@ export interface WorkerSettings {
   databaseUrl: string
   baseUrl: string
   singleWiki: boolean
-  uploadLimit: number
   wikiStorage: number
   approveWikis: boolean
   /** Addresses cannot be handed to a thread, so the one of an S3 service is a text here. */

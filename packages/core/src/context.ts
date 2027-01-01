@@ -36,7 +36,7 @@ export interface Context extends Omit<Required<CoreOptions>, 'files'> {
 }
 
 /** What exporting and restoring need. They run in a thread of their own, without the rest. */
-export type TransferContext = Pick<Context, 'db' | 'files' | 'now' | 'baseUrl' | 'singleWiki' | 'uploadLimit' | 'wikiStorage' | 'approveWikis'>
+export type TransferContext = Pick<Context, 'db' | 'files' | 'now' | 'baseUrl' | 'singleWiki' | 'wikiStorage' | 'approveWikis'>
 
 /** The signed-in person a function acts for. */
 export interface Actor {

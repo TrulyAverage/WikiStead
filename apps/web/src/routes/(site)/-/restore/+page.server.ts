@@ -24,6 +24,7 @@ export const actions: Actions = {
     try {
       const { fields: { name = '', address = '' }, path, remove } = await receive(event.request, {
         person: actor.accountId, field: 'archive', needed: config.singleWiki ? ['name'] : ['name', 'address'], most: core.transfers.mostBytes,
+        before: () => core.transfers.mayUpload(actor), room: core.transfers.requireSpaceFor,
         async accept(fields) {
           values = { ...fields }
           await core.transfers.mayRestore(actor, { name: '', address: '', ...fields })

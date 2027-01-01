@@ -1,7 +1,9 @@
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { schema } from '@wikistead/db'
 import { eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import type { Actor, Core } from '../src/index.ts'
+import { fillWords } from '../src/search.ts'
 import { appoint, at, cast, content, createWorld, override, paragraph, problem, tally, type World } from './setup.ts'
 
 let world: World
@@ -150,6 +152,30 @@ describe('the index', () => {
     expect((await find('alpha')).total).toBe(0)
     await core.cleanUp()
     expect((await find('alpha')).total).toBe(130)
+  })
+
+  test('leaves a wiki that is being restored to whoever restores it', async () => {
+    const pages = await world.db.$count(schema.pages)
+    await world.db.delete(schema.pageWords)
+    await world.db.update(schema.wikis).set({ status: 'restoring' })
+    await core.cleanUp()
+    expect(await world.db.$count(schema.pageWords)).toBe(0)
+    await fillWords(world.context, wikiId)
+    expect(await world.db.$count(schema.pageWords)).toBe(pages)
+  })
+
+  test('does not hold up everyone else while it is completed', async () => {
+    const words = Array.from({ length: 60_000 }, (_, index) => (index * 7919).toString(36)).join(' ')
+    for (let index = 0; index < 60; index++) await create(`p${index}`, 'alpha')
+    await world.db.update(schema.pageContents).set({ document: content(words).document })
+    await world.db.delete(schema.pageWords)
+    const delay = monitorEventLoopDelay({ resolution: 5 })
+    const start = performance.now()
+    delay.enable()
+    await core.search.fill()
+    delay.disable()
+    expect(delay.max / 1e6).toBeLessThan((performance.now() - start) / 5)
+    expect(await world.db.$count(schema.pageWords)).toBe(await world.db.$count(schema.pages))
   })
 
   test('is not held up by someone changing a page, and never keeps old words', async () => {
