@@ -217,7 +217,9 @@ export async function press(page: Page, name: string, key = 'Enter'): Promise<vo
       element = element.shadowRoot.activeElement as HTMLElement
       around.push(element, element.closest<HTMLElement>('.cm-editor'))
     }
-    const label = element?.getAttribute('aria-label') ?? (element as HTMLInputElement | null)?.labels?.[0]?.textContent ?? element?.textContent
+    const words = (element as HTMLInputElement | null)?.labels?.[0]?.cloneNode(true) as HTMLElement | undefined
+    for (const picture of words?.querySelectorAll('[aria-hidden="true"]') ?? []) picture.remove()
+    const label = element?.getAttribute('aria-label') ?? words?.textContent ?? element?.textContent
     return { label: label?.trim() ?? '', shown: around.some((element) => element && getComputedStyle(element).outlineStyle !== 'none') }
   })
   for (let step = 0; step < 80; step++) {

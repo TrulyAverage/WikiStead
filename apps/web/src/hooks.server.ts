@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { describe, filesUrl, Problem } from '@wikistead/core'
+import { themeAddress } from '#lib/look/theme-address.ts'
 import { config, core, start } from '#lib/server/app.ts'
 import { deleteCookie, readCookie, setSession } from '#lib/server/cookies.ts'
 import { statusOf } from '#lib/server/forms.ts'
@@ -53,7 +54,7 @@ async function serveFile({ request, url }: { request: Request; url: URL }, path:
 /** The theme comes before the rules of the page, so that what an author chose for one element wins. */
 function themeLink({ theme }: App.Locals): string {
   const css = theme.page === undefined ? theme.wiki : theme.page
-  return css ? `<link id="theme-css" rel="stylesheet" href="/-/theme/${css}.css">` : ''
+  return css ? `<link id="theme-css" rel="stylesheet" href="${themeAddress(css)}">` : ''
 }
 
 /** Adds sources to one part of a policy. */

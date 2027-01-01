@@ -59,11 +59,11 @@
   box-shadow: var(--ws-page-shadow, none);
 }
 
-/* Titles of pages and lists. Headings inside a page have their own rules. */
 /* Only a page, on a screen that does not belong to the wiki. */
 .ws-canvas { background: var(--ws-paper, var(--paper)); padding: var(--ws-canvas-space, 1.25rem); }
 .ws-sheet:focus { outline: none; }
 
+/* Titles of pages and lists. Headings inside a page have their own rules. */
 .ws-area :is(h1, h2, h3):not(.ws-page *) {
   color: var(--ws-heading-ink, inherit);
   font-family: var(--ws-heading-font, var(--ws-body-font, inherit));
@@ -83,7 +83,7 @@
   .ws-sheet { padding: min(var(--ws-page-space, 0px), 1rem); margin-block: min(var(--ws-page-gap, 2.5rem), 1.75rem); }
 }
 
-/* Devices that ask for stronger colors or less motion win over every theme. */
+/* People who ask their device for less motion get it with every theme. */
 @media (prefers-reduced-motion: reduce) {
   .ws-area, .ws-area *, .ws-area ::before, .ws-area ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

@@ -104,3 +104,29 @@ test('the bar above a box is as wide as the box', async ({ app, page }) => {
   const [box, title] = await page.locator('.ws-page').evaluate((element) => ['.ws-box', '.ws-title'].map((name) => element.querySelector(name)!.clientWidth))
   expect(title).toBe(box)
 })
+
+test('a browser does not keep the look of an older version of the website', async ({ app }) => {
+  const { url, ada, id } = await wiki(app, 'themes-kept')
+  await app.core.themes.choose(ada, id, { category: null, theme: await app.core.themes.add(ada, id, { from: 'night', name: 'Night' }) })
+  const link = /<link id="theme-css"[^>]* href="([^"]*)"/.exec((await app.send(`${url}/`)).body)![1]!
+  const built = JSON.parse((await app.send(`${app.url}/_app/version.json`)).body).version
+  // An update can change what a theme produces, so it also changes the address.
+  expect(link).toMatch(new RegExp(`^/-/theme/[0-9a-f-]{36}\\.css\\?${built}$`))
+  expect((await app.send(url + link)).headers['cache-control']).toContain('immutable')
+})
+
+test('an admin with an old screen does not undo what another one chose', async ({ app, person }) => {
+  const { url, ada, id } = await wiki(app, 'themes-two')
+  const night = await app.core.themes.add(ada, id, { from: 'night', name: 'Night' })
+  const clear = await app.core.themes.add(ada, id, { from: 'clear', name: 'Clear' })
+  const page = await person('ada')
+  await page.goto(`${url}/-/enter?to=${encodeURIComponent('/-/themes')}`)
+  await app.core.themes.choose(ada, id, { category: 'tale', theme: clear })
+  await page.getByLabel('The whole wiki').selectOption({ label: 'Night' })
+  await page.getByRole('button', { name: 'Save where themes are used' }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  const { categories, themes } = await app.core.themes.list(ada, id)
+  expect(categories).toEqual([{ name: 'tale', theme: clear }])
+  expect(themes.find(({ usedBy }) => usedBy.wiki)!.id).toBe(night)
+  await expect(page.getByLabel('Category tale')).toHaveValue(clear)
+})

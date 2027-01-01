@@ -1,3 +1,5 @@
+import { themeAddress } from './theme-address.ts'
+
 /** Style sheets of themes by version. They never change, so each is fetched once. */
 const sheets = new Map<string, CSSStyleSheet>()
 let wanted: string | null = null
@@ -10,7 +12,7 @@ export const editing: { css: string | null | undefined } = $state({ css: undefin
 export async function prepareTheme(css: string | null | undefined, load: typeof fetch = fetch): Promise<void> {
   if (!css || sheets.has(css) || typeof document === 'undefined') return
   try {
-    const response = await load(`/-/theme/${css}.css`)
+    const response = await load(themeAddress(css))
     if (!response.ok) return
     const sheet = new CSSStyleSheet()
     sheet.replaceSync(await response.text())

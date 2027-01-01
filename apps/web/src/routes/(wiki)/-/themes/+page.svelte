@@ -4,6 +4,7 @@
   import LiveSample from '#lib/look/LiveSample.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
+  import { themeAddress } from '#lib/look/theme-address.ts'
   import type { FormResult } from '#lib/server/forms.ts'
   import { submit } from '#lib/submit.ts'
   import type { PageProps } from './$types'
@@ -32,7 +33,7 @@
 <svelte:head>
   <title>Themes – {data.wiki?.name}</title>
   <link rel="stylesheet" href="/-/theme/starters.css">
-  {#each data.themes as { versionId } (versionId)}<link rel="stylesheet" href="/-/theme/{versionId}.css?sample">{/each}
+  {#each data.themes as { versionId } (versionId)}<link rel="stylesheet" href="{themeAddress(versionId)}&sample">{/each}
 </svelte:head>
 
 <div class="screen stack">
@@ -78,6 +79,7 @@
     <Problem result={of('use')} />
     <div>
       <label class="label" for="use-wiki">The whole wiki</label>
+      <input type="hidden" name="was:wiki" value={main?.id}>
       <select class="select" id="use-wiki" name="wiki" value={main?.id}>
         {#each data.themes as { id, name } (id)}<option value={id} selected={id === main?.id}>{name}</option>{/each}
       </select>
@@ -85,6 +87,7 @@
     {#each data.categories as category (category.name)}
       <div>
         <label class="label" for="use-{category.name}">Category {category.name}</label>
+        <input type="hidden" name="was:category:{category.name}" value={category.theme ?? ''}>
         <select class="select" id="use-{category.name}" name="category:{category.name}" value={category.theme ?? ''}>
           <option value="" selected={category.theme === null}>Same as the wiki</option>
           {#each data.themes as { id, name } (id)}<option value={id} selected={id === category.theme}>{name}</option>{/each}

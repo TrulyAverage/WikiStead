@@ -37,14 +37,14 @@ export const load: PageServerLoad = async (event) => ({
 
 const idOf = async (event: RequestEvent) => (await currentWiki(event)).id
 
-/** Saves every choice that is not the one already made. */
+/** Saves the choices this person changed. What someone else chose in the meantime stays. */
 async function use(event: RequestEvent, field: Fields, data: FormData): Promise<void> {
   const { actor } = event.locals
   const wikiId = await idOf(event)
-  // The wiki comes first, so that a theme it stops using can be chosen for nothing else in between.
-  await core.themes.choose(actor, wikiId, { category: null, theme: readId(field, 'wiki') })
-  for (const name of data.keys()) {
-    if (name.startsWith('category:')) await core.themes.choose(actor, wikiId, { category: name.slice('category:'.length), theme: field(name) ? readId(field, name) : null })
+  const isChanged = (name: string) => field(name) !== field(`was:${name}`)
+  if (isChanged('wiki')) await core.themes.choose(actor, wikiId, { category: null, theme: readId(field, 'wiki') })
+  for (const name of new Set(data.keys())) {
+    if (name.startsWith('category:') && isChanged(name)) await core.themes.choose(actor, wikiId, { category: name.slice('category:'.length), theme: field(name) ? readId(field, name) : null })
   }
 }
 
