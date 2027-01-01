@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Editor } from '@wikistead/editor/code'
-  import type { CssProblem } from '@wikistead/theme'
+  import { type CssProblem, EXAMPLES } from '@wikistead/theme'
   import { onDestroy, tick, untrack } from 'svelte'
   import { browser } from '$app/env'
+  import CssNames from './CssNames.svelte'
   import Problems from '#lib/edit/Problems.svelte'
 
   /** The CSS of a theme with its mistakes. It works in a plain form, and tells `change` about every input once scripts run. */
@@ -68,6 +69,26 @@
     field.setSelectionRange(at, at)
     field.scrollTop = field.scrollHeight * (line - 5) / lines.length
   }
+
+  /** Puts a name where the cursor is. */
+  function insert(name: string): void {
+    if (editor) return editor.insert(name)
+    field.setRangeText(name, field.selectionStart, field.selectionEnd, 'end')
+    field.focus()
+    change(field.value)
+  }
+
+  /** Adds rules below everything else, where they win over what stands above them. */
+  function append(rules: string): void {
+    const before = (editor?.text() ?? field.value).trimEnd()
+    const text = `${before}${before && '\n\n'}${rules}\n`
+    if (editor) editor.update(text)
+    else {
+      field.value = text
+      change(text)
+    }
+    goTo({ line: text.split('\n').length - rules.split('\n').length })
+  }
 </script>
 
 <div>
@@ -77,6 +98,18 @@
   <textarea id="set-css" class="input" name="css" rows="18" spellcheck="false" autocapitalize="none" autocomplete="off" wrap="off" aria-describedby="css-help" hidden={editor !== null}
     bind:this={field} value={shown} oninput={() => change(field.value)}></textarea>
   <Problems {problems} place="the CSS" anchor="css" goTo={live ? goTo : undefined} />
+  <details>
+    <summary>Names and examples</summary>
+    {#if live}<p class="help">Choose a name to put it where the cursor is.</p>{/if}
+    <CssNames insert={live ? insert : undefined} />
+    <h2>Examples</h2>
+    <ul class="examples">
+      {#each EXAMPLES as { title, about, css } (title)}
+        <li>{#if live}<button type="button" class="button link" onclick={() => append(css)}>{title}</button>{:else}{title}{/if}<span class="help">{about}</span></li>
+      {/each}
+    </ul>
+    <p><a href="/-/themes/css">Names and examples on a page of their own</a></p>
+  </details>
   {#if hints.length > 0}
     <h2>Hints</h2>
     <ul>{#each hints as hint, index (index)}<li><button type="button" class="button link" onclick={() => goTo(hint)}>Line {hint.line}: {hint.message}</button></li>{/each}</ul>
@@ -90,6 +123,10 @@
   h2 { margin: 16px 0 0; font-size: 16px; }
   ul { margin: 6px 0 0; padding: 0; max-height: 14rem; overflow-y: auto; list-style: none; }
   li { padding: 3px; }
+  details { margin: 12px 0; }
+  summary { width: fit-content; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .16em; }
+  .examples { max-height: none; }
+  .examples .help { display: block; }
   button { text-align: left; }
   @media (max-width: 560px) { .input { font-size: 16px; } }
 </style>

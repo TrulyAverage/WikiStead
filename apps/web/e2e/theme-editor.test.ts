@@ -20,7 +20,7 @@ test('a theme is changed without JavaScript, and readers see nothing of it', asy
   await page.goto(`${place.url}/-/enter?to=/-/themes`)
   await page.getByRole('link', { name: 'Edit its look (Standard)' }).click()
   await expect(page.getByRole('heading', { name: 'Standard', level: 1 })).toBeVisible()
-  await expect(page.getByText('A box', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Preview of the page' }).getByText('A box', { exact: true })).toBeVisible()
 
   await page.getByRole('textbox', { name: 'Page', exact: true }).fill('#10181c')
   await page.getByLabel('Text, chosen from all colors', { exact: true }).fill('#e8e8e8')

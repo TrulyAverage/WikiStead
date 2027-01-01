@@ -203,8 +203,11 @@ export async function checkScreen(page: Page, name: string, except: string[] = [
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).disableRules(except).analyze()
   expect(violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.html).join(' ')}`), name).toEqual([])
   const size = page.viewportSize()!
+  const picture = async (width: number) => { if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/${name}-${width}.png`, fullPage: true }) }
+  await picture(size.width)
   await page.setViewportSize({ width: 320, height: 700 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: `${name} at 320 pixels` }).toBeLessThanOrEqual(320)
+  await picture(320)
   await page.setViewportSize(size)
 }
 

@@ -1,4 +1,4 @@
-import type { CssProblem, CssRule } from '@wikistead/theme'
+import { type CssProblem, type CssRule, isStable, isStableProperty } from '@wikistead/theme'
 
 const MOST = 50
 /** What can show that something has the focus when there is no outline. */
@@ -24,8 +24,13 @@ export function hintsFor(rules: CssRule[], browser = here): CssProblem[] {
   const hints: CssProblem[] = []
   for (const { selector, declarations, line, column } of rules) {
     if (selector !== '' && !isForOthers(selector) && !browser.selector(selector)) hints.push({ line, column, message: 'This browser does not understand this selector, so it leaves out the whole rule.' })
+    for (const [, name] of selector.matchAll(/\.(ws-[\w-]+)/g)) {
+      const known = isStable(name!)
+      if (known !== true) hints.push({ line, column, message: known === false ? `“.${name}” can mean something else after the next change to a page or to WikiStead. Use a name from the list.` : `Nothing has the class “.${name}”. The list has the names there are.` })
+    }
     for (const { property, value, line, column } of declarations) {
       const hint = (message: string) => hints.push({ line, column, message })
+      if (!isStableProperty(property)) hint(`Nothing uses “${property}”. Names of your own should not start with --ws-.`)
       if (property.startsWith('--') || isForOthers(property)) continue
       if (!browser.property(property, 'initial')) hint(`This browser does not know “${property}”.`)
       else if (!/\b(var|env|attr)\(|(^|[\s,(])-(webkit|moz)-/i.test(value) && !browser.property(property, value)) hint(`This browser does not understand “${value.length > 60 ? `${value.slice(0, 60)}…` : value}” for ${property}.`)

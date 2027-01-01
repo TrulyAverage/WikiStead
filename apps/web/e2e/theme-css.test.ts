@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { EXAMPLES, isStable } from '@wikistead/theme'
 import { type App, checkScreen, ensureAccount, expect, press, test } from './app.ts'
 
 async function wiki(app: App, address: string, css: string, values = {}) {
@@ -330,3 +331,44 @@ for (const javaScript of [true, false]) {
     expect(await title()).toBe('rgb(200, 0, 0)')
   })
 }
+
+test('names and examples go into the CSS', async ({ app, person, page: visitor }) => {
+  const { ada, id, theme, url } = await wiki(app, 'css-names', '')
+  const page = await person('ada')
+  await page.goto(`${url}/-/enter?to=${encodeURIComponent(`/-/themes/${theme}`)}`)
+  await page.getByRole('tab', { name: 'CSS' }).click()
+  await page.locator('.cm-editor').waitFor()
+  await page.getByText('Names and examples', { exact: true }).click()
+  await page.getByRole('button', { name: '.ws-infobox', exact: true }).click()
+  await page.keyboard.type(' { color: red }')
+  for (const { title } of EXAMPLES) await page.getByRole('button', { name: title }).click()
+  await expect(page.locator('.cm-activeLine')).toContainText('.ws-box:not(')
+  await checkScreen(page, 'theme-css-names')
+  const css = `.ws-infobox { color: red }\n\n${EXAMPLES.map(({ css }) => css).join('\n\n')}\n`
+  await expect.poll(async () => (await app.core.themes.edit(ada, id, theme)).draft?.css, { timeout: 10_000 }).toBe(css)
+
+  const { versionId } = (await app.core.themes.edit(ada, id, theme)).theme
+  await app.write('ada', 'css-names', 'all', '## Head\n\n:::infobox{title="I"}\nx\n:::\n\n:::box\nx\n:::\n\n:::box{color="red"}\nx\n:::\n\n:::box{color="#123456"}\nx\n:::\n\n| a | b |\n| -: | :-: |\n| 1 | 2 |\n\n::::columns\n:::column{width="30%"}\nx\n:::\n::::')
+  const look = () => visitor.evaluate(() => {
+    const of = (selector: string, pseudo?: string) => getComputedStyle(document.querySelector(selector)!, pseudo)
+    return [of('.ws-infobox').borderRadius, of('.ws-menu').position, of('.ws-header').alignItems, of('.ws-page h2', '::before').backgroundImage.includes('star.png'), of('.ws-box').getPropertyValue('--ws-accent'), of('.ws-box.ws-color-red').getPropertyValue('--ws-accent'), of('.ws-box:not(.ws-color-red).ws-tinted').getPropertyValue('--ws-accent')]
+  })
+  await visitor.setViewportSize({ width: 500, height: 700 })
+  await visitor.goto(`${url}/all`)
+  const before = await look()
+  // Everything that a finished page has can be looked up.
+  const classes = await visitor.evaluate(() => [...new Set([...document.querySelectorAll('.ws-area, .ws-area *')].flatMap((element) => [...element.classList]))].filter((name) => name.startsWith('ws-')))
+  expect(classes.length).toBeGreaterThan(12)
+  expect(classes.filter((name) => isStable(name) === null)).toEqual([])
+  await app.core.themes.publish(ada, id, theme, { values: {}, css, base: versionId, note: '' })
+  await visitor.goto(`${url}/all`)
+  const after = await look()
+  expect(after.slice(0, 4)).toEqual(['24px', 'sticky', 'center', true])
+  for (const index of [0, 1, 2, 3, 4]) expect(after[index], String(index)).not.toBe(before[index])
+  expect(after.slice(5)).toEqual(before.slice(5))
+  expect(await visitor.evaluate(() => { scrollTo(0, 400); return document.querySelector('.ws-menu')!.getBoundingClientRect().top })).toBe(0)
+
+  await page.goto(`${url}/-/themes/css`)
+  await checkScreen(page, 'theme-css-help')
+  await expect(page.getByRole('region', { name: 'A round info box' })).toContainText('border-radius: 24px')
+})

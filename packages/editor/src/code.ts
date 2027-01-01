@@ -86,7 +86,7 @@ export function createEditor(host: HTMLElement, options: { text: string; label: 
       EditorView.lineWrapping, ...(options.language === 'css' ? [css()] : [markdown({ completeHTMLTags: false }), directiveColors]), syntaxHighlighting(colors), look,
       // Tab is left alone, so that people who use the keyboard can get out again.
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
-      EditorView.contentAttributes.of({ 'aria-label': options.label, 'aria-description': options.describedBy, ...(options.language ? { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' } : { spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }) }),
+      EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': options.label, 'aria-description': options.describedBy, ...(options.language ? { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' } : { spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }) }),
       EditorView.domEventHandlers({
         paste: (event) => takeImage(event.clipboardData),
         drop(event, view) {

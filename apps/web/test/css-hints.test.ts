@@ -26,6 +26,12 @@ test('the focus needs a sign', () => {
   expect(hints('a { outline: 2px solid red }')).toEqual([])
 })
 
+test('names that can change get a hint', () => {
+  expect(hints('.ws-page .ws-v3 { color: red }\n.ws-bx { color: red }\n.ws-box .mine { color: red; --ws-accent: red; --mine: red; --ws-mine: red }')).toEqual([
+    expect.stringMatching(/^1 “.ws-v3” can mean something else/), '2 Nothing has the class “.ws-bx”. The list has the names there are.', expect.stringMatching(/^3 Nothing uses “--ws-mine”/),
+  ])
+})
+
 test('small text gets a hint', () => {
   for (const size of ['11px', '.7rem', '8pt']) expect(hints(`a { font-size: ${size} }`), size).toHaveLength(1)
   expect(hints('a { font: bold 10px/2 serif }')).toHaveLength(1)
