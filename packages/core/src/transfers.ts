@@ -104,7 +104,7 @@ export function createTransfers(context: Context) {
     await requireNone(db, person.accountId)
     await requireRoom(context, db, person.accountId, address)
     await checkAttempts(context, restoreLimit(person.accountId))
-    await checkAttempts(context, await newWikiLimit(context, person.accountId))
+    await checkAttempts(context, await newWikiLimit(context, person))
     return { person, name, address }
   }
   const restoreLimit = (accountId: string) => ({ key: `restore:${accountId}`, count: RESTORES_A_DAY, period: DAY })
@@ -129,7 +129,7 @@ export function createTransfers(context: Context) {
       const { person, name, address } = await checkRestore(actor, input)
       const { accountId } = person
       await countAttempt(context, restoreLimit(accountId))
-      await countAttempt(context, await newWikiLimit(context, accountId))
+      await countAttempt(context, await newWikiLimit(context, person))
       const id = randomUUID()
       const path = `archives/${id}`
       try {

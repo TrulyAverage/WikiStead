@@ -259,6 +259,15 @@ describe('limits', () => {
     await expect(create('sixth')).rejects.toEqual(tooMany)
   })
 
+  test('a new account that is an operator counts as an old one', async () => {
+    await world.close()
+    await setUp({ fewWikis: true, wikiLimit: 20 })
+    await core.operator.appoint('ana', true)
+    const operator = (await world.signIn('ana')).actor
+    await many(5, (index) => core.wikis.create(operator, { name: 'Skerry', address: `wiki-${index}`, preset: 'open' }))
+    await expect(core.transfers.mayRestore(operator, { name: '', address: 'sixth' })).rejects.toEqual(tooMany)
+  })
+
   test('one network can sign up 20 times a day', async () => {
     const sign = (index: number) => core.accounts.signUp({ username: `person${index}`, email: `p${index}@example.org`, password: PASSWORD, ip: '203.0.113.5' })
     await many(20, async (index) => {

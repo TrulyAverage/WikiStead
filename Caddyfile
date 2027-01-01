@@ -1,0 +1,19 @@
+{
+	on_demand_tls {
+		# Certificates are requested when a name is first opened. Only names that belong to this website get one.
+		ask http://app:3001/name
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	encode zstd gzip
+	reverse_proxy app:3000
+	# While the app starts again, for example after an update.
+	handle_errors {
+		header Retry-After 30
+		respond "This website is not available right now. Try again in a minute." {err.status_code}
+	}
+}

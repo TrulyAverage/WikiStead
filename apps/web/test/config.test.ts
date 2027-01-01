@@ -47,3 +47,12 @@ test('asks how the server is reached when people connect over https', () => {
   expect(() => readConfig(unclear)).toThrow(/BEHIND_PROXY/)
   expect(() => readConfig({ ...unclear, BASE_URL: 'http://localhost' })).not.toThrow()
 })
+
+test('links for the bottom of every screen are optional', () => {
+  expect(readConfig(valid)).toMatchObject({ termsUrl: null, privacyUrl: null, contactUrl: null, statusPort: null })
+  const links = { TERMS_URL: 'https://wikistead.example/terms', PRIVACY_URL: 'https://wikistead.example/privacy', CONTACT_URL: 'mailto:help@wikistead.example', STATUS_PORT: '3001' }
+  expect(readConfig({ ...valid, ...links })).toMatchObject({ termsUrl: links.TERMS_URL, privacyUrl: links.PRIVACY_URL, contactUrl: links.CONTACT_URL, statusPort: 3001 })
+  for (const [name, value] of [['TERMS_URL', 'terms'], ['PRIVACY_URL', 'javascript:alert(1)'], ['CONTACT_URL', 'help@wikistead.example'], ['TERMS_URL', 'mailto:help@wikistead.example'], ['STATUS_PORT', 'x'], ['STATUS_PORT', '70000']]) {
+    expect(() => readConfig({ ...valid, [name!]: value }), `${name} ${value}`).toThrow(new RegExp(name!))
+  }
+})

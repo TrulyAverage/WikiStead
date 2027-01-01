@@ -93,6 +93,7 @@
 <footer>
   {#if wiki && !data.singleWiki}<a href={data.siteUrl}>Hosted on WikiStead</a>{/if}
   {#if wiki}<a href="/-/report">Report this wiki</a>{/if}
+  {#each data.links as { name, url } (name)}<a href={url}>{name}</a>{/each}
   <a href={data.sourceUrl}>Source code</a>
 </footer>
 

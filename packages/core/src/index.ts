@@ -1,5 +1,5 @@
 import { schema } from '@wikistead/db'
-import { and, isNull, lte } from 'drizzle-orm'
+import { and, isNull, lte, sql } from 'drizzle-orm'
 import { requireVerified } from './access.ts'
 import { createAccounts, UNCONFIRMED_LIFETIME } from './accounts.ts'
 import { createBlocks } from './blocks.ts'
@@ -53,6 +53,7 @@ export { describe, Problem } from './problem.ts'
 export type { Author, RevisionKind } from './revise.ts'
 export { safePath, type NewSession, type Session } from './sessions.ts'
 export type { SearchResult, SearchResults } from './search.ts'
+export { removeLeftFolders, temporaryFolder } from './temporary.ts'
 export type { Marked } from './words.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
@@ -140,6 +141,12 @@ export function createCore(options: CoreOptions) {
       await forgetTransfers(context)
       await removeDiscarded(context)
       await fillWords(context)
+    },
+
+    /** Whether the database answers. */
+    async healthy(): Promise<boolean> {
+      await context.db.execute(sql`select 1`)
+      return true
     },
 
     /** Starts the thread for exports and restores. Without it, they wait until another server does them. */

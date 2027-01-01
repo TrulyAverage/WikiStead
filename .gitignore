@@ -8,3 +8,4 @@ node_modules/
 /apps/web/build/
 test-results/
 data/
+compose.override.yaml

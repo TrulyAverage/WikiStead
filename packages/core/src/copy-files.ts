@@ -1,12 +1,12 @@
 import { createWriteStream } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { type Database, schema } from '@wikistead/db'
 import { sql } from 'drizzle-orm'
 import { copyPath } from './file-removal.ts'
 import type { FileStore } from './file-store.ts'
+import { temporaryFolder } from './temporary.ts'
 
 const AT_ONCE = 4
 const GROUP = 1000
@@ -18,7 +18,7 @@ const GROUP = 1000
 export async function copyFiles(db: Database, from: FileStore, to: FileStore, progress: (count: { copied: number; there: number }) => void = () => {}): Promise<{ copied: number; there: number; missing: string[] }> {
   const count = { copied: 0, there: 0 }
   const missing: string[] = []
-  const folder = await mkdtemp(join(tmpdir(), 'wikistead-copy-'))
+  const folder = await temporaryFolder('copy')
 
   async function copy(path: string, place: string): Promise<void> {
     const size = await from.size(path)

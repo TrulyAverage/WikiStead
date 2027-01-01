@@ -1,12 +1,12 @@
 import { once } from 'node:events'
-import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { type AddressInfo, connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { Problem } from '@wikistead/core'
 import { afterEach, expect, test } from 'vitest'
-import { type Receiving, receive, removeLeftUploads } from '../src/lib/server/receive.ts'
+import { type Receiving, receive } from '../src/lib/server/receive.ts'
 
 const problem = (code: string, more: object = {}) => expect.objectContaining({ name: 'Problem', code, ...more })
 const field = (name: string, value: string) => `--b\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
@@ -105,17 +105,6 @@ test('two people can send an archive at the same time', async () => {
   await expect(slow('joe')).rejects.toEqual(problem('busy'))
   for (const { remove } of received) await remove()
   await (await slow('joe')).remove()
-})
-
-test('what is left from before is removed, and nothing of other servers', async () => {
-  const mine = join(tmpdir(), `wikistead-upload-${process.pid}-old`)
-  const gone = join(tmpdir(), 'wikistead-upload-99999999-old')
-  const other = join(tmpdir(), `wikistead-upload-${process.ppid}-other`)
-  for (const folder of [mine, gone, other]) await mkdir(folder)
-  await removeLeftUploads()
-  const now = await readdir(tmpdir())
-  expect([mine, gone, other].map((folder) => now.includes(folder.slice(tmpdir().length + 1)))).toEqual([false, false, true])
-  await rm(other, { recursive: true })
 })
 
 test('2 GB need no more memory than a few', async () => {

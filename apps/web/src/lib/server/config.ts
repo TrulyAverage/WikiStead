@@ -20,6 +20,12 @@ export interface Config {
   behindProxy: boolean
   /** Where people can get the source code, which the license requires. */
   sourceUrl: string
+  /** Pages that many countries require from a public website. */
+  termsUrl: string | null
+  privacyUrl: string | null
+  contactUrl: string | null
+  /** Where the proxy and Docker ask questions, if they do. */
+  statusPort: number | null
 }
 
 /** Reads settings from environment variables. Throws one error that names everything wrong with them. */
@@ -42,6 +48,13 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     if (!Number.isInteger(value) || value < 1 || value > most) problems.push(`${name} must be a whole number from 1 to ${most}.`)
     return value * 1_000_000
   }
+  const link = (name: string, form: RegExp, rule: string): string | null => {
+    const value = env[name]?.trim() || null
+    if (value && !(form.test(value) && URL.canParse(value))) problems.push(`${name} must start with ${rule}.`)
+    return value
+  }
+  const statusPort = Number(env.STATUS_PORT?.trim() || 0)
+  if (!Number.isInteger(statusPort) || statusPort < 0 || statusPort > 65_535) problems.push('STATUS_PORT must be a number from 1 to 65535.')
   const wikiLimit = Number(env.WIKI_LIMIT?.trim() || 5)
   const config: Config = {
     baseUrl,
@@ -57,6 +70,10 @@ export function readConfig(env: Record<string, string | undefined>): Config {
     wikiStorage: megabytes('WIKI_STORAGE_MB', 1024, 1_000_000),
     behindProxy: flag('BEHIND_PROXY'),
     sourceUrl: env.SOURCE_URL?.trim() || 'https://github.com/TrulyAverage/WikiStead',
+    termsUrl: link('TERMS_URL', /^https?:\/\//, 'https://'),
+    privacyUrl: link('PRIVACY_URL', /^https?:\/\//, 'https://'),
+    contactUrl: link('CONTACT_URL', /^(https?:\/\/|mailto:)/, 'https:// or mailto:'),
+    statusPort: statusPort || null,
   }
   if (!Number.isInteger(wikiLimit) || wikiLimit < 0) problems.push('WIKI_LIMIT must be a whole number.')
   // A wrong guess would either give all visitors one shared limit or let anyone invent addresses to get around it.

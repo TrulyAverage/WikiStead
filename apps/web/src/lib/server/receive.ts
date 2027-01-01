@@ -1,17 +1,16 @@
 import { createWriteStream } from 'node:fs'
-import { mkdtemp, readdir, rm, statfs } from 'node:fs/promises'
+import { rm, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { Busboy } from '@fastify/busboy'
-import { describe, Problem } from '@wikistead/core'
+import { describe, Problem, temporaryFolder } from '@wikistead/core'
 
 /** How many archives can arrive at the same time. */
 const AT_ONCE = 2
 /** What a form has besides the archive. */
 const REST = 1_000_000
-const PREFIX = 'wikistead-upload-'
 
 export interface Receiving {
   /** Who sends it. One person can send one archive at a time. */
@@ -59,7 +58,7 @@ export async function receive(request: Request, options: Receiving): Promise<Rec
     if (length > options.most + REST) throw tooLarge(options)
     const { bavail, bsize } = await statfs(tmpdir())
     if (bavail * bsize < length + 100_000_000) throw new Problem('no-room', 'The server does not have enough free space for this archive right now. Tell the people who run this website.')
-    folder = await mkdtemp(join(tmpdir(), `${PREFIX}${process.pid}-`))
+    folder = await temporaryFolder('upload')
     const path = join(folder, 'archive.zip')
     return { fields: await readForm(request, path, options), path, remove }
   } catch (error) {
@@ -148,23 +147,5 @@ async function inTime<Value>(work: Promise<Value>, milliseconds: number, ended: 
     return await Promise.race([work, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(ended()), milliseconds) })])
   } finally {
     clearTimeout(timer)
-  }
-}
-
-/** Removes uploads that a server left behind when it was ended. Others on this computer may be running. */
-export async function removeLeftUploads(): Promise<void> {
-  for (const name of await readdir(tmpdir())) {
-    const id = new RegExp(`^${PREFIX}(\\d+)-`).exec(name)?.[1]
-    if (!id || (Number(id) !== process.pid && isRunning(Number(id)))) continue
-    await rm(join(tmpdir(), name), { recursive: true, force: true })
-  }
-}
-
-function isRunning(id: number): boolean {
-  try {
-    process.kill(id, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }

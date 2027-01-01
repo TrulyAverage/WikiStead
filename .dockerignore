@@ -1,0 +1,12 @@
+**/node_modules
+**/.svelte-kit
+**/build
+**/test
+**/test-results
+.git
+.env*
+/data
+/docs
+/preview
+*.md
+*.log

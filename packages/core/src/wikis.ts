@@ -107,7 +107,7 @@ async function requireOwner(queries: Queries, actor: Actor | null, wikiId: strin
 }
 
 export const newWikis = (accountId: string) => `new-wikis:${accountId}`
-export const newWikiLimit = async (context: Context, accountId: string): Promise<Limit> => ({ key: newWikis(accountId), count: await isNew(context, accountId) ? 1 : 5, period: DAY })
+export const newWikiLimit = async (context: Context, { accountId, operator }: Actor): Promise<Limit> => ({ key: newWikis(accountId), count: !operator && await isNew(context, accountId) ? 1 : 5, period: DAY })
 
 export function requireCreator({ singleWiki }: Context, actor: Actor | null): Actor {
   const person = requireVerified(actor)
@@ -156,7 +156,7 @@ export function createWikis(context: Context) {
       const { joinPolicy, permissions } = PRESETS[input.preset]
       const contentLicense = checkLicense(input.license ?? LICENSES[0])
 
-      await countAttempt(context, await newWikiLimit(context, accountId))
+      await countAttempt(context, await newWikiLimit(context, actor!))
       return db.transaction(async (tx) => {
         const wiki = await addWiki(context, tx, actor!, { address, name, contentLicense, joinPolicy, permissions, status: context.approveWikis && !actor!.operator ? 'pending' : 'active' })
         await addStarterPages(context, tx, wiki.id, actor!)

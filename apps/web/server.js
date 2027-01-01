@@ -30,6 +30,26 @@ const server = createServer({ headersTimeout: MINUTE, requestTimeout: 0 }, (requ
   })
 })
 
+/** Connections that are open, each with the number of its requests that are not answered yet. */
+const connections = new Map()
+let stopping = false
+server.on('connection', (socket) => {
+  connections.set(socket, 0)
+  socket.once('close', () => connections.delete(socket))
+})
+server.on('request', ({ socket }, response) => {
+  connections.set(socket, (connections.get(socket) ?? 0) + 1)
+  response.once('close', () => {
+    if (!connections.has(socket)) return
+    connections.set(socket, connections.get(socket) - 1)
+    if (stopping) closeUnused()
+  })
+})
+/** Node does not count connections as idle that never had a request, and proxies open some of those in advance. */
+function closeUnused() {
+  for (const [socket, requests] of connections) if (requests === 0) socket.end()
+}
+
 const host = process.env.HOST ?? '0.0.0.0'
 const port = Number(process.env.PORT ?? 3000)
 server.listen(port, host, () => console.log(`WikiStead is listening on ${host}:${port}`))
@@ -39,7 +59,8 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
     const exit = () => process.exit(0)
     // The app may still be sending mails.
     server.close(() => process.emit('wikistead:stop', exit) || exit())
-    server.closeIdleConnections()
+    stopping = true
+    closeUnused()
     setTimeout(exit, 10_000).unref()
   })
 }

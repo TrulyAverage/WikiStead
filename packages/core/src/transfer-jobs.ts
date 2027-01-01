@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat, statfs } from 'node:fs/promises'
+import { rm, stat, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type Queries, schema } from '@wikistead/db'
@@ -10,6 +10,7 @@ import { discardPaths } from './file-removal.ts'
 import { describe, Problem } from './problem.ts'
 import { forgetAttempt } from './rate-limits.ts'
 import { removeWiki } from './removal.ts'
+import { temporaryFolder } from './temporary.ts'
 import { newWikis } from './wikis.ts'
 
 const { fileRemovals, transfers } = schema
@@ -104,7 +105,7 @@ export async function runNext(context: TransferContext, { signal, everySeconds =
       .then((found) => { if (found.length === 0) lost.abort() }, (error) => console.error('The progress of a transfer could not be saved:', describe(error)))
   }, everySeconds * SECOND)
   const stop = AbortSignal.any([lost.signal, ...(signal ? [signal] : [])])
-  const folder = await mkdtemp(join(tmpdir(), 'wikistead-transfer-'))
+  const folder = await temporaryFolder('transfer')
   try {
     const guarded: Job['guarded'] = (run) => db.transaction(async (tx) => {
       const held = await tx.select({ id: transfers.id }).from(transfers).where(isMine).for('share')
