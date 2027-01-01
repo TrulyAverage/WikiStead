@@ -47,6 +47,7 @@ const PROPERTIES: Record<string, Write> = {
   corners: width('--ws-page-corners'),
   pageBorder: width('--ws-page-border'),
   pageBorderInk: one('--ws-page-border-ink'),
+  bannerHeight: size('--ws-header-height'),
   tint: percent('--ws-tint'),
   elementCorners: width('--ws-corners'),
 }
@@ -68,6 +69,8 @@ const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
   },
   pagePlace: { center: { '': '--ws-page-place: center' } },
   pageShadow: { soft: { '': '--ws-page-shadow: 0 4px 28px rgb(0 0 0 / 22%)' }, hard: { '': '--ws-page-shadow: 8px 8px 0 var(--ws-page-border-ink, var(--ws-line))' } },
+  boxFill: { none: { '.ws-box': 'background: none' } },
+  infoFill: { none: { '.ws-infobox': 'background: none' } },
   boxLine: {
     thin: { [`.ws-box${OWN_LINE}`]: 'border: 1px solid var(--ws-accent)' },
     thick: { [`.ws-box${OWN_LINE}`]: 'border: 4px solid var(--ws-accent)' },
@@ -100,6 +103,7 @@ const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
     grid: { '.ws-page :is(th, td):nth-child(n)': 'padding: 0.4rem 0.75rem; border: 1px solid var(--ws-line)', '.ws-page th:nth-child(n)': 'border-bottom: 2px solid var(--ws-ink)' },
     stripes: { '.ws-page :is(th, td):nth-child(n)': 'padding: 0.4rem 0.75rem; border-bottom-color: transparent', '.ws-page th:nth-child(n)': 'border-bottom-color: var(--ws-ink)', '.ws-page tr:nth-child(even)': 'background: var(--ws-code-paper)' },
   },
+  tableHead: { tinted: { '.ws-page :is(th, td):nth-child(n)': 'padding: 0.4rem 0.75rem', '.ws-page thead th': 'background: var(--ws-code-paper)' } },
   imageLine: {
     thin: { [`.ws-image${OWN_LINE} > img`]: 'border: 1px solid var(--ws-line)' },
     thick: { [`.ws-image${OWN_LINE} > img`]: 'border: 6px solid var(--ws-line)' },
@@ -119,6 +123,39 @@ const WIDE: Record<string, Record<string, string>> = {
     '.ws-menu .ws-links': 'flex-direction: column; align-items: stretch; gap: calc(var(--ws-menu-space, 1.25rem) / 2)',
     '.ws-menu .ws-group > ul': 'position: static; width: auto; max-height: none; padding: 0.35rem 0 0 1rem; border: 0; background: none; color: inherit',
   },
+}
+
+const address = (name: string) => `url("/-/theme/image/${encodeURIComponent(name)}")`
+const FILLS: Record<string, string> = { tile: '0 0 repeat', cover: 'center / cover no-repeat fixed', once: 'top center no-repeat' }
+const SURFACE = 'padding: 0.3em 0.6em'
+
+/** What images add, for the area itself, for what is in it, and for what is in it where the menu stands beside the name. */
+function imageRules(values: ThemeValues): { area: string[]; rules: [string, string][]; wide: [string, string][] } {
+  const all = allValues(values) as Record<string, string>
+  const area: string[] = []
+  const rules: [string, string][] = []
+  const wide: [string, string][] = []
+  if (all.backdropImage) {
+    area.push(`--ws-backdrop-image: ${address(all.backdropImage)} ${FILLS[all.backdropRepeat!]}`)
+    area.push(`--ws-menu-paper: ${all.menuSurface ? all.menuPaper : 'transparent'}`)
+    // A banner lies between this image and the name.
+    if (!all.bannerImage) area.push(`--ws-header-paper: ${all.headerSurface ? all.headerPaper : 'transparent'}`)
+  }
+  if (all.bannerImage) {
+    // The first row has only the name in it, or the name and the menu beside it.
+    rules.push(['.ws-layout::before', `content: ''; grid-area: 1 / 1 / 2 / -1; background: ${all.headerPaper} ${address(all.bannerImage)} ${all.bannerPlace} / cover no-repeat`])
+    rules.push(['.ws-header', 'background: none'])
+    if (all.headerSurface) rules.push(['.ws-header > :is(.ws-name, .ws-description)', `background: ${all.headerPaper}; ${SURFACE}`])
+    if (all.menuPlace === 'beside') {
+      wide.push(['.ws-menu', 'background: none'])
+      if (all.menuSurface) wide.push(['.ws-menu > .ws-fold', `justify-self: start; background: ${all.menuPaper}; ${SURFACE}`])
+    }
+  }
+  if (all.logo) {
+    area.push(`--ws-logo-size: ${px(Number(all.logoSize)).text}`)
+    if (all.logoPlace === 'above') area.push('--ws-logo-place: column')
+  }
+  return { area, rules, wide }
 }
 
 /**
@@ -143,7 +180,10 @@ export function themeCss(values: ThemeValues, sample?: string): string {
     const all = allValues(values) as Record<string, string>
     for (const [property, name] of Object.entries({ '--pink': 'red', '--yellow': 'yellow', '--green': 'green', '--blue': 'blue', '--river': 'teal' })) area.push(`${property}: ${mix(all[name]!, all.paper!, BAR)}`)
   }
-  const wide = WIDE[String(values.menuPlace)]
-  if (wide) rules.push(`@container ws-area (min-width: 800px) {\n${Object.entries(wide).map(([selector, declarations]) => `${root}.ws-area ${selector} { ${declarations} }`).join('\n')}\n}`)
+  const images = imageRules(values)
+  area.push(...images.area)
+  for (const [selector, declarations] of images.rules) rules.push(`${root}.ws-area ${selector} { ${declarations} }`)
+  const wide = [...Object.entries(WIDE[String(values.menuPlace)] ?? {}), ...images.wide]
+  if (wide.length > 0) rules.push(`@container ws-area (min-width: 800px) {\n${wide.map(([selector, declarations]) => `${root}.ws-area ${selector} { ${declarations} }`).join('\n')}\n}`)
   return [...(area.length > 0 ? [`${root} { ${area.join('; ')}; }`] : []), ...rules].map((rule) => `${rule}\n`).join('')
 }

@@ -66,6 +66,15 @@ export function hardToRead(values: ThemeValues): Pair[] {
   })
 }
 
+/** Parts whose text stands directly on an image, because the plain color behind it is turned off. Nobody can tell whether it can be read. */
+export function onImage(values: ThemeValues): ('header' | 'menu')[] {
+  const all = allValues(values)
+  const name = all.showDescription || !(all.logo && all.logoPlace === 'instead')
+  const header = !all.headerSurface && name && (all.bannerImage || all.backdropImage)
+  const menu = !all.menuSurface && all.menuPlace !== 'hidden' && (all.backdropImage || (all.bannerImage && all.menuPlace === 'beside'))
+  return [...(header ? ['header' as const] : []), ...(menu ? ['menu' as const] : [])]
+}
+
 function closest(color: string, behind: string, needed: number): string {
   for (let percent = 1; percent < 100; percent++) {
     for (const end of ['#000000', '#ffffff']) {

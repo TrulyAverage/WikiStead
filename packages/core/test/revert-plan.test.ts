@@ -42,9 +42,9 @@ describe('planning a page', () => {
     expect(planPage(created, ALL)).toMatchObject({ do: 'set', state: state('a', 'tides', true) })
   })
 
-  test('holds for any history', () => {
+  test('holds for any history', async () => {
     const step = fc.record({ who: fc.constantFrom('ana', 'bea', 'fen'), content: fc.constantFrom('a', 'b', 'c', 'd'), name: fc.constantFrom('tides', 'high'), deleted: fc.boolean() })
-    fc.assert(fc.property(fc.array(step, { minLength: 1, maxLength: 30 }), fc.nat(31), (steps, since) => {
+    await fc.assert(fc.property(fc.array(step, { minLength: 1, maxLength: 30 }), fc.nat(31), (steps, since) => {
       const past = history(...steps.map(({ who, content, name, deleted }, index): [string, PageState] => [who, state(content, name, index > 0 && deleted)]))
       const range = { ...ALL, since: time(since) }
       const plan = planPage(past, range)
@@ -88,9 +88,9 @@ describe('settling addresses', () => {
     expect(settle([plan('1', null, 'a'), plan('2', 'b', 'a')])).toEqual({ set: ['1'], leave: ['2'] })
   })
 
-  test('never puts two pages at one address', () => {
+  test('never puts two pages at one address', async () => {
     const names = ['a', 'b', 'c', 'd', 'e', 'f']
-    fc.assert(fc.property(fc.shuffledSubarray(names), fc.array(fc.option(fc.constantFrom(...names)), { minLength: 6, maxLength: 6 }), fc.nat(6), (now, next, outside) => {
+    await fc.assert(fc.property(fc.shuffledSubarray(names), fc.array(fc.option(fc.constantFrom(...names)), { minLength: 6, maxLength: 6 }), fc.nat(6), (now, next, outside) => {
       const plans = now.slice(outside).map((name, index) => plan(String(index), name, next[index]!))
       const { set, leave } = settle(plans, ...now.slice(0, outside))
       expect([...set, ...leave].sort()).toEqual(plans.map(({ pageId }) => pageId).sort())

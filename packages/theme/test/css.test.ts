@@ -20,15 +20,16 @@ test('values become custom properties of the area', () => {
   expect(css).toContain('--ws-page-border: 3px;')
 })
 
-test('no theme can break out of its rules', () => {
+test('no theme can break out of its rules', async () => {
   const allowed = /^[\w\s#.,:;%()'"{}@>*+/=!~\[\]-]*$/
-  fc.assert(fc.property(anyTheme, (values) => {
+  await fc.assert(fc.property(anyTheme, (values) => {
     const checked = checkTheme(values)
     const css = themeCss(checked.ok ? checked.values : {})
-    expect(css).toMatch(allowed)
-    expect(css).not.toMatch(/undefined|NaN|url\(|\/\*|;;/)
+    const rest = css.replace(/url\("\/-\/theme\/image\/[\w.~!*'()%-]+"\)/g, 'none')
+    expect(rest).toMatch(allowed)
+    expect(rest).not.toMatch(/undefined|NaN|url\(|\/\*|;;/)
     let depth = 0
-    for (const character of css) {
+    for (const character of rest) {
       if (character === '{') depth++
       if (character === '}') depth--
       expect(depth).toBeGreaterThanOrEqual(0)
@@ -38,12 +39,15 @@ test('no theme can break out of its rules', () => {
 })
 
 test('every setting changes the CSS, and every property it sets is used', () => {
+  const images = { backdropImage: 'sky.png', bannerImage: 'pier.png', logo: 'logo.png' }
   for (const [name, setting] of Object.entries(themeSettings)) {
     const others = setting.kind === 'choice' ? setting.options.map(({ value }) => value).filter((value) => value !== setting.default)
-      : [setting.kind === 'color' ? '#123456' : setting.kind === 'number' ? setting.max : setting.kind === 'toggle' ? !setting.default : 'literata']
+      : [setting.kind === 'color' ? '#123456' : setting.kind === 'number' ? setting.max : setting.kind === 'toggle' ? !setting.default : setting.kind === 'image' ? 'other.png' : 'literata']
     for (const value of others) {
-      const css = themeCss({ [name]: value })
-      expect(css, name).not.toBe('')
+      // The page brings the logo, and leaves out the name.
+      if (value === 'instead' || name === 'logo') continue
+      const css = themeCss({ ...images, [name]: value })
+      expect(css, name).not.toBe(themeCss(images))
       for (const [, property] of css.matchAll(/(--ws-[a-z-]+):/g)) expect(sheets, `${name}: ${property}`).toContain(`var(${property}`)
     }
   }
@@ -54,4 +58,15 @@ test('a sample has rules of its own', () => {
   const selectors = [...css.matchAll(/^([^@{}\n]+) \{/gm)].map(([, selector]) => selector!)
   expect(selectors.length).toBeGreaterThan(3)
   for (const selector of selectors) expect(selector).toMatch(/^\.ws-area\.sample-x/)
+})
+
+test('images come from an address of the wiki', () => {
+  const css = themeCss({ bannerImage: `Old "pier" (1).png`, backdropImage: 'sky.png' })
+  expect(css).toContain('url("/-/theme/image/Old%20%22pier%22%20(1).png")')
+  expect(css).toContain('--ws-backdrop-image: url("/-/theme/image/sky.png") 0 0 repeat;')
+  expect(themeCss({ backdropImage: 'sky.png', backdropRepeat: 'cover' })).toContain('center / cover no-repeat fixed')
+})
+
+test('settings for images do nothing without an image', () => {
+  expect(themeCss({ backdropRepeat: 'cover', bannerPlace: 'top', headerSurface: false, menuSurface: false, logoSize: 90, logoPlace: 'above' })).toBe('')
 })

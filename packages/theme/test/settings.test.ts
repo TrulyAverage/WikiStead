@@ -25,8 +25,14 @@ test('a color that follows another can be left empty, others cannot', () => {
   expect(checkTheme({ paper: '' }).ok).toBe(false)
 })
 
-test('checking a checked theme changes nothing', () => {
-  fc.assert(fc.property(anyTheme, (values) => {
+test('an image is the name of a file', () => {
+  const ok = (bannerImage: unknown) => checkTheme({ bannerImage }).ok
+  for (const name of ['', 'pier.png', 'Old pier (1).png', 'a"b.png', 'x'.repeat(150)]) expect(ok(name), name).toBe(true)
+  for (const name of ['a/b.png', '..', 'a\\b.png', ' ', ' pier.png', 'pier\n.png', '\ud800.png', 'x'.repeat(151), 7]) expect(ok(name), String(name)).toBe(false)
+})
+
+test('checking a checked theme changes nothing', async () => {
+  await fc.assert(fc.property(anyTheme, (values) => {
     const once = checkTheme(values)
     expect(once.ok).toBe(true)
     expect(checkTheme(once.ok && once.values)).toEqual(once)

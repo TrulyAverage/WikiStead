@@ -5,7 +5,7 @@
 
 .ws-area {
   container: ws-area / inline-size;
-  background: var(--ws-backdrop, var(--paper));
+  background: var(--ws-backdrop-image,) var(--ws-backdrop, var(--paper));
   color: var(--ink);
   font-family: var(--ws-body-font, inherit);
 }
@@ -24,6 +24,7 @@
   justify-content: center;
   align-items: var(--ws-name-place, flex-start);
   gap: 0.35rem;
+  min-height: var(--ws-header-height, 0);
   padding: var(--ws-header-space, 1.25rem) var(--edge);
   background: var(--ws-header-paper, transparent);
   color: var(--ws-header-ink, inherit);
@@ -31,6 +32,9 @@
   border-bottom: var(--ws-header-line, 2px) solid;
 }
 .ws-name { max-width: 100%; font-size: min(var(--ws-name-size, 2.125rem), 12cqi); text-decoration: none; }
+/* A name with a logo. */
+.ws-name:has(> .ws-logo) { display: flex; flex-direction: var(--ws-logo-place, row); align-items: center; gap: 0.35em; }
+.ws-logo { flex: none; max-width: 100%; height: var(--ws-logo-size, 4rem); object-fit: contain; }
 .ws-description { display: var(--ws-description, none); margin: 0; }
 /* The home page says the same, unless it already stands below the name. */
 .ws-about { display: var(--ws-home-description, block); }

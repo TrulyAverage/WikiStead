@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, test } from 'vitest'
-import { contrast, hardToRead, mix } from '../src/index.ts'
+import { contrast, hardToRead, mix, onImage } from '../src/index.ts'
 import { anyTheme } from './any-theme.ts'
 
 test('the defaults are easy to read', () => {
@@ -29,8 +29,23 @@ test('colors that follow others are measured as what they become', () => {
   expect(pairs).toEqual([])
 })
 
-test('the closest color can always be read', () => {
-  fc.assert(fc.property(anyTheme, (values) => {
+test('the closest color can always be read', async () => {
+  await fc.assert(fc.property(anyTheme, (values) => {
     for (const { closest, behindColor, needed } of hardToRead(values)) expect(contrast(closest, behindColor)).toBeGreaterThanOrEqual(needed)
   }))
+})
+
+test('text directly on an image is found', () => {
+  expect(onImage({})).toEqual([])
+  expect(onImage({ bannerImage: 'pier.png' })).toEqual([])
+  expect(onImage({ headerSurface: false, menuSurface: false })).toEqual([])
+  expect(onImage({ bannerImage: 'pier.png', headerSurface: false })).toEqual(['header'])
+  // Beside the name, the menu stands on the banner too.
+  expect(onImage({ bannerImage: 'pier.png', menuSurface: false })).toEqual(['menu'])
+  expect(onImage({ bannerImage: 'pier.png', menuSurface: false, menuPlace: 'top' })).toEqual([])
+  expect(onImage({ backdropImage: 'sky.png', headerSurface: false, menuSurface: false })).toEqual(['header', 'menu'])
+  expect(onImage({ backdropImage: 'sky.png', menuSurface: false, menuPlace: 'hidden' })).toEqual([])
+  // A logo instead of the name leaves no text.
+  expect(onImage({ bannerImage: 'pier.png', headerSurface: false, logo: 'logo.png', logoPlace: 'instead' })).toEqual([])
+  expect(onImage({ bannerImage: 'pier.png', headerSurface: false, logo: 'logo.png', logoPlace: 'instead', showDescription: true })).toEqual(['header'])
 })
