@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import type { ThemeValues } from '@wikistead/theme'
+import sharp from 'sharp'
 import { type App, checkScreen, expect, test } from './app.ts'
 
 async function wiki(app: App, address: string, values?: ThemeValues) {
@@ -272,4 +273,74 @@ test('changes show without a delay', async ({ app, person }) => {
   console.log(test.info().annotations[0]!.description)
   expect(times[25]!).toBeLessThan(16)
   expect(times[49]!).toBeLessThan(50)
+})
+
+const picture = (background: string) => sharp({ create: { width: 400, height: 200, channels: 3, background } }).png().toBuffer()
+
+for (const javaScript of [true, false]) {
+  test(`pale text is warned about and repaired with one button ${javaScript ? 'with' : 'without'} JavaScript`, async ({ app, person }) => {
+    const place = await wiki(app, `editor-pale-${javaScript ? 'js' : 'plain'}`)
+    const page = await person('ada', { javaScript })
+    await open(page, place)
+    if (javaScript) await live(page)
+    const soft = page.getByRole('textbox', { name: 'Soft text', exact: true })
+    await expect(page.getByText('1 warning')).toHaveCount(0)
+    await soft.fill('#c0c0c0')
+    if (!javaScript) await page.getByRole('button', { name: 'Save draft' }).click()
+    await expect(page.getByText('Soft text is hard to read on the page and on boxes of every color.')).toBeVisible()
+    if (javaScript) {
+      await expect(page.getByRole('status').filter({ hasText: '1 warning' })).toHaveCount(1)
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/a warning.png`, fullPage: false })
+      await checkScreen(page, 'editor with a warning')
+      await tab(page, 'Menu').click()
+      await page.getByRole('link', { name: 'Colors, Soft text' }).click()
+      await expect(soft).toBeFocused()
+    }
+    const fix = page.getByRole('button', { name: /^Use #[0-9a-f]{6} for Soft text/ })
+    const color = (await fix.textContent())!.match(/#[0-9a-f]{6}/)![0]
+    await fix.click()
+    await expect(soft).toHaveValue(color)
+    await expect(page.getByText('Soft text is hard to read')).toHaveCount(0)
+  })
+}
+
+test('images are chosen, uploaded and removed', async ({ app, person }) => {
+  const place = await wiki(app, 'editor-images')
+  await app.core.files.upload(place.ada, place.id, { pageId: null, name: 'sea.png', description: 'Sea', data: await picture('navy'), replace: false })
+  const page = await person('ada')
+  await open(page, place)
+  await live(page)
+  await tab(page, 'Header').click()
+  const banner = page.getByRole('group', { name: 'Banner', exact: true })
+  await banner.getByRole('button', { name: 'Choose an image' }).click()
+  await page.getByRole('button', { name: 'Choose sea.png' }).click()
+  await expect(banner.getByText('sea.png')).toBeVisible()
+  await expect(banner.getByRole('button', { name: 'Choose another' })).toBeFocused()
+  expect(await page.locator('.ws-layout').evaluate((layout) => getComputedStyle(layout, '::before').backgroundImage)).toContain('/-/theme/image/sea.png')
+
+  const logo = page.getByRole('group', { name: 'Logo', exact: true })
+  await logo.getByRole('button', { name: 'Choose an image' }).click()
+  await page.getByLabel('File', { exact: true }).setInputFiles({ name: 'mark.png', mimeType: 'image/png', buffer: await picture('gold') })
+  await page.getByRole('button', { name: 'Add image' }).click()
+  await expect(page.locator('.ws-logo')).toBeVisible()
+  await expect(logo.getByText('mark.png')).toBeVisible()
+  if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/images.png`, fullPage: false })
+  await checkScreen(page, 'editor with images')
+  await banner.getByRole('button', { name: 'Remove' }).click()
+  expect(await page.locator('.ws-layout').evaluate((layout) => getComputedStyle(layout, '::before').backgroundImage)).toBe('none')
+  await expect(page.getByText(/^Draft saved at/)).toBeVisible()
+  expect((await app.core.themes.edit(place.ada, place.id, place.theme)).draft!.values).toEqual({ logo: 'mark.png' })
+  expect((await app.core.files.find(place.ada, place.id, 'mark.png')).page).toBeNull()
+})
+
+test('an image that only some readers can see is named, and one that is gone', async ({ app, person }) => {
+  const place = await wiki(app, 'editor-limited', { bannerImage: 'hidden.png', logo: 'gone.png' })
+  const pageId = await app.write('ada', 'editor-limited', 'plans', 'Secret.')
+  await app.core.files.upload(place.ada, place.id, { pageId, name: 'hidden.png', description: 'Sea', data: await picture('navy'), replace: false })
+  await app.core.pages.setAccess(place.ada, pageId, {}, { view: 'member' })
+  const page = await person('ada')
+  await open(page, place)
+  await live(page)
+  await expect(page.getByText('Some readers of this wiki cannot see this image.')).toBeVisible()
+  await expect(page.getByText('There is no image with this name any more.')).toBeVisible()
 })

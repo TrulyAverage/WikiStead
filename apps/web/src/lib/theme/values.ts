@@ -3,6 +3,12 @@ import { checkTheme, FONTS, type FontName, type ThemePart, themeSettings, type T
 export const PART_NAMES: Record<ThemePart, string> = { colors: 'Colors', text: 'Text', background: 'Background', header: 'Header', menu: 'Menu', page: 'Page', elements: 'Elements' }
 export const settingsOf = (part: ThemePart): string[] => Object.keys(themeSettings).filter((name) => themeSettings[name]!.part === part)
 
+/** The setting that a color is the same as, unless it gets its own. */
+export const followed = (name: string): string | undefined => {
+  const setting = themeSettings[name]!
+  return setting.kind === 'color' ? setting.follows : undefined
+}
+
 type Field = (name: string) => string
 
 /** A color has two fields, one to pick it and one for its code. Without scripts only one of them changes. */

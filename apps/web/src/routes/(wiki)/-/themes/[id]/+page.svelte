@@ -2,6 +2,7 @@
   import { checkTheme, logoOf, type ThemePart, themeSettings, type ThemeValue, type ThemeValues } from '@wikistead/theme'
   import { onMount, tick, untrack } from 'svelte'
   import { beforeNavigate, goto } from '$app/navigation'
+  import Images from '#lib/edit/Images.svelte'
   import PreviewFrame from '#lib/edit/PreviewFrame.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
@@ -11,6 +12,8 @@
   import { focusSetting, liveSheet } from '#lib/theme/live.ts'
   import { Saving } from '#lib/theme/saving.svelte.ts'
   import { readTheme, withValue } from '#lib/theme/values.ts'
+  import { fixWarning, warningsOf } from '#lib/theme/warnings.ts'
+  import Warnings from '#lib/theme/Warnings.svelte'
   import type { PageProps } from './$types'
 
   let { data, form }: PageProps = $props()
@@ -60,11 +63,41 @@
     }
     delete typed[name]
     delete wrong[name]
-    const next = withValue(values, name, checked.values[name] ?? themeSettings[name]!.default as ThemeValue)
+    take(withValue(values, name, checked.values[name] ?? themeSettings[name]!.default as ThemeValue))
+  }
+
+  function take(next: ThemeValues): void {
     values = next
     sheet?.show(next)
     saving.touch()
   }
+
+  let warnings = $state.raw(untrack(() => warningsOf(values, data.images)))
+  $effect(() => {
+    const [now, known] = [values, images]
+    let timer: ReturnType<typeof setTimeout>
+    const look = () => {
+      // A warning that appears moves what is below it, which must not happen under someone's finger.
+      if (document.querySelector('#theme [type="range"]:active')) timer = setTimeout(look, 300)
+      else warnings = warningsOf(now, known)
+    }
+    timer = setTimeout(look, 300)
+    return () => clearTimeout(timer)
+  })
+  async function fix(setting: string): Promise<void> {
+    take(fixWarning(values, setting))
+    delete typed[setting]
+    delete wrong[setting]
+    await goTo(setting)
+  }
+
+  let chooser: ReturnType<typeof Images> | null = $state.raw(null)
+  const choose = (setting: string) => chooser?.open(undefined, ({ name }) => {
+    change(setting, name, name)
+    // It may have been uploaded just now.
+    images = { ...images, [name]: 'ok' }
+    void goTo(setting)
+  })
 
   async function goTo(setting: string): Promise<void> {
     part = themeSettings[setting]!.part
@@ -104,6 +137,21 @@
   <link rel="stylesheet" href="/-/theme/fonts.css">
   {#if !live}<link rel="stylesheet" href="/-/themes/{theme.id}/draft.css?{draft?.saved ?? theme.versionId}">{/if}
 </svelte:head>
+
+{#snippet image(setting: string)}
+  {const name = $derived(String(values[setting] ?? ''))}
+  <fieldset>
+    <legend class="label">{themeSettings[setting]!.label}</legend>
+    <input type="hidden" name="set:{setting}" value={name}>
+    {#if name}
+      <p class="image">{#if images[name] !== 'missing'}<img src="/-/theme/image/{encodeURIComponent(name)}" alt="">{/if}<span>{name}</span></p>
+    {/if}
+    <div class="actions">
+      <button type="button" class="button quiet" id="set-{setting}" onclick={() => choose(setting)}>{name ? 'Choose another' : 'Choose an image'}</button>
+      {#if name}<button type="button" class="button quiet" onclick={() => { change(setting, '', ''); void goTo(setting) }}>Remove</button>{/if}
+    </div>
+  </fieldset>
+{/snippet}
 
 <div class="screen">
   <!-- Pressing Enter in a field uses the first button of its form, which must only save. -->
@@ -155,7 +203,9 @@
       <input type="hidden" name="base" value={base}>
       <input type="hidden" name="saved" value={saved}>
       <datalist id="theme-images">{#each data.names as name (name)}<option value={name}></option>{/each}</datalist>
-      <Controls {values} published={theme.values} {typed} {wrong} {live} bind:part {change} />
+      <Warnings {warnings} open={live ? goTo : undefined} fix={live ? fix : undefined} />
+      <Controls {values} published={theme.values} {typed} {wrong} {live} bind:part {change} images={live ? image : undefined} />
+      {#if !live && data.mayUpload}<p class="add"><a href="/-/upload" target="_blank">Add an image to the wiki</a></p>{/if}
       <div class="save">
         <a class="down" href="#look">See the page</a>
         {#if !live}<button class="button">Save draft</button>
@@ -182,6 +232,8 @@
   </div>
 </div>
 
+{#if live}<Images bind:this={chooser} insert={() => {}} leave={() => {}} mayUpload={data.mayUpload} action="/-/upload" existing waits={false} />{/if}
+
 <style>
   header { display: grid; gap: 16px; margin-bottom: 28px; }
   .bar { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; }
@@ -192,6 +244,9 @@
   summary { width: fit-content; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .16em; }
   .sides { display: grid; gap: 32px; }
   .sides > * { min-width: 0; }
+  .image { display: grid; gap: 6px; margin: 0 0 10px; overflow-wrap: anywhere; }
+  .image img { max-width: 100%; max-height: 7rem; margin-right: auto; background: var(--soft); }
+  .add { margin-top: 28px; }
   .save .wrong { margin: 0 0 8px; }
   .save { position: sticky; bottom: 0; margin-top: 28px; padding: 12px 0; background: var(--paper); }
   .down { float: right; margin-left: 16px; }

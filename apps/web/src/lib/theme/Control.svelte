@@ -45,7 +45,7 @@
 
 {#snippet notes()}
   {#if wrong}<p class="wrong" id="{id}-wrong">{wrong}</p>{/if}
-  {#if back !== null || wrong}
+  {#if (back !== null && !(images && setting.kind === 'image' && back === '')) || wrong}
     {const target = $derived(back ?? value)}
     <button class="button link back" name="back" value={name} formnovalidate onclick={goBack}>
       Back to {inWords(name, target)}{#if setting.kind === 'color' && target !== ''}{' '}<Swatch color={String(target)} />{/if}<span class="hidden"> for {setting.label}</span>
