@@ -6,6 +6,7 @@ import { createBlocks } from './blocks.ts'
 import { type Actor, type Context, type CoreOptions, DAY, later } from './context.ts'
 import { createFileAddresses } from './file-addresses.ts'
 import { removeDiscarded } from './file-removal.ts'
+import { removeDeletedWikis } from './removal.ts'
 import { openStore } from './file-store.ts'
 import { createFiles } from './files.ts'
 import { createHeavy } from './heavy.ts'
@@ -53,7 +54,7 @@ export type { Marked } from './words.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
-export { type Lettering, LETTERINGS, type License, LICENSES, type WikiRef, type WikiSettings, type WikiStatus, type WikiView } from './wikis.ts'
+export { type Lettering, LETTERINGS, type License, LICENSES, type Deletion, type OwnWiki, type WikiRef, type WikiSettings, type WikiStatus, type WikiView } from './wikis.ts'
 
 export type Core = ReturnType<typeof createCore>
 
@@ -128,6 +129,7 @@ export function createCore(options: CoreOptions) {
       await context.db.delete(blocks).where(lte(blocks.expiresAt, later(context, -DAY)))
       await forgetDeclined(context)
       await forgetAddresses(context)
+      await removeDeletedWikis(context)
       await removeDiscarded(context)
       await fillWords(context)
     },

@@ -7,7 +7,7 @@ import {
 import { checkContent, imageName, imagesOf } from './content.ts'
 import { type Actor, type Context, DAY, later } from './context.ts'
 import type { FileAddresses } from './file-addresses.ts'
-import { copyPath } from './file-removal.ts'
+import { copyPath, discardPaths } from './file-removal.ts'
 import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
 import { categoryOverrides, enterPage, findPageEntry, type PageEntry, pagesOpenFor } from './page-access.ts'
@@ -18,7 +18,7 @@ import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { type Author, authorColumns, authorOf, findRevision, readContent } from './revise.ts'
 import type { Comparison, Content, Merge, MergePart } from './versions.ts'
 
-const { accounts, categories, fileRemovals, files, fileVersions, pageContents, pages, waitingChanges, wikis } = schema
+const { accounts, categories, files, fileVersions, pageContents, pages, waitingChanges, wikis } = schema
 
 const MOST_WAITING = 20
 const PART = 50
@@ -281,8 +281,7 @@ export async function submitImage(
 }
 
 async function discardData(context: Context, tx: Queries, rows: Pick<WaitingRow, 'file'>[]): Promise<void> {
-  const paths = rows.flatMap(({ file }) => (file ? [file.path, copyPath(file.path)] : []))
-  if (paths.length > 0) await tx.insert(fileRemovals).values(paths.map((path) => ({ path, dueAt: context.now() }))).onConflictDoNothing()
+  await discardPaths(context, tx, rows.flatMap(({ file }) => (file ? [file.path, copyPath(file.path)] : [])))
 }
 
 /** Deletes changes and hands the data of their images over for removal. */

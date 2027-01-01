@@ -5,6 +5,7 @@ import { createTestDatabase, ignoreLimit } from '@wikistead/db/testing'
 import { schema } from '@wikistead/db'
 import type { ElementNode } from '@wikistead/document'
 import { and, eq } from 'drizzle-orm'
+import sharp from 'sharp'
 import { expect } from 'vitest'
 import { countStored, s3ForTests } from './s3.ts'
 import { type Actor, type Content, type Core, type CoreOptions, createCore, type Mail, type MemberRole, type Overrides, parsePageName, type Role } from '../src/index.ts'
@@ -138,3 +139,6 @@ export async function override(world: World, wikiId: string, on: { page?: string
       .onConflictDoUpdate({ target: [schema.categories.wikiId, schema.categories.name], set: { overrides } })
   }
 }
+
+/** A small image. */
+export const picture = (): Promise<Buffer> => sharp({ create: { width: 8, height: 8, channels: 3, background: 'teal' } }).png().toBuffer()

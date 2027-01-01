@@ -8,6 +8,7 @@
   import type { PageProps } from './$types'
 
   let { data, form }: PageProps = $props()
+  const STATUS = { pending: 'waiting for approval', suspended: 'suspended', restoring: 'being restored', deleted: 'deleted', active: '' }
   const about = (action: string) => (form?.action === action ? form : null)
 </script>
 
@@ -28,12 +29,20 @@
   {#if data.wikis.length > 0}
     <div class="scroll">
       <table>
-        <thead><tr><th scope="col">Name</th><th scope="col">Your role</th></tr></thead>
+        <thead><tr><th scope="col">Name</th><th scope="col">Your role</th><th scope="col">For owners</th></tr></thead>
         <tbody>
           {#each data.wikis as wiki (wiki.address)}
             <tr>
-              <td><a href={wiki.url}>{wiki.name}</a>{#if wiki.status !== 'active'} <span class="faint">({wiki.status === 'pending' ? 'waiting for approval' : 'suspended'})</span>{/if}</td>
+              <td>
+                {#if wiki.deleted}{wiki.name} <span class="faint">(deleted, gone for good on <Day date={wiki.deleted.until} />)</span>
+                {:else}<a href={wiki.url}>{wiki.name}</a>{#if wiki.status !== 'active'} <span class="faint">({STATUS[wiki.status]})</span>{/if}{/if}
+              </td>
               <td>{ROLE_NAMES[wiki.role]}</td>
+              <td>
+                {#if wiki.role === 'owner' && (wiki.status === 'active' || wiki.status === 'pending' || wiki.deleted)}
+                  <a href="/-/delete-wiki/{wiki.address}" aria-label="{wiki.deleted ? 'Bring back' : 'Delete'} {wiki.name}">{wiki.deleted ? 'Bring back' : 'Delete'}</a>
+                {/if}
+              </td>
             </tr>
           {/each}
         </tbody>

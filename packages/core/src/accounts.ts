@@ -32,11 +32,7 @@ export function createAccounts(context: Context) {
   /** Checked when an account does not exist, so that both cases take the same time. */
   const placeholderHash = hashPassword(createToken())
 
-  async function find(accountId: string): Promise<Account> {
-    const [account] = await db.select().from(accounts).where(and(eq(accounts.id, accountId), isNull(accounts.deletedAt), isNull(accounts.suspendedAt)))
-    if (!account) throw new Problem('signed-out', 'Sign in again to continue.')
-    return account
-  }
+  const find = (accountId: string) => findAccount(context, accountId)
 
   async function findConfirmed(email: string): Promise<Account | undefined> {
     const [account] = await db.select().from(accounts).where(and(eq(accounts.email, email), isNotNull(accounts.emailVerifiedAt)))
@@ -100,15 +96,6 @@ export function createAccounts(context: Context) {
         `The link works for 24 hours. ${account.emailVerifiedAt ? '' : 'An account that is not confirmed within 7 days is removed. '}` +
         `If you did not ask for this, ignore this mail and do not open the link.\n`,
     })
-  }
-
-  async function confirmPassword(actor: Actor, password: string): Promise<Account> {
-    const account = await find(actor.accountId)
-    const key = `password:${account.id}`
-    await countAttempt(context, { key, count: 10, period: 15 * MINUTE })
-    if (!await matches(account.passwordHash, password)) throw new Problem('wrong-password', 'This is not your current password.', { field: 'current' })
-    await forgetAttempt(context, key)
-    return account
   }
 
   return {
@@ -234,7 +221,7 @@ export function createAccounts(context: Context) {
 
     /** Sets a new password and ends every session except the given one. */
     async changePassword(actor: Actor, sessionId: string, current: string, next: string): Promise<void> {
-      const account = await confirmPassword(actor, current)
+      const account = await confirmPassword(context, actor, current)
       checkPassword(next, account.username, account.email)
       const passwordHash = await hashPassword(next)
       await db.transaction(async (tx) => {
@@ -247,7 +234,7 @@ export function createAccounts(context: Context) {
     /** Asks the new address for confirmation. Nothing changes until then. */
     async changeEmail(actor: Actor, password: string, newEmail: string): Promise<void> {
       const email = checkEmail(newEmail)
-      const account = await confirmPassword(actor, password)
+      const account = await confirmPassword(context, actor, password)
       if (email === account.email && account.emailVerifiedAt) throw invalid('email', 'This already is your email address.')
       await countMail(email)
       await sendConfirmation(account, email, 'change_email')
@@ -261,7 +248,7 @@ export function createAccounts(context: Context) {
      * searched for their name.
      */
     async remove(actor: Actor, password: string): Promise<void> {
-      const { id, username } = await confirmPassword(actor, password)
+      const { id, username } = await confirmPassword(context, actor, password)
       await db.transaction(async (tx) => {
         const [account] = await tx.select().from(accounts).where(and(eq(accounts.id, id), isNull(accounts.deletedAt))).for('no key update')
         if (!account) return
@@ -308,6 +295,8 @@ export async function onlyOwnerOf(queries: Queries, accountId: string): Promise<
   return queries.select({ address: wikis.address, name: wikis.name }).from(members).innerJoin(wikis, eq(wikis.id, members.wikiId))
     .where(and(
       eq(members.accountId, accountId), eq(members.role, 'owner'),
+      // Nobody has to look after a wiki that is about to be gone.
+      ne(wikis.status, 'deleted'),
       notExists(queries.select({ id: other.accountId }).from(other).where(and(eq(other.wikiId, members.wikiId), eq(other.role, 'owner'), ne(other.accountId, accountId)))),
     )).orderBy(asc(wikis.name))
 }
@@ -318,3 +307,19 @@ const hashPassword = (password: string) =>
 
 const matches = (passwordHash: string, password: string) =>
   password.length > 200 ? Promise.resolve(false) : verify(passwordHash, password.normalize('NFKC'))
+
+async function findAccount({ db }: Context, accountId: string): Promise<Account> {
+  const [account] = await db.select().from(accounts).where(and(eq(accounts.id, accountId), isNull(accounts.deletedAt), isNull(accounts.suspendedAt)))
+  if (!account) throw new Problem('signed-out', 'Sign in again to continue.')
+  return account
+}
+
+/** Asks for the password again before something that cannot be undone easily. */
+export async function confirmPassword(context: Context, actor: Actor, password: string): Promise<Account> {
+  const account = await findAccount(context, actor.accountId)
+  const key = `password:${account.id}`
+  await countAttempt(context, { key, count: 10, period: 15 * MINUTE })
+  if (!await matches(account.passwordHash, password)) throw new Problem('wrong-password', 'This is not your current password.', { field: 'current' })
+  await forgetAttempt(context, key)
+  return account
+}

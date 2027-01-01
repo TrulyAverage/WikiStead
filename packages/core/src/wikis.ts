@@ -1,11 +1,13 @@
-import { schema } from '@wikistead/db'
+import { type Queries, schema } from '@wikistead/db'
 import { and, asc, count, eq, sql } from 'drizzle-orm'
-import { type Block, blockIsOn, enter, hasRequested, notAllowed, requireActor, requireVerified, signedOut, type WikiRow, writeLog } from './access.ts'
-import { type Actor, type Context, DAY } from './context.ts'
+import { confirmPassword } from './accounts.ts'
+import { type Block, blocked, blockIsOn, type Entry, enter, findEntry, hasRequested, requireOpen, notAllowed, requireActor, requireVerified, signedOut, type WikiRow, writeLog } from './access.ts'
+import { type Actor, type Context, DAY, later } from './context.ts'
 import { checkAddress, checkLine } from './names.ts'
 import { addStarterPages } from './pages.ts'
 import { type Action, ACTIONS, can, checkPermissions, type JoinPolicy, type MemberRole, type Permissions, PRESETS, type Role } from './permissions.ts'
 import { countAttempt, forgetAttempt } from './rate-limits.ts'
+import { DELETED_FOR } from './removal.ts'
 import { isNew } from './revise.ts'
 import { invalid, Problem } from './problem.ts'
 import { type Standing, standingOf } from './standing.ts'
@@ -31,6 +33,25 @@ export interface WikiRef {
   address: string
   status: WikiStatus
   license: License
+}
+
+/** What is to become of a deleted wiki. */
+export interface Deletion {
+  /** When it is removed for good. */
+  until: Date
+  /** Why an operator deleted it. Null if an owner did. */
+  reason: string | null
+}
+export const deletionOf = ({ status, deleteAt, deletedReason }: Pick<WikiRow, 'status' | 'deleteAt' | 'deletedReason'>): Deletion | null =>
+  status === 'deleted' && deleteAt ? { until: deleteAt, reason: deletedReason } : null
+
+export interface OwnWiki {
+  id: string
+  address: string
+  name: string
+  role: MemberRole
+  status: WikiStatus
+  deleted: Deletion | null
 }
 
 export interface WikiView extends WikiRef {
@@ -72,6 +93,16 @@ function checkLicense(value: string): License {
   const license = LICENSES.find((license) => license === value)
   if (!license) throw invalid('license', 'Choose a license.')
   return license
+}
+
+/** Lets only owners of an open wiki go on. */
+async function requireOwner(queries: Queries, actor: Actor | null, wikiId: string, options: { lock?: boolean } = {}): Promise<Entry> {
+  requireActor(actor)
+  const entry = await findEntry(queries, actor, wikiId, options)
+  requireOpen(entry)
+  if (entry.block) throw blocked(entry.block)
+  if (entry.role !== 'owner') throw notAllowed('Only an owner can do this.')
+  return entry
 }
 
 export function createWikis(context: Context) {
@@ -142,17 +173,52 @@ export function createWikis(context: Context) {
     },
 
     /** The wikis someone belongs to. Where their role may not read the wiki, its address stands in for its name. */
-    async mine(actor: Actor | null): Promise<{ address: string; name: string; role: MemberRole; status: WikiRef['status'] }[]> {
+    async mine(actor: Actor | null): Promise<OwnWiki[]> {
       const rows = await db.select({
-        address: wikis.address, name: wikis.name, role: members.role, status: wikis.status, permissions: wikis.permissions, blocked: blocks.reason,
+        id: wikis.id, address: wikis.address, name: wikis.name, role: members.role, status: wikis.status, permissions: wikis.permissions, blocked: blocks.reason,
+        deleteAt: wikis.deleteAt, deletedReason: wikis.deletedReason,
       }).from(members)
         .innerJoin(wikis, eq(wikis.id, members.wikiId))
         .leftJoin(blocks, and(eq(blocks.wikiId, members.wikiId), eq(blocks.accountId, members.accountId), blockIsOn))
         .where(eq(members.accountId, requireActor(actor).accountId))
         .orderBy(asc(wikis.address))
       return rows
-        .map(({ permissions, blocked, ...wiki }) => ({ ...wiki, name: can(blocked === null ? wiki.role : 'visitor', 'view', permissions as Permissions) ? wiki.name : wiki.address }))
+        .map(({ permissions, blocked, deleteAt, deletedReason, ...wiki }) => ({ ...wiki, deleted: deletionOf({ ...wiki, deleteAt, deletedReason }), name: can(blocked === null ? wiki.role : 'visitor', 'view', permissions as Permissions) ? wiki.name : wiki.address }))
         .sort((a, b) => a.name.localeCompare(b.name, 'en'))
+    },
+
+    /**
+     * Deletes a wiki. It closes at once and is removed for good a while later. The address and the password are asked for
+     * again, because this takes away the work of everyone on it.
+     */
+    async delete(actor: Actor | null, wikiId: string, input: { address: string; password: string }): Promise<void> {
+      const { wiki } = await requireOwner(db, actor, wikiId)
+      if (input.address.trim().toLowerCase() !== wiki.address) throw invalid('address', 'This is not the address of this wiki.')
+      await confirmPassword(context, actor!, input.password)
+      await db.transaction(async (tx) => {
+        const { wiki } = await requireOwner(tx, actor, wikiId, { lock: true })
+        await tx.update(wikis).set({ status: 'deleted', statusBefore: wiki.status, deleteAt: later(context, DELETED_FOR), deletedReason: null }).where(eq(wikis.id, wikiId))
+        for (const entry of [{ wikiId, details: {} }, { wikiId: null, details: { wiki: wiki.address, name: wiki.name } }]) {
+          await writeLog(tx, { ...entry, actor, action: 'wiki-deleted', at: context.now() })
+        }
+      })
+    },
+
+    /** Takes back that a wiki was deleted. What an operator deleted, only an operator brings back. */
+    async keep(actor: Actor | null, wikiId: string): Promise<void> {
+      const person = requireActor(actor)
+      await db.transaction(async (tx) => {
+        const { wiki, role } = await findEntry(tx, person, wikiId, { lock: true })
+        const byOperator = wiki.deletedReason !== null
+        if (byOperator ? !person.operator : role !== 'owner') throw notAllowed(byOperator && role === 'owner' ? 'The people who run this website deleted this wiki, so only they can bring it back.' : undefined)
+        if (wiki.status !== 'deleted' || wiki.deleteAt! <= context.now()) throw new Problem('not-deleted', 'This wiki is not deleted, or it is too late to bring it back.')
+        const owners = await tx.select({ id: members.accountId }).from(members).where(and(eq(members.wikiId, wikiId), eq(members.role, 'owner'))).limit(1)
+        if (owners.length === 0) throw new Problem('no-owner', 'This wiki has no owner any more, so nobody could look after it.')
+        await tx.update(wikis).set({ status: wiki.statusBefore!, statusBefore: null, deleteAt: null, deletedReason: null }).where(eq(wikis.id, wikiId))
+        for (const entry of [{ wikiId, details: byOperator ? { operator: true } : {} }, { wikiId: null, details: { wiki: wiki.address, name: wiki.name } }]) {
+          await writeLog(tx, { ...entry, actor: person, action: 'wiki-kept', at: context.now() })
+        }
+      })
     },
 
     async settings(actor: Actor | null, wikiId: string): Promise<WikiSettings> {

@@ -16,5 +16,10 @@ export const load: PageServerLoad = async (event) => {
 
 export const actions: Actions = {
   suspend: forOperators(formAction(({ locals }, field) => core.operator.suspendWiki(locals.actor, readId(field, 'wiki'), field('reason')))),
+  delete: forOperators(formAction(async ({ locals }, field) => {
+    await core.operator.deleteWiki(locals.actor, readId(field, 'wiki'), { reason: field('reason'), now: field('now') === 'on' })
+    return { now: field('now') === 'on' }
+  })),
+  keep: forOperators(formAction(({ locals }, field) => core.wikis.keep(locals.actor, readId(field, 'wiki')))),
   resume: forOperators(formAction(({ locals }, field) => core.operator.resumeWiki(locals.actor, readId(field, 'wiki')))),
 }

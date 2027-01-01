@@ -17,7 +17,7 @@ describe('creating a wiki', () => {
     expect(wiki).toMatchObject({ address: 'harrow-skerry', status: 'active', license: 'cc-by-sa-4.0' })
     expect(await world.core.wikis.find('harrow-skerry')).toEqual({ id: wiki.id, address: 'harrow-skerry', status: 'active', license: 'cc-by-sa-4.0' })
     expect(await world.core.wikis.open(ana, wiki.id)).toMatchObject({ name: 'The Harrow-Skerry', role: 'owner', joinPolicy: 'request', can: { manage: true } })
-    expect(await world.core.wikis.mine(ana)).toEqual([{ address: 'harrow-skerry', name: 'The Harrow-Skerry', role: 'owner', status: 'active' }])
+    expect(await world.core.wikis.mine(ana)).toEqual([{ id: expect.any(String), deleted: null, address: 'harrow-skerry', name: 'The Harrow-Skerry', role: 'owner', status: 'active' }])
   })
 
   test('checks address, name and preset', async () => {

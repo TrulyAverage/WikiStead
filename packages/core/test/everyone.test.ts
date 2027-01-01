@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Actor, Core } from '../src/index.ts'
 import { build } from './calls.ts'
-import { appoint, at, content, createWorld } from './setup.ts'
+import { appoint, at, content, createWorld, PASSWORD } from './setup.ts'
 
 const WHO = ['visitor', 'user', 'member', 'trusted', 'moderator', 'admin', 'owner', 'operator', 'blocked', 'suspended', 'closed'] as const
 type Who = typeof WHO[number]
@@ -52,6 +52,10 @@ const CALLS: [string, (string | undefined)[], (core: Core, actor: Actor | null, 
   ['operator.resumeWiki', OPERATORS, (core, actor, { otherWiki }) => core.operator.resumeWiki(actor, otherWiki)],
   ['operator.suspendAccount', OPERATORS, (core, actor, { vandal }) => core.operator.suspendAccount(actor, vandal.accountId, 'x')],
   ['operator.resumeAccount', OPERATORS, (core, actor, { vandal }) => core.operator.resumeAccount(actor, vandal.accountId)],
+  // These close the wiki, so they come last.
+  ['wikis.delete', [out, no, no, no, no, no, 'ok', no, blocked, account, wiki], (core, actor, { wiki }) => core.wikis.delete(actor, wiki, { address: 'skerry', password: PASSWORD })],
+  ['wikis.keep', [out, no, no, no, no, no, 'ok', no, no, account, no], (core, actor, { wiki }) => core.wikis.keep(actor, wiki)],
+  ['operator.deleteWiki', OPERATORS, (core, actor, { wiki }) => core.operator.deleteWiki(actor, wiki, { reason: 'x', now: false })],
   ['operator.log', OPERATORS, (core, actor) => core.operator.log(actor, {})],
 ]
 

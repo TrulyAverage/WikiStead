@@ -31,7 +31,7 @@ for (const javaScript of [true, false]) {
     await page.getByRole('link', { name }).click()
     await expect(page.getByRole('heading', { name: 'Suspend this wiki' })).toBeVisible()
     if (javaScript) await checkScreen(page, 'operator-wiki')
-    await page.getByLabel('Reason').fill('Copied from elsewhere')
+    await page.getByLabel('Reason', { exact: true }).fill('Copied from elsewhere')
     await page.getByRole('button', { name: 'Suspend wiki' }).click()
     await expect(page.getByText('Reason: Copied from elsewhere')).toBeVisible()
     if (javaScript) await checkScreen(page, 'operator-wiki-suspended')

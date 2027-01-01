@@ -12,7 +12,7 @@
 <div class="screen stack">
   <h1>Delete your account</h1>
   {#if data.wikis.length > 0}
-    <p>You are the only owner of these wikis. Make someone else an owner on their members screen first:</p>
+    <p>You are the only owner of these wikis. Make someone else an owner on their members screen first, or delete the wiki under <a href="/-/account">your wikis</a>:</p>
     <ul>{#each data.wikis as wiki (wiki.url)}<li><a href={wiki.url}>{wiki.name}</a></li>{/each}</ul>
     <a class="button quiet" href="/-/account">Back to your account</a>
   {:else}

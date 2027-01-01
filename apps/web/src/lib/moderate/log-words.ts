@@ -93,6 +93,9 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   'reports-settled': ({ target: person, details }, target, about) => [
     `settled ${plural(details.reports, 'report')} about `, details.wiki ? `the wiki ${details.name} at ${details.wiki}` : person ? target : about, ...withReason(details.note),
   ],
+  'wiki-deleted': ({ details }) => [details.wiki ? `deleted the wiki ${details.name} at ${details.wiki}${details.now ? ' for good' : ''}` : 'deleted this wiki', ...withReason(details.reason)],
+  'wiki-kept': ({ details }) => [details.wiki ? `brought back the deleted wiki ${details.name} at ${details.wiki}` : 'brought this wiki back after it was deleted'],
+  'wiki-removed': ({ details }) => [`The deleted wiki ${details.name} at ${details.wiki} was removed for good`],
   'wiki-approved': ({ details }) => [`approved the wiki ${details.name} at ${details.wiki}`],
   'wiki-declined': ({ details }) => [`declined the wiki ${details.name} at ${details.wiki}`],
   'account-suspended': ({ details }, target) => ['suspended the account of ', target, ...withReason(details.reason)],

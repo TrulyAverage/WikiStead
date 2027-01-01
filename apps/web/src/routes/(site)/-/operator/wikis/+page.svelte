@@ -1,5 +1,6 @@
 <script lang="ts">
   import Day from '#lib/look/Day.svelte'
+  import Field from '#lib/look/Field.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import Suspend from '#lib/moderate/Suspend.svelte'
@@ -30,7 +31,17 @@
       <div><dt>Members</dt><dd>{wiki.members}</dd></div>
       <div><dt>Pages</dt><dd>{wiki.pages}</dd></div>
     </dl>
-    {#if wiki.suspended}
+    {#if wiki.deleted}
+      <Notice>
+        <p>{wiki.deleted.reason ? `Deleted by an operator. Reason: ${wiki.deleted.reason}` : 'Deleted by an owner.'} It is removed for good on <Day date={wiki.deleted.until} />.</p>
+        {#if wiki.deleted.reason}
+          <form method="post" action="?/keep&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
+            <input type="hidden" name="wiki" value={wiki.id}>
+            <button class="button">Bring the wiki back</button>
+          </form>
+        {/if}
+      </Notice>
+    {:else if wiki.suspended}
       <Notice>
         <p>Suspended since <Day date={wiki.suspended.at} />. Reason: {wiki.suspended.reason}</p>
         <form method="post" action="?/resume&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
@@ -41,10 +52,22 @@
     {:else if wiki.status === 'pending'}
       <p>This wiki waits for approval on the <a href="/-/operator">overview</a>.</p>
     {:else}
-      <Suspend what="wiki" id={wiki.id} action="?/suspend&address={encodeURIComponent(wiki.address)}" result={form}>
+      <Suspend what="wiki" id={wiki.id} action="?/suspend&address={encodeURIComponent(wiki.address)}" result={form?.action === 'suspend' ? form : null}>
         <p>Nobody can read or change the wiki while it is suspended, and its images do not load. Nothing is deleted. Members see the reason.</p>
       </Suspend>
     {/if}
+    {#if wiki.status !== 'restoring'}
+      <form class="narrow stack" method="post" action="?/delete&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
+        <h3>Delete this wiki</h3>
+        <p>It closes at once and is removed for good after 14 days. Until then only an operator can bring it back. Owners can export it in that time, unless you refuse that.</p>
+        <input type="hidden" name="wiki" value={wiki.id}>
+        <Field label="Reason for deleting it" name="reason" value={form?.action === 'delete' ? form.values?.reason : ''} result={form?.action === 'delete' ? form : null} required maxlength={300} />
+        <label class="now"><input type="checkbox" name="now"> Remove it for good right now. This cannot be undone.</label>
+        <button class="button">Delete wiki</button>
+      </form>
+    {/if}
+  {:else if form?.done?.now}
+    <Notice status><p>The wiki is removed.</p></Notice>
   {:else if data.address.trim()}
     <p>There is no wiki at this address.</p>
   {/if}
@@ -52,7 +75,8 @@
 
 <style>
   .find { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
-  label { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; max-width: 100%; font-weight: 650; }
+  .find label { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; max-width: 100%; font-weight: 650; }
+  .now { display: flex; gap: 10px; align-items: baseline; }
   .input { width: auto; max-width: 100%; font-weight: 400; }
   dl > div { display: flex; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); }
   dt { flex: 0 0 6rem; color: var(--faint); }

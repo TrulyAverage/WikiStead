@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from '$app/state'
+  import Day from '#lib/look/Day.svelte'
   import { submit } from '#lib/submit.ts'
 
   const error = $derived(page.error)
@@ -12,6 +13,8 @@
     : error?.code === 'private' ? 'This wiki is private'
     : error?.code === 'blocked' ? 'You are blocked on this wiki'
     : error?.code === 'wiki-suspended' ? 'This wiki is suspended'
+    : error?.code === 'wiki-deleted' ? 'This wiki was deleted'
+    : error?.code === 'wiki-restoring' ? 'This wiki is still being restored'
     : error?.code === 'wiki-pending' ? 'This wiki is waiting for approval'
     : error?.code === 'no-page' ? 'There is no page at this address yet'
     : page.status === 404 ? 'There is nothing at this address'
@@ -50,6 +53,19 @@
     <p>The people who run this installation check new wikis before they open. Come back later.</p>
   {:else if error?.code === 'wiki-suspended'}
     <p>{error.details?.reason ? `The people who run this website suspended it. Reason: ${error.details.reason}` : 'The people who run this website suspended it.'}</p>
+  {:else if error?.code === 'wiki-deleted'}
+    {#if error.details?.until}
+      <p>
+        {error.details.reason ? `The people who run this website deleted it. Reason: ${error.details.reason}` : 'One of its owners deleted it.'}
+        {' '}It is removed for good on <Day date={new Date(error.details.until as string)} />.
+        {#if !error.details.reason}Until then an owner can bring it back.{/if}
+      </p>
+      <a class="button quiet" href="{data.siteUrl}/-/account">Your wikis</a>
+    {:else}
+      <p>Nobody can read it any more.</p>
+    {/if}
+  {:else if error?.code === 'wiki-restoring'}
+    <p>Come back in a few minutes.</p>
   {:else if error?.code === 'blocked'}
     <p>{error.message}</p>
     <a class="button quiet" href="/-/report">Report this wiki</a>

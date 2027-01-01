@@ -76,7 +76,7 @@ describe('a suspended wiki', () => {
 
   test('is found by its address, and only by operators', async () => {
     expect(await core.operator.findWiki(olga, ' Skerry ')).toEqual({
-      id: place.wikiId, address: 'skerry', name: 'Skerry', status: 'active', suspended: null, createdBy: 'ana', createdAt: expect.any(Date), members: 2, pages: expect.any(Number), owners: ['ana'],
+      id: place.wikiId, address: 'skerry', name: 'Skerry', status: 'active', suspended: null, deleted: null, createdBy: 'ana', createdAt: expect.any(Date), members: 2, pages: expect.any(Number), owners: ['ana'],
     })
     for (const name of ['nothing', '\0']) await expect(core.operator.findWiki(olga, name)).rejects.toEqual(problem('no-wiki'))
     await expect(core.operator.suspendWiki(olga, place.wikiId, ' ')).rejects.toEqual(problem('invalid', { field: 'reason' }))

@@ -159,10 +159,10 @@ export async function enter(
 
 export const pending = () => new Problem('wiki-pending', 'This wiki is waiting for approval.')
 
-/** Writes down what someone did. Without a wiki, it concerns the installation. */
+/** Writes down what someone did. Without a wiki, it concerns the installation. Without an actor, it happened by itself. */
 export async function writeLog(
-  queries: Queries, entry: { wikiId: string | null; actor: Actor; action: LogAction; targetId?: string; details?: Record<string, unknown>; at: Date },
+  queries: Queries, entry: { wikiId: string | null; actor: Actor | null; action: LogAction; targetId?: string; details?: Record<string, unknown>; at: Date },
 ): Promise<void> {
   const { wikiId, actor, action, targetId, details, at } = entry
-  await queries.insert(moderationLog).values({ wikiId, actorId: actor.accountId, action, targetId, details, createdAt: at })
+  await queries.insert(moderationLog).values({ wikiId, actorId: actor?.accountId ?? null, action, targetId, details, createdAt: at })
 }

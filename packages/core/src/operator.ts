@@ -2,17 +2,17 @@ import { type Queries, schema } from '@wikistead/db'
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm'
 import { noWiki, notAllowed, requireOperator, writeLog } from './access.ts'
 import { onlyOwnerOf } from './accounts.ts'
-import type { Actor, Context } from './context.ts'
-import { discardFiles } from './file-removal.ts'
+import { type Actor, type Context, later } from './context.ts'
 import type { LogAction } from './log-actions.ts'
 import { type LogEntry, readLog } from './log.ts'
 import { checkLine } from './names.ts'
 import { invalid, Problem } from './problem.ts'
+import { DELETED_FOR, removeWiki } from './removal.ts'
 import type { createReports } from './reports.ts'
 import { authorOf } from './revise.ts'
-import type { Lettering, WikiStatus } from './wikis.ts'
+import { type Deletion, deletionOf, type Lettering, type WikiStatus } from './wikis.ts'
 
-const { accountAddresses, accounts, accountTokens, files, invitations, members, moderationLog, pages, sessions, wikis } = schema
+const { accountAddresses, accounts, accountTokens, invitations, members, moderationLog, pages, sessions, wikis } = schema
 
 export const FRONT_PAGE_SIZE = 10
 
@@ -27,6 +27,7 @@ export interface WikiCard {
   name: string
   status: WikiStatus
   suspended: Suspension | null
+  deleted: Deletion | null
   createdBy: string | null
   createdAt: Date
   members: number
@@ -95,10 +96,8 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
     async decline(actor: Actor | null, wikiId: string): Promise<void> {
       requireOperator(actor)
       await db.transaction(async (tx) => {
-        const [wiki] = await tx.select().from(wikis).where(eq(wikis.id, wikiId)).for('update')
-        if (wiki?.status !== 'pending') throw noWiki()
-        await discardFiles(context, tx, eq(files.wikiId, wikiId))
-        await tx.delete(wikis).where(eq(wikis.id, wikiId))
+        const wiki = await removeWiki(context, tx, wikiId, ({ status }) => status === 'pending')
+        if (!wiki) throw noWiki()
         await write(tx, actor!, 'wiki-declined', { details: named(wiki) })
       })
     },
@@ -111,7 +110,7 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
       const owners = await db.select({ username: accounts.username }).from(members).innerJoin(accounts, eq(accounts.id, members.accountId))
         .where(and(eq(members.wikiId, wiki.id), eq(members.role, 'owner'))).orderBy(asc(accounts.username)).limit(20)
       return {
-        id: wiki.id, address: wiki.address, name: wiki.name, status: wiki.status, suspended: suspensionOf(wiki), createdBy: creator?.username ?? null, createdAt: wiki.createdAt,
+        id: wiki.id, address: wiki.address, name: wiki.name, status: wiki.status, suspended: suspensionOf(wiki), deleted: deletionOf(wiki), createdBy: creator?.username ?? null, createdAt: wiki.createdAt,
         members: await db.$count(members, eq(members.wikiId, wiki.id)), pages: await db.$count(pages, and(eq(pages.wikiId, wiki.id), isNull(pages.deletedAt))), owners: owners.map(({ username }) => username),
       }
     },
@@ -137,6 +136,25 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
         if (!wiki) return
         await write(tx, person, 'wiki-resumed', { details: named(wiki) })
         await write(tx, person, 'wiki-resumed', { wikiId, details: { operator: true } })
+      })
+    },
+
+    /** Deletes a wiki as its owner could, or right away. Only an operator can take this back, for as long as there is time. */
+    async deleteWiki(actor: Actor | null, wikiId: string, { reason, now }: { reason: string; now: boolean }): Promise<void> {
+      const person = requireOperator(actor)
+      const text = checkLine('reason', reason, { min: 1, max: 300 })
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.select().from(wikis).where(eq(wikis.id, wikiId)).for('update')
+        if (!wiki || wiki.status === 'restoring') throw noWiki()
+        await write(tx, person, 'wiki-deleted', { details: { ...named(wiki), reason: text, now } })
+        if (now) {
+          await removeWiki(context, tx, wikiId)
+          return
+        }
+        await tx.update(wikis).set({
+          status: 'deleted', statusBefore: wiki.status === 'deleted' ? wiki.statusBefore : wiki.status, deletedReason: text, deleteAt: wiki.deleteAt ?? later(context, DELETED_FOR),
+        }).where(eq(wikis.id, wikiId))
+        await write(tx, person, 'wiki-deleted', { wikiId, details: { operator: true, reason: text } })
       })
     },
 
