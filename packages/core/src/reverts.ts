@@ -10,7 +10,7 @@ import { formatPageName, type PageName } from './page-names.ts'
 import { can } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { addressKey, type HistoryEntry, type PagePlan, type PageState, planPage, settleAddresses } from './revert-plan.ts'
-import { type Author, authorColumns, authorOf } from './revise.ts'
+import { type Author, authorColumns, authorFrom, authorOf } from './revise.ts'
 import { categoryOfChange, visibleChanges } from './waiting.ts'
 import { fillWords } from './search.ts'
 
@@ -317,7 +317,7 @@ export function createReverts(context: Context) {
   const undoer = alias(accounts, 'undoer')
   const reverter = alias(accounts, 'reverter')
   const select = (queries: Queries = db) => queries.select({
-    revert: reverts, person: authorColumns, by: { username: reverter.username, deletedAt: reverter.deletedAt }, undoneBy: { username: undoer.username, deletedAt: undoer.deletedAt },
+    revert: reverts, person: authorColumns, by: authorFrom(reverter), undoneBy: authorFrom(undoer),
   }).from(reverts).innerJoin(accounts, eq(accounts.id, reverts.targetId)).innerJoin(reverter, eq(reverter.id, reverts.actorId)).leftJoin(undoer, eq(undoer.id, reverts.undoneBy))
   const summary = ({ revert, person, by, undoneBy }: Awaited<ReturnType<typeof select>>[number]): RevertSummary => ({
     id: revert.id, accountId: revert.targetId, person: authorOf(person), by: authorOf(by), at: revert.createdAt, since: revert.since, until: revert.until,

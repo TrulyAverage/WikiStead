@@ -6,7 +6,7 @@ import { type Actor, type Context, DAY, later } from './context.ts'
 import { checkAddress, checkLine } from './names.ts'
 import { addStarterPages } from './pages.ts'
 import { type Action, ACTIONS, can, checkPermissions, type JoinPolicy, type MemberRole, type Permissions, PRESETS, type Role } from './permissions.ts'
-import { countAttempt, forgetAttempt } from './rate-limits.ts'
+import { countAttempt, forgetAttempt, type Limit } from './rate-limits.ts'
 import { DELETED_FOR } from './removal.ts'
 import { isNew } from './revise.ts'
 import { invalid, Problem } from './problem.ts'
@@ -106,46 +106,63 @@ async function requireOwner(queries: Queries, actor: Actor | null, wikiId: strin
   return entry
 }
 
+export const newWikis = (accountId: string) => `new-wikis:${accountId}`
+export const newWikiLimit = async (context: Context, accountId: string): Promise<Limit> => ({ key: newWikis(accountId), count: await isNew(context, accountId) ? 1 : 5, period: DAY })
+
+export function requireCreator({ singleWiki }: Context, actor: Actor | null): Actor {
+  const person = requireVerified(actor)
+  if (singleWiki && !person.operator) throw notAllowed('Only an operator can create the wiki.')
+  return person
+}
+
+/** Without subdomains the address is never seen, so nobody is asked for it. */
+export const newAddress = ({ singleWiki }: Context, address: string) => (singleWiki ? 'main' : checkAddress(address))
+
+const addressTaken = () => new Problem('address-taken', 'This address is taken. Choose another one.', { field: 'address' })
+
+/** Throws if there is no room for another wiki by this person, or the address is taken. */
+export async function requireRoom({ singleWiki, wikiLimit }: Context, queries: Queries, accountId: string, address: string): Promise<void> {
+  if (singleWiki) {
+    if ((await queries.select({ id: wikis.id }).from(wikis).limit(1)).length > 0) throw notAllowed('The wiki already exists.')
+    return
+  }
+  const [owned] = await queries.select({ count: count() }).from(members).where(and(eq(members.accountId, accountId), eq(members.role, 'owner')))
+  if (owned!.count >= wikiLimit) throw new Problem('wiki-limit', `You already own ${wikiLimit} wikis, which is the most one account may have here.`)
+  if ((await queries.select({ id: wikis.id }).from(wikis).where(eq(wikis.address, address))).length > 0) throw addressTaken()
+}
+
+/** Adds a wiki that belongs to this person. */
+export async function addWiki(context: Context, tx: Queries, { accountId }: Actor, values: Omit<typeof wikis.$inferInsert, 'createdBy' | 'createdAt'>): Promise<typeof wikis.$inferSelect> {
+  // Locked, so that several requests at once cannot get past the limit, and so that the account stays.
+  const [account] = await tx.select({ deletedAt: accounts.deletedAt, suspendedAt: accounts.suspendedAt }).from(accounts).where(eq(accounts.id, accountId)).for('no key update')
+  if (!account || account.deletedAt || account.suspendedAt) throw signedOut()
+  if (context.singleWiki) await tx.execute(sql`select pg_advisory_xact_lock(${ONLY_WIKI_LOCK})`)
+  await requireRoom(context, tx, accountId, values.address)
+  const [wiki] = await tx.insert(wikis).values({ ...values, createdBy: accountId, createdAt: context.now() }).onConflictDoNothing({ target: wikis.address }).returning()
+  if (!wiki) throw addressTaken()
+  await tx.insert(members).values({ wikiId: wiki.id, accountId, role: 'owner', joinedAt: context.now() })
+  return wiki
+}
+
 export function createWikis(context: Context) {
   const { db } = context
 
   return {
     async create(actor: Actor | null, input: { name: string; address: string; preset: keyof typeof PRESETS; license?: string }): Promise<WikiRef> {
-      const { accountId, operator } = requireVerified(actor)
-      if (context.singleWiki && !operator) throw notAllowed('Only an operator can create the wiki.')
+      const { accountId } = requireCreator(context, actor)
       const name = checkLine('name', input.name, { min: 1, max: 80 })
-      // Without subdomains the address is never seen, so nobody is asked for it.
-      const address = context.singleWiki ? 'main' : checkAddress(input.address)
+      const address = newAddress(context, input.address)
       if (!Object.hasOwn(PRESETS, input.preset)) throw invalid('preset', 'Choose who can take part.')
       const { joinPolicy, permissions } = PRESETS[input.preset]
       const contentLicense = checkLicense(input.license ?? LICENSES[0])
 
-      const limit = `new-wikis:${accountId}`
-      await countAttempt(context, { key: limit, count: await isNew(context, accountId) ? 1 : 5, period: DAY })
+      await countAttempt(context, await newWikiLimit(context, accountId))
       return db.transaction(async (tx) => {
-        // Locked, so that several requests at once cannot get past the limit, and so that the account stays.
-        const [account] = await tx.select({ deletedAt: accounts.deletedAt, suspendedAt: accounts.suspendedAt }).from(accounts).where(eq(accounts.id, accountId)).for('no key update')
-        if (!account || account.deletedAt || account.suspendedAt) throw signedOut()
-        if (context.singleWiki) {
-          await tx.execute(sql`select pg_advisory_xact_lock(${ONLY_WIKI_LOCK})`)
-          if ((await tx.select({ id: wikis.id }).from(wikis).limit(1)).length > 0) throw notAllowed('The wiki already exists.')
-        } else {
-          const [owned] = await tx.select({ count: count() }).from(members)
-            .where(and(eq(members.accountId, accountId), eq(members.role, 'owner')))
-          if (owned!.count >= context.wikiLimit) {
-            throw new Problem('wiki-limit', `You already own ${context.wikiLimit} wikis, which is the most one account may have here.`)
-          }
-        }
-        const [wiki] = await tx.insert(wikis).values({
-          address, name, contentLicense, joinPolicy, permissions, status: context.approveWikis && !operator ? 'pending' : 'active',
-          createdBy: accountId, createdAt: context.now(),
-        }).onConflictDoNothing({ target: wikis.address }).returning()
-        if (!wiki) throw new Problem('address-taken', 'This address is taken. Choose another one.', { field: 'address' })
-        await tx.insert(members).values({ wikiId: wiki.id, accountId, role: 'owner', joinedAt: context.now() })
+        const wiki = await addWiki(context, tx, actor!, { address, name, contentLicense, joinPolicy, permissions, status: context.approveWikis && !actor!.operator ? 'pending' : 'active' })
         await addStarterPages(context, tx, wiki.id, actor!)
         return refOf(wiki)
       }).catch(async (error) => {
-        await forgetAttempt(context, limit)
+        await forgetAttempt(context, newWikis(accountId))
         throw error
       })
     },
@@ -184,7 +201,7 @@ export function createWikis(context: Context) {
         .where(eq(members.accountId, requireActor(actor).accountId))
         .orderBy(asc(wikis.address))
       return rows
-        .map(({ permissions, blocked, deleteAt, deletedReason, ...wiki }) => ({ ...wiki, deleted: deletionOf({ ...wiki, deleteAt, deletedReason }), name: can(blocked === null ? wiki.role : 'visitor', 'view', permissions as Permissions) ? wiki.name : wiki.address }))
+        .map(({ permissions, blocked, deleteAt, deletedReason, ...wiki }) => ({ ...wiki, deleted: deletionOf({ ...wiki, deleteAt, deletedReason }), name: can(blocked === null ? wiki.role : 'visitor', 'view', permissions as Permissions) && wiki.name ? wiki.name : wiki.address }))
         .sort((a, b) => a.name.localeCompare(b.name, 'en'))
     },
 

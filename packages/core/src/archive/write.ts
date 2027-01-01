@@ -84,6 +84,7 @@ async function writeRows(context: TransferContext, tx: Queries, wikiId: string, 
 
   // People come last, because only now it is known who has to be there.
   for (const { id } of await tx.select({ id: members.accountId }).from(members).where(sql`${members.wikiId} = ${wikiId} and ${members.role} <> 'member'`)) person(id)
+  for (const { id } of await tx.select({ id: accounts.id }).from(accounts).where(sql`${accounts.importedInto} = ${wikiId} and ${accounts.importedRole} <> 'member'`).orderBy(accounts.username)) person(id)
   await zip.add('people.json', [pretty(await readPeople(tx, wikiId, people))])
   return images
 }
@@ -111,7 +112,7 @@ async function* readLog(tx: Queries, wikiId: string, personOrNone: (id: string |
   const rows = readRows<Row>(tx, ROWS, sql`
     select ${isoTime('l.created_at')} as at, l.action, l.actor_id as by, l.target_id as target, p.page, l.details
     from moderation_log l left join ${numbered(wikiId)} p on p.id::text = l.details->>'pageId' where l.wiki_id = ${wikiId} order by l.created_at, l.id`)
-  for await (const { at, action, by, target, page, details: { operator, pageId, revertId: _, ...details } } of rows) {
+  for await (const { at, action, by, target, page, details: { operator, pageId, revertId: _, imported: __, ...details } } of rows) {
     yield { at, action, by: operator === true ? 'operator' : personOrNone(by), target: personOrNone(target), page: page ?? (pageId === undefined ? null : 'removed'), details }
   }
 }

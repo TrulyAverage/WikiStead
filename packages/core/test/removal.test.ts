@@ -82,7 +82,7 @@ describe('deleting an account', () => {
     await world.core.cleanUp()
     const { revisions } = await world.core.history.list(null, id)
     const [third, second, first] = revisions.map(({ author }) => author)
-    expect(first).toEqual({ name: 'Deleted account', username: expect.stringMatching(/^deleted-[a-z0-9]{8}$/), deleted: true })
+    expect(first).toEqual({ name: 'Deleted account', username: expect.stringMatching(/^deleted-[a-z0-9]{8}$/), deleted: true, imported: false })
     expect(second).toEqual(first)
     expect(third!.username).not.toBe(first!.username)
     const { changes } = await world.core.history.changes(null, wikiId, { person: first!.username })

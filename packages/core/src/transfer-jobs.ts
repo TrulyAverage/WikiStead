@@ -1,11 +1,16 @@
 import { mkdtemp, rm, stat, statfs } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { schema } from '@wikistead/db'
+import { type Queries, schema } from '@wikistead/db'
 import { and, eq, sql } from 'drizzle-orm'
+import { runRestore } from './archive/restore.ts'
 import { writeArchive } from './archive/write.ts'
 import { DAY, later, MINUTE, SECOND, type TransferContext } from './context.ts'
+import { discardPaths } from './file-removal.ts'
 import { describe, Problem } from './problem.ts'
+import { forgetAttempt } from './rate-limits.ts'
+import { removeWiki } from './removal.ts'
+import { newWikis } from './wikis.ts'
 
 const { fileRemovals, transfers } = schema
 
@@ -42,10 +47,18 @@ export interface Job {
   signal: AbortSignal
   progress(done: number, total: number): void
   room(): Promise<number>
+  /** Runs a transaction that fails if another worker has taken over or this one has to stop. */
+  guarded<Result>(run: (tx: Queries) => Promise<Result>): Promise<Result>
+}
+
+/** What came out. `settle` runs together with the last step, so that both happen or neither. */
+export interface Outcome {
+  change: Partial<TransferRow>
+  settle?(tx: Queries): Promise<Partial<TransferRow>>
 }
 
 /** Stores an archive. Returns what is known about it then. */
-async function runExport({ context, row, folder, signal, progress, room }: Job): Promise<Partial<TransferRow>> {
+async function runExport({ context, row, folder, signal, progress, room }: Job): Promise<Outcome> {
   const { db, files } = context
   const [size] = await db.execute<{ bytes: string }>(sql`select
     (select coalesce(sum(bytes), 0) from (select distinct path, bytes from file_versions where wiki_id = ${row.wikiId}) as images)
@@ -58,7 +71,7 @@ async function runExport({ context, row, folder, signal, progress, room }: Job):
   // Listed for removal first, so that nothing stays behind if this ends before the archive is known.
   await db.insert(fileRemovals).values({ path, dueAt: later(context, DAY) }).onConflictDoUpdate({ target: fileRemovals.path, set: { dueAt: later(context, DAY) } })
   await files.writeFile(path, file)
-  return { path, bytes: (await stat(file)).size, expiresAt: later(context, KEPT) }
+  return { change: { path, bytes: (await stat(file)).size, expiresAt: later(context, KEPT) } }
 }
 
 /** Takes the next transfer from the queue and does it. Returns null if there is none, or if it is not finished yet. */
@@ -68,16 +81,21 @@ export async function runNext(context: TransferContext, { signal, everySeconds =
   if (!row) return null
   /** Applies only as long as no other worker has taken over. */
   const isMine = and(eq(transfers.id, row.id), eq(transfers.status, 'running'), eq(transfers.attempts, row.attempts))
-  const finish = async (change: Partial<TransferRow>): Promise<Finished | null> => {
+  const finish = async ({ change, settle }: Outcome): Promise<Finished | null> => {
     const status = change.status === 'failed' ? 'failed' : 'ready'
     return db.transaction(async (tx) => {
       const changed = await tx.update(transfers).set({ status, finishedAt: context.now(), ...change }).where(isMine).returning({ id: transfers.id })
       if (changed.length === 0) return null
       if (change.path) await tx.delete(fileRemovals).where(eq(fileRemovals.path, change.path))
+      if (row.kind === 'restore') {
+        if (row.path) await discardPaths(context, tx, [row.path])
+        const more = status === 'ready' ? await settle?.(tx) : await undoRestore(context, tx, row)
+        await tx.update(transfers).set({ path: null, ...more }).where(eq(transfers.id, row.id))
+      }
       return { id: row.id, kind: row.kind, status }
     })
   }
-  if (row.attempts > MOST_ATTEMPTS) return finish({ status: 'failed', problem: unexpected(), attempts: MOST_ATTEMPTS })
+  if (row.attempts > MOST_ATTEMPTS) return finish({ change: { status: 'failed', problem: unexpected(), attempts: MOST_ATTEMPTS } })
 
   const lost = new AbortController()
   let count = { done: 0, total: 0 }
@@ -88,9 +106,16 @@ export async function runNext(context: TransferContext, { signal, everySeconds =
   const stop = AbortSignal.any([lost.signal, ...(signal ? [signal] : [])])
   const folder = await mkdtemp(join(tmpdir(), 'wikistead-transfer-'))
   try {
-    const result = await untilStopped(stop, runExport({ context, row, folder, signal: stop, room, progress: (done, total) => { count = { done, total } } }))
+    const guarded: Job['guarded'] = (run) => db.transaction(async (tx) => {
+      const held = await tx.select({ id: transfers.id }).from(transfers).where(isMine).for('share')
+      if (held.length === 0) lost.abort()
+      stop.throwIfAborted()
+      return run(tx)
+    })
+    const job: Job = { context, row, folder, signal: stop, room, guarded, progress: (done, total) => { count = { done, total } } }
+    const { change, settle } = await untilStopped(stop, row.kind === 'export' ? runExport(job) : runRestore(job))
     clearInterval(watch)
-    return await finish({ ...count, ...result })
+    return await finish({ change: { ...count, ...change }, settle })
   } catch (error) {
     clearInterval(watch)
     if (lost.signal.aborted) return null
@@ -100,15 +125,22 @@ export async function runNext(context: TransferContext, { signal, everySeconds =
     }
     if (error instanceof Problem) {
       const { code, message, details } = error
-      return finish({ status: 'failed', problem: { code, message, details } })
+      return finish({ change: { status: 'failed', problem: { code, message, details } } })
     }
     console.error(`Transfer ${row.id} failed:`, describe(error))
     // It stays as it is otherwise. The next attempt begins once this one counts as abandoned.
-    return row.attempts < MOST_ATTEMPTS ? null : finish({ status: 'failed', problem: unexpected() })
+    return row.attempts < MOST_ATTEMPTS ? null : finish({ change: { status: 'failed', problem: unexpected() } })
   } finally {
     clearInterval(watch)
     await rm(folder, { recursive: true, force: true })
   }
+}
+
+/** Takes back everything a restore has done. The person can then try again with the same address. */
+async function undoRestore(context: TransferContext, tx: Queries, { wikiId, accountId }: TransferRow): Promise<Partial<TransferRow>> {
+  if (wikiId) await removeWiki(context, tx, wikiId, ({ status }) => status === 'restoring')
+  if (accountId) await forgetAttempt({ ...context, db: tx as TransferContext['db'] }, newWikis(accountId))
+  return {}
 }
 
 async function claim({ db, now }: TransferContext): Promise<TransferRow | null> {

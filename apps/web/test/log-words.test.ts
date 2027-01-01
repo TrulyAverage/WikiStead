@@ -4,9 +4,9 @@ import { inWords, type Piece } from '../src/lib/moderate/log-words.ts'
 
 const at = new Date('2026-03-01T12:00:00Z')
 const plain = (piece: Piece) => (typeof piece === 'string' ? piece : 'href' in piece ? piece.text : piece.name)
-const fen = { name: 'fen', username: 'fen', deleted: false }
+const fen = { name: 'fen', username: 'fen', deleted: false, imported: false }
 const say = (action: LogAction, details: LogEntry['details'] = {}, more: Partial<LogEntry> = {}) =>
-  inWords({ id: '1', at, actor: { name: 'mara', username: 'mara', deleted: false }, action, target: fen, details, page: null, hidden: false, ...more }).sentence.map(plain).join('')
+  inWords({ id: '1', at, actor: { name: 'mara', username: 'mara', deleted: false, imported: false }, action, target: fen, details, page: null, hidden: false, imported: false, ...more }).sentence.map(plain).join('')
 
 test('every action has a sentence, also for a page the reader may not open', () => {
   for (const action of Object.keys(LOG_ACTIONS) as LogAction[]) {
@@ -30,6 +30,30 @@ test('entries read as sentences', () => {
 })
 
 test('changed settings are listed', () => {
-  const { more } = inWords({ id: '1', at, actor: null, action: 'settings', target: null, details: { name: ['A', 'B'], edit: ['member', 'admin'], description: ['', 'x'] }, page: null, hidden: false })
+  const { more } = inWords({ id: '1', at, actor: null, action: 'settings', target: null, details: { name: ['A', 'B'], edit: ['member', 'admin'], description: ['', 'x'] }, page: null, hidden: false, imported: false })
   expect(more).toEqual(['Name: A, now B', 'Edit pages: Members, now Admins and owners', 'Description: empty, now x'])
+})
+
+test('restoring a wiki and removing a name are told in full', () => {
+  expect(say('restored', { from: 'https://skerry.example/', exported: '2026-02-03T04:05:06.000Z' })).toBe('restored this wiki from an archive of https://skerry.example/ made on 3 February 2026')
+  expect(say('author-forgotten', {}, { target: { ...fen, name: 'Former author', imported: true } })).toBe('removed the name of an author, who is now shown as Former author')
+})
+
+test('a revert from an archive leads nowhere', () => {
+  const pieces = (details: LogEntry['details']) => inWords({ id: '1', at, actor: null, action: 'reverted', target: fen, details, page: null, hidden: false, imported: true }).sentence
+  expect(pieces({})[0]).toBe('reverted the changes')
+  expect(pieces({ revertId: 'x' })[0]).toEqual({ text: 'reverted the changes', href: '/-/revert/done/x' })
+})
+
+test('whatever an archive says in its log, the log can be read', () => {
+  const odd: unknown[] = [null, 7, true, 'constructor', '__proto__', [], ['toString', 'valueOf'], {}, { toString: 1, valueOf: 2 }]
+  const keys = ['from', 'to', 'until', 'content', 'summary', 'reason', 'number', 'revisions', 'kind', 'page', 'image', 'before', 'after', 'changes', 'reports', 'wiki', 'name', 'exported', 'category', 'address', 'edit', 'constructor']
+  for (const action of [...Object.keys(LOG_ACTIONS), 'constructor', 'unheard-of'] as LogAction[]) {
+    for (const value of odd) {
+      const words = inWords({ id: '1', at, actor: null, action, target: null, details: Object.fromEntries(keys.map((key) => [key, value])) as LogEntry['details'], page: null, hidden: false, imported: true })
+      const text = [...words.sentence.map(plain), ...words.more].join(' ')
+      expect(text, `${action} ${JSON.stringify(value)}`).not.toMatch(/function|native code|Invalid Date/)
+      expect(words.sentence.length).toBeGreaterThan(0)
+    }
+  }
 })

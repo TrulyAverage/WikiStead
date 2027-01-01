@@ -2,7 +2,7 @@ import { type Queries, schema } from '@wikistead/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { enter } from './access.ts'
 import { searchableText } from './content.ts'
-import { type Actor, type Context, MINUTE } from './context.ts'
+import { type Actor, type Context, MINUTE, type TransferContext } from './context.ts'
 import { categoryOfPage, visiblePages } from './page-access.ts'
 import type { PageRef } from './pages.ts'
 import { countAttempt, networkOf } from './rate-limits.ts'
@@ -40,7 +40,7 @@ export async function saveWords(queries: Queries, pageId: string, contentId: str
 }
 
 /** Prepares pages whose words are missing or out of date, on one wiki or on all. */
-export async function fillWords(context: Context, wikiId?: string): Promise<void> {
+export async function fillWords(context: TransferContext, wikiId?: string): Promise<void> {
   let after = '00000000-0000-0000-0000-000000000000'
   while (true) {
     const rows = await context.db.select({ id: pages.id, contentId: pages.contentId, title: pageContents.title, tags: pageContents.tags, document: pageContents.document }).from(pages)

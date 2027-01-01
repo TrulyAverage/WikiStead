@@ -47,7 +47,7 @@
   </section>
 {/each}
 
-{#snippet approval(moderator: Person | null)}{#if moderator}<span class="faint">, approved by {moderator.name}</span>{/if}{/snippet}
+{#snippet approval(moderator: Person | null)}{#if moderator}<span class="faint">, approved by <bdi>{moderator.name}</bdi></span>{/if}{/snippet}
 
 <style>
   section { margin-top: 36px; }

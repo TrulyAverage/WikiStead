@@ -1,7 +1,7 @@
 import { type Queries, schema } from '@wikistead/db'
 import { and, eq, isNotNull, lte } from 'drizzle-orm'
 import { type WikiRow, writeLog } from './access.ts'
-import { type Context, DAY } from './context.ts'
+import { type Context, DAY, type TransferContext } from './context.ts'
 import { discardFiles } from './file-removal.ts'
 import { describe } from './problem.ts'
 import { discardExports } from './transfers.ts'
@@ -16,7 +16,7 @@ export const DELETED_FOR = 14 * DAY
  * Removes a wiki for good, with everything that belongs to it. Stored data is only listed here. It goes once the
  * transaction is through, so that nothing is lost if that fails. Returns null if the wiki is gone or `which` says no.
  */
-export async function removeWiki(context: Context, tx: Queries, wikiId: string, which: (wiki: WikiRow) => boolean = () => true): Promise<WikiRow | null> {
+export async function removeWiki(context: TransferContext, tx: Queries, wikiId: string, which: (wiki: WikiRow) => boolean = () => true): Promise<WikiRow | null> {
   const [wiki] = await tx.select().from(wikis).where(eq(wikis.id, wikiId)).for('update') as WikiRow[]
   if (!wiki || !which(wiki)) return null
   await discardFiles(context, tx, eq(files.wikiId, wikiId))

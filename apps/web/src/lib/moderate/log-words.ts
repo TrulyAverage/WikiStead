@@ -1,4 +1,4 @@
-import type { Action, Author, LogAction, LogEntry, MemberRole, Role } from '@wikistead/core'
+import type { Action, Author, LogAction, LogEntry } from '@wikistead/core'
 import { parsePageName } from '@wikistead/core/page-names'
 import { LICENSE_NAMES } from '#lib/licenses.ts'
 import { nameOf } from '#lib/page-path.ts'
@@ -15,6 +15,9 @@ export interface Words {
 
 type Details = Record<string, any>
 
+/** Looks something up by a name that may come from an archive, and so may be anything. */
+const pick = <Value>(table: Record<string, Value>, key: unknown): Value | undefined => (typeof key === 'string' && Object.hasOwn(table, key) ? table[key] : undefined)
+
 const DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
 const DAY = 86_400_000
 
@@ -27,8 +30,8 @@ export function lengthOf(until: unknown, at: Date): string {
 
 const plural = (count: unknown, one: string, many = `${one}s`) => `${Number(count).toLocaleString('en-GB')} ${count === 1 ? one : many}`
 const withReason = (reason: unknown): string[] => (reason ? [`: ${reason}`] : [])
-const role = (name: unknown) => (ROLE_NAMES[name as MemberRole] ?? String(name)).toLowerCase()
-const audience = (name: unknown) => (name === undefined || name === null ? 'the usual people' : AUDIENCES[name as Role] ?? String(name))
+const role = (name: unknown) => (pick(ROLE_NAMES, name) ?? String(name)).toLowerCase()
+const audience = (name: unknown) => (name === undefined || name === null ? 'the usual people' : pick(AUDIENCES, name) ?? String(name))
 
 /** The page or image an entry is about. */
 function subject({ hidden, page, details }: LogEntry): Piece {
@@ -52,13 +55,16 @@ function rights(before: Details = {}, after: Details = {}): string[] {
 const SETTINGS: Record<string, string> = { name: 'Name', description: 'Description', lettering: 'Style of the name', license: 'License', joinPolicy: 'How people join', approvals: 'Approved changes before newcomers no longer wait' }
 const JOINING: Record<string, string> = { automatic: 'by themselves', request: 'by asking', invitation: 'by invitation' }
 function setting(key: string, value: unknown): string {
-  if (key === 'license') return LICENSE_NAMES[value as keyof typeof LICENSE_NAMES]?.name ?? String(value)
-  if (key === 'joinPolicy') return JOINING[String(value)] ?? String(value)
-  if (key in ACTION_NAMES) return audience(value)
+  if (key === 'license') return pick(LICENSE_NAMES, value)?.name ?? String(value)
+  if (key === 'joinPolicy') return pick(JOINING, value) ?? String(value)
+  if (Object.hasOwn(ACTION_NAMES, key)) return audience(value)
   return value === '' ? 'empty' : String(value)
 }
 
 const CHANGES: Record<string, string> = { create: 'the new page ', edit: 'an edit to ', rename: 'a new address for ', upload: 'the image ', replace: 'a new version of ' }
+
+/** A revert from before the wiki was restored from an archive cannot be opened. */
+const revert = ({ revertId }: LogEntry['details'], text: string): Piece => (revertId === undefined ? text : { text, href: `/-/revert/done/${revertId}` })
 
 /** What each action says after the name of whoever did it. */
 const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece) => Piece[]> = {
@@ -83,11 +89,11 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   settings: () => ['changed the settings'],
   'wiki-suspended': ({ details }) => [details.wiki ? `suspended the wiki ${details.name} at ${details.wiki}` : 'suspended this wiki', ...withReason(details.reason)],
   'wiki-resumed': ({ details }) => [details.wiki ? `lifted the suspension of the wiki ${details.name} at ${details.wiki}` : 'lifted the suspension of this wiki'],
-  approved: ({ hidden, details }, target, about) => ['approved ', hidden ? 'work on ' : CHANGES[details.kind as string] ?? '', about, ' by ', target],
-  declined: ({ hidden, details }, target, about) => ['declined ', hidden ? 'work on ' : CHANGES[details.kind as string] ?? '', about, ' by ', target, ...withReason(details.reason)],
+  approved: ({ hidden, details }, target, about) => ['approved ', hidden ? 'work on ' : pick(CHANGES, details.kind) ?? '', about, ' by ', target],
+  declined: ({ hidden, details }, target, about) => ['declined ', hidden ? 'work on ' : pick(CHANGES, details.kind) ?? '', about, ' by ', target, ...withReason(details.reason)],
   'declined-all': ({ details }, target) => [`declined ${plural(details.changes, 'waiting change')} by `, target, ...withReason(details.reason)],
-  reverted: ({ details }, target) => [{ text: 'reverted the changes', href: `/-/revert/done/${details.revertId}` }, ' by ', target],
-  'revert-undone': ({ details }, target) => [{ text: 'undid a revert', href: `/-/revert/done/${details.revertId}` }, ' of changes by ', target],
+  reverted: ({ details }, target) => [revert(details, 'reverted the changes'), ' by ', target],
+  'revert-undone': ({ details }, target) => [revert(details, 'undid a revert'), ' of changes by ', target],
   blocked: ({ details, at }, target) => ['blocked ', target, ` ${lengthOf(details.until, at)}`, ...withReason(details.reason)],
   unblocked: (_, target) => ['lifted the block of ', target],
   'reports-settled': ({ target: person, details }, target, about) => [
@@ -96,6 +102,8 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   'wiki-deleted': ({ details }) => [details.wiki ? `deleted the wiki ${details.name} at ${details.wiki}${details.now ? ' for good' : ''}` : 'deleted this wiki', ...withReason(details.reason)],
   'wiki-kept': ({ details }) => [details.wiki ? `brought back the deleted wiki ${details.name} at ${details.wiki}` : 'brought this wiki back after it was deleted'],
   'wiki-removed': ({ details }) => [`The deleted wiki ${details.name} at ${details.wiki} was removed for good`],
+  restored: ({ details }) => [`restored this wiki from an archive of ${details.from} made on ${DATE.format(new Date(String(details.exported)))}`],
+  'author-forgotten': (_, target) => ['removed the name of an author, who is now shown as ', target],
   'export-refused': ({ details }) => [`refused exports of the wiki ${details.name} at ${details.wiki}`, ...withReason(details.reason)],
   'export-allowed': ({ details }) => [`allowed exports of the wiki ${details.name} at ${details.wiki} again`],
   'wiki-approved': ({ details }) => [`approved the wiki ${details.name} at ${details.wiki}`],
@@ -104,13 +112,22 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   'account-resumed': (_, target) => ['lifted the suspension of ', target],
 }
 
+/** An archive can have been changed by anyone. An entry that makes no sense must not hide the others. */
 export function inWords(entry: LogEntry): Words {
+  try {
+    return describe(entry)
+  } catch {
+    return { sentence: ['did something that cannot be shown'], more: [] }
+  }
+}
+
+function describe(entry: LogEntry): Words {
   const { action, details, hidden } = entry
   const sentence = SENTENCES[action](entry, entry.target ?? 'someone', subject(entry)).filter((piece) => piece !== '')
   if (hidden) return { sentence, more: [] }
   if (action === 'page-access' || action === 'category-access') return { sentence, more: rights(details.before as Details, details.after as Details) }
   if (action === 'settings') {
-    return { sentence, more: Object.entries(details as Record<string, [unknown, unknown]>).map(([key, [before, after]]) => `${SETTINGS[key] ?? ACTION_NAMES[key as Action]?.label ?? key}: ${setting(key, before)}, now ${setting(key, after)}`) }
+    return { sentence, more: Object.entries(details as Record<string, [unknown, unknown]>).map(([key, [before, after]]) => `${pick(SETTINGS, key) ?? pick(ACTION_NAMES, key)?.label ?? key}: ${setting(key, before)}, now ${setting(key, after)}`) }
   }
   return { sentence, more: [] }
 }

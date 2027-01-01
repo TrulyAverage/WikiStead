@@ -10,6 +10,7 @@ export interface WorkerSettings {
   singleWiki: boolean
   uploadLimit: number
   wikiStorage: number
+  approveWikis: boolean
   /** Addresses cannot be handed to a thread, so the one of an S3 service is a text here. */
   files: { kind: 'disk'; folder: string } | (Omit<Extract<StoreOptions, { kind: 's3' }>, 'endpoint'> & { endpoint: string })
 }

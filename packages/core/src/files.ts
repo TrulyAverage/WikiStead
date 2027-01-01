@@ -13,7 +13,7 @@ import { categoryOfPage, enterPage, pagesOpenFor } from './page-access.ts'
 import type { PageName } from './page-names.ts'
 import { can, type Overrides, type Permissions, type Role } from './permissions.ts'
 import { Problem, violatedConstraint } from './problem.ts'
-import { type Author, authorColumns, authorOf, countChange } from './revise.ts'
+import { type Author, type AuthorRow, authorColumns, authorOf, countChange } from './revise.ts'
 import { requireStanding, waits } from './standing.ts'
 import { bytesWaiting, categoryOfChange, submitImage, visibleChanges, waitingImage } from './waiting.ts'
 
@@ -67,7 +67,7 @@ type VersionRow = typeof fileVersions.$inferSelect
 interface Joined {
   file: FileRow
   version: VersionRow
-  author: { username: string; deletedAt: Date | null }
+  author: AuthorRow
   page: { id: string; category: string; name: string; overrides: Record<string, string>; deletedAt: Date | null } | null
   category: Record<string, string> | null
 }

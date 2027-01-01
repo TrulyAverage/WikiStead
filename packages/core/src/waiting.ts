@@ -5,7 +5,7 @@ import {
   applyCreate, applyEdit, applyImage, applyRename, changeAs, conflict, join, mayCreate, mayMove, type Origin, pageAt, pageExists, plain, same, sameAddress, takeAddress, viewersAfter,
 } from './apply.ts'
 import { checkContent, imageName, imagesOf } from './content.ts'
-import { type Actor, type Context, DAY, later } from './context.ts'
+import { type Actor, type Context, DAY, later, type TransferContext } from './context.ts'
 import type { FileAddresses } from './file-addresses.ts'
 import { copyPath, discardPaths } from './file-removal.ts'
 import type { Heavy } from './heavy.ts'
@@ -15,7 +15,7 @@ import { formatPageName, type PageName } from './page-names.ts'
 import type { PageRef } from './pages.ts'
 import { type Action, can, type Role } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
-import { type Author, authorColumns, authorOf, findRevision, readContent } from './revise.ts'
+import { type Author, type AuthorRow, authorColumns, authorOf, findRevision, readContent } from './revise.ts'
 import type { Comparison, Content, Merge, MergePart } from './versions.ts'
 
 const { accounts, categories, files, fileVersions, pageContents, pages, waitingChanges, wikis } = schema
@@ -280,12 +280,12 @@ export async function submitImage(
   return put(context, tx, before ?? null, { ...image, kind: image.fileId ? 'replace' : 'upload' })
 }
 
-async function discardData(context: Context, tx: Queries, rows: Pick<WaitingRow, 'file'>[]): Promise<void> {
+async function discardData(context: TransferContext, tx: Queries, rows: Pick<WaitingRow, 'file'>[]): Promise<void> {
   await discardPaths(context, tx, rows.flatMap(({ file }) => (file ? [file.path, copyPath(file.path)] : [])))
 }
 
 /** Deletes changes and hands the data of their images over for removal. */
-export async function discardChanges(context: Context, tx: Queries, which: SQL): Promise<void> {
+export async function discardChanges(context: TransferContext, tx: Queries, which: SQL): Promise<void> {
   await discardData(context, tx, await tx.delete(waitingChanges).where(which).returning({ file: waitingChanges.file }))
 }
 
@@ -295,7 +295,7 @@ export const forgetDeclined = (context: Context) => context.db.transaction((tx) 
 
 interface Joined {
   change: WaitingRow
-  author: { username: string; deletedAt: Date | null }
+  author: AuthorRow
   page: { id: string; category: string; name: string } | null
   title: string | null
 }

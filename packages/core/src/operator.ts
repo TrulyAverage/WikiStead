@@ -233,7 +233,7 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
       requireOperator(actor)
       const { rows, next } = await readLog(db, isNull(moderationLog.wikiId), before)
       return { next, entries: rows.map(({ log, actor, target }) => ({
-        id: log.id, at: log.createdAt, action: log.action as LogAction, actor: actor && authorOf(actor), target: target && authorOf(target), details: log.details, page: null, hidden: false,
+        id: log.id, at: log.createdAt, action: log.action as LogAction, actor: actor && authorOf(actor), target: target && authorOf(target), details: log.details, page: null, hidden: false, imported: false,
       })) }
     },
 

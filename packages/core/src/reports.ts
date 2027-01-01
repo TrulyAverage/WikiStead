@@ -12,7 +12,7 @@ import type { createPeople } from './people.ts'
 import { can } from './permissions.ts'
 import { Problem } from './problem.ts'
 import { countAttempt, networkOf } from './rate-limits.ts'
-import { type Author, authorColumns, authorOf } from './revise.ts'
+import { type Author, type AuthorRow, authorColumns, authorFrom, authorOf } from './revise.ts'
 
 const { accounts, categories, files, pageContents, pages, reports, wikis } = schema
 
@@ -78,7 +78,7 @@ export function createReports(context: Context, profiles: ReturnType<typeof crea
     const last = shown.at(-1)
     const groups = await Promise.all(shown.map(async (part): Promise<ReportGroup[]> => {
       const rows = await db.select({
-        report: reports, by: authorColumns, page: pages, title: pageContents.title, file: files, person: { username: people.username, deletedAt: people.deletedAt },
+        report: reports, by: authorColumns, page: pages, title: pageContents.title, file: files, person: authorFrom(people),
         wiki: { name: wikis.name, address: wikis.address }, settler: settlers.username,
       }).from(reports)
         .innerJoin(wikis, eq(wikis.id, reports.wikiId))
@@ -181,11 +181,11 @@ export function createReports(context: Context, profiles: ReturnType<typeof crea
 
 function aboutOf(row: {
   report: typeof reports.$inferSelect; page: typeof pages.$inferSelect | null; title: string | null; file: typeof files.$inferSelect | null
-  person: { username: string; deletedAt: Date | null } | null; wiki: { name: string; address: string }
+  person: AuthorRow | null; wiki: { name: string; address: string }
 }): ReportGroup['about'] {
   const { report, page, title, file, person, wiki } = row
   if (report.pageId) return { kind: 'page', id: report.pageId, name: title!, address: formatPageName(page!), deleted: page!.deletedAt !== null }
   if (report.fileId) return { kind: 'file', id: report.fileId, name: file!.name, address: file!.name, deleted: file!.deletedAt !== null }
-  if (report.personId) return { kind: 'person', id: report.personId, name: authorOf(person!).name, address: person!.username, deleted: person!.deletedAt !== null }
+  if (report.personId) return { kind: 'person', id: report.personId, name: authorOf(person!).name, address: person!.username, deleted: authorOf(person!).deleted }
   return { kind: 'wiki', id: report.wikiId, ...wiki, deleted: false }
 }

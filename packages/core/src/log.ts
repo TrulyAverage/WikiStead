@@ -8,7 +8,7 @@ import { LOG_ACTIONS, type LogAction, type LogGroup } from './log-actions.ts'
 import { categoryOfPage, pagesOpenFor } from './page-access.ts'
 import { parsePageName } from './page-names.ts'
 import { can, type Overrides } from './permissions.ts'
-import { type Author, authorColumns, authorOf } from './revise.ts'
+import { type Author, authorColumns, authorFrom, authorOf } from './revise.ts'
 
 const { accounts, categories, moderationLog, pages } = schema
 
@@ -26,6 +26,8 @@ export interface LogEntry {
   page: 'open' | 'deleted' | null
   /** An entry about a page the reader may not open. It has no details. */
   hidden: boolean
+  /** Whether it happened before the wiki was restored here from an archive. */
+  imported: boolean
 }
 
 export interface LogFilter {
@@ -39,7 +41,7 @@ const targets = alias(accounts, 'target')
 
 /** One part of a log, the latest first. */
 export async function readLog(queries: Queries, which: SQL, before: string | undefined) {
-  const rows = await queries.select({ log: moderationLog, actor: authorColumns, target: { username: targets.username, deletedAt: targets.deletedAt } }).from(moderationLog)
+  const rows = await queries.select({ log: moderationLog, actor: authorColumns, target: authorFrom(targets) }).from(moderationLog)
     .leftJoin(accounts, eq(accounts.id, moderationLog.actorId)).leftJoin(targets, eq(targets.id, moderationLog.targetId))
     .where(and(which, olderThan(moderationLog.createdAt, moderationLog.id, before)))
     .orderBy(desc(sql`date_trunc('milliseconds', ${moderationLog.createdAt})`), desc(moderationLog.id)).limit(PART + 1)
@@ -86,10 +88,10 @@ export function createLog({ db }: Context) {
 
       return {
         entries: rows.map(({ log, actor, target }) => {
-          const { operator, ...details } = log.details
+          const { operator, imported, ...details } = log.details
           const hidden = !mayName(log.action, details)
           return {
-            id: log.id, at: log.createdAt, action: log.action as LogAction, target: target && authorOf(target), hidden,
+            id: log.id, at: log.createdAt, action: log.action as LogAction, target: target && authorOf(target), hidden, imported: imported === true,
             actor: operator === true ? 'operator' : actor && authorOf(actor),
             details: hidden ? {} : details, page: hidden ? null : open.get(String(details.pageId)) ?? null,
           }

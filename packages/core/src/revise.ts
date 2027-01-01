@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { and, eq, sql } from 'drizzle-orm'
+import { and, type Column, eq, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Actor, Context } from './context.ts'
 import type { PageRow } from './page-access.ts'
@@ -24,13 +24,20 @@ export interface Author {
   /** Tells people apart, also those whose accounts are deleted. */
   username: string
   deleted: boolean
+  /** Whether they wrote this somewhere else and came here with an archive. They have no account here. */
+  imported: boolean
 }
-export const authorColumns = { username: accounts.username, deletedAt: accounts.deletedAt }
+/** What has to be read from an account to name its owner. */
+export const authorFrom = <Table extends Record<keyof AuthorRow, Column>>({ username, deletedAt, importedInto, importedName }: Table): Pick<Table, keyof AuthorRow> => ({ username, deletedAt, importedInto, importedName })
+export const authorColumns = authorFrom(accounts)
+export type AuthorRow = Pick<typeof accounts.$inferSelect, 'username' | 'deletedAt' | 'importedInto' | 'importedName'>
 /** For joining the moderator who approved something. */
 export const approvers = alias(accounts, 'approver')
-export const approverColumns = { username: approvers.username, deletedAt: approvers.deletedAt }
-export const authorOf = ({ username, deletedAt }: { username: string; deletedAt: Date | null }): Author =>
-  ({ name: deletedAt ? 'Deleted account' : username, username, deleted: deletedAt !== null })
+export const approverColumns = authorFrom(approvers)
+export function authorOf({ username, deletedAt, importedInto, importedName }: AuthorRow): Author {
+  if (importedInto) return { name: importedName ?? 'Former author', username, deleted: importedName === null, imported: true }
+  return { name: deletedAt ? 'Deleted account' : username, username, deleted: deletedAt !== null, imported: false }
+}
 
 export type StoredContent = Content & { id: string; hidden: boolean }
 

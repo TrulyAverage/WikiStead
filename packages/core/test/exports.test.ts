@@ -75,7 +75,7 @@ describe('an export', () => {
   test('is listed from the start to the download', async () => {
     const { id } = await core.transfers.export(ana, place.wikiId)
     expect(await core.transfers.list(ana, place.wikiId)).toEqual({
-      transfers: [{ id, kind: 'export', status: 'waiting', done: 0, total: 0, bytes: null, problem: null, by: { name: 'ana', username: 'ana', deleted: false }, at: world.context.now(), expiresAt: null, available: false }], waiting: 0, refused: null,
+      transfers: [{ id, kind: 'export', status: 'waiting', done: 0, total: 0, bytes: null, problem: null, by: { name: 'ana', username: 'ana', deleted: false, imported: false }, at: world.context.now(), expiresAt: null, available: false }], waiting: 0, refused: null,
     })
     await expect(core.transfers.export(ana, place.wikiId)).rejects.toEqual(problem('export-running'))
     await expect(core.transfers.open(ana, id)).rejects.toEqual(problem('no-export'))

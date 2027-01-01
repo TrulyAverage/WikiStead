@@ -13,7 +13,7 @@ import type { PageEntryInList } from './pages.ts'
 import { can } from './permissions.ts'
 import { Problem } from './problem.ts'
 import { saveWords } from './search.ts'
-import { approverColumns, approvers, type Author, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
+import { approverColumns, approvers, type Author, type AuthorRow, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
 import { waits } from './standing.ts'
 import type { Comparison, Content } from './versions.ts'
 import { type createWaiting, submitRestored, type WaitingChange } from './waiting.ts'
@@ -70,9 +70,7 @@ export interface ChangeFilter {
 
 const columns = { revision: revisions, author: authorColumns, approver: approverColumns, hiddenAt: pageContents.hiddenAt }
 
-interface Person { username: string; deletedAt: Date | null }
-
-function show(row: { revision: typeof revisions.$inferSelect; author: Person; approver: Person | null; hiddenAt: Date | null }, moderates: boolean): RevisionView {
+function show(row: { revision: typeof revisions.$inferSelect; author: AuthorRow; approver: AuthorRow | null; hiddenAt: Date | null }, moderates: boolean): RevisionView {
   const { id, number, kind, category, name, summary, summaryHiddenAt, restoredFrom, createdAt } = row.revision
   const visible = summaryHiddenAt === null || moderates
   return {

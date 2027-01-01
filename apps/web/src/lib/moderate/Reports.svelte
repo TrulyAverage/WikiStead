@@ -18,7 +18,7 @@
 <ul class="groups">
   {#each groups as { about, reports, total, settled } (`${about.id} ${settled?.at.getTime()}`)}
     <li>
-      <h2><a href={href(about)}>{about.name}</a> <span class="kind">{KINDS[about.kind]}{about.deleted && about.kind !== 'person' ? ', deleted' : ''}</span></h2>
+      <h2><a href={href(about)}><bdi>{about.name}</bdi></a> <span class="kind">{KINDS[about.kind]}{about.deleted && about.kind !== 'person' ? ', deleted' : ''}</span></h2>
       <ul>
         {#each reports as report (report.id)}
           <li>

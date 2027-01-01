@@ -88,7 +88,7 @@
       {#if page.tags.length > 0}
         <p>Tags: {#each page.tags as tag, index (tag)}{index > 0 ? ', ' : ''}{#if wiki}<a href="/-/tags/{encodeURIComponent(tag)}">{tag}</a>{:else}{tag}{/if}{/each}</p>
       {/if}
-      <p>Last changed <Day date={page.changedAt} /> by {page.changedBy.name}</p>
+      <p>Last changed <Day date={page.changedAt} /> by <bdi>{page.changedBy.name}</bdi></p>
       <p>License: {@render terms(page.licenses[0]!)}</p>
       {#if page.licenses.length > 1}
         <p>Text from other versions: {#each page.licenses.slice(1) as license, index (license)}{index > 0 ? ', ' : ''}{@render terms(license)}{/each}</p>

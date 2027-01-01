@@ -26,10 +26,10 @@ test('a profile tells everyone the role, and moderators the rest', async () => {
     const moderates = ['moderator', 'admin', 'owner'].includes(role)
     const found = await core.people.find(person, wikiId, 'bea')
     expect([role, found]).toEqual([role, {
-      accountId: bea.accountId, person: { name: 'bea', username: 'bea', deleted: false }, role: 'member', joinedAt: expect.any(Date),
+      accountId: bea.accountId, person: { name: 'bea', username: 'bea', deleted: false, imported: false }, role: 'member', joinedAt: expect.any(Date),
       standing: moderates || role === 'self' ? { waits: true, approved: 0, needed: 3 } : null,
       block: moderates || role === 'self' ? { reason: 'Spam', until: null, by: 'ana' } : null,
-      reverts: moderates ? [expect.objectContaining({ by: expect.objectContaining({ name: 'ana' }) })] : [], mayModerate: moderates,
+      reverts: moderates ? [expect.objectContaining({ by: expect.objectContaining({ name: 'ana' }) })] : [], mayModerate: moderates, mayForget: false,
     }])
   }
   expect(await core.people.find(people.moderator!, wikiId, 'admin1')).toMatchObject({ mayModerate: false })

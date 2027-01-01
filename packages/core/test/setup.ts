@@ -72,7 +72,7 @@ export async function createWorld({ approval = false, fewWikis = false, ...optio
     db: database.db,
     databaseUrl: database.url,
     mails,
-    context: { db: database.db, files: openStore(files), now, baseUrl, singleWiki: false, uploadLimit: 5_000_000, wikiStorage: 50_000_000, ...options as object },
+    context: { db: database.db, files: openStore(files), now, baseUrl, singleWiki: false, approveWikis: false, uploadLimit: 5_000_000, wikiStorage: 50_000_000, ...options as object },
     storedFiles: async () => s3 ? countStored(s3) : (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length,
     lastMail(to) {
       const mail = mails.findLast((mail) => mail.to === to)

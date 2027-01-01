@@ -123,7 +123,7 @@ describe('saving', () => {
       details: {
         revision: 2, tags: [], title: { mine: 'Sun', theirs: 'Moon' }, parts: expect.arrayContaining([
           { kind: 'conflict', mine: content('two').document.children, theirs: content('zwei').document.children },
-        ]), by: { name: 'bea', username: 'bea', deleted: false },
+        ]), by: { name: 'bea', username: 'bea', deleted: false, imported: false },
       },
     }))
     expect(textsOf(await read('tides'))).toEqual(['1', 'zwei', '3', '4'])

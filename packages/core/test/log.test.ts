@@ -30,8 +30,8 @@ test('people who moderate can read the log and filter it', async () => {
   for (const role of ['visitor', 'user', 'member', 'trusted'] as const) await expect(entries(people[role])).rejects.toMatchObject({ name: 'Problem' })
   for (const role of ['moderator', 'admin', 'owner'] as const) expect((await entries(people[role])).map(({ action }) => action)).toEqual(['page-access', 'blocked', 'role'])
   expect((await entries(ana))[1]).toEqual({
-    id: expect.any(String), at: expect.any(Date), actor: { name: 'moderator1', username: 'moderator1', deleted: false }, action: 'blocked',
-    target: { name: 'bea', username: 'bea', deleted: false }, details: { reason: 'Spam', until: null }, page: null, hidden: false,
+    id: expect.any(String), at: expect.any(Date), actor: { name: 'moderator1', username: 'moderator1', deleted: false, imported: false }, action: 'blocked',
+    target: { name: 'bea', username: 'bea', deleted: false, imported: false }, details: { reason: 'Spam', until: null }, page: null, hidden: false, imported: false,
   })
   const actions = async (filter: Parameters<Core['log']['list']>[2]) => (await entries(ana, filter)).map(({ action }) => action)
   expect(await actions({ group: 'people' })).toEqual(['role'])
