@@ -190,16 +190,16 @@ test('account screens are accessible and fit small phones', async ({ page, app }
 })
 
 test('signing in on a wiki after a long wait leads on', async ({ page, app, person }) => {
-  await createWiki(await person('lars'), app, 'slow')
+  await createWiki(await person('lars'), app, 'slow-door')
   await ensureAccount(app, 'mona')
-  await page.goto(`${app.wiki('slow')}/-/enter?to=/-/members`)
+  await page.goto(`${app.wiki('slow-door')}/-/enter?to=/-/members`)
   await page.context().clearCookies()
   await signInHere(page, 'mona')
   await expect(page.getByRole('heading', { name: 'Signing in took too long' })).toBeVisible()
   await checkScreen(page, 'signing in took too long')
   await page.getByRole('main').getByRole('link', { name: 'Sign in' }).click()
   await expect(page.getByRole('banner').getByRole('link', { name: 'mona' })).toBeVisible()
-  await expect(page).toHaveURL(`${app.wiki('slow')}/`)
+  await expect(page).toHaveURL(`${app.wiki('slow-door')}/`)
 })
 
 test('the session cookie outlives the session, which the server ends', async ({ page, app }) => {
