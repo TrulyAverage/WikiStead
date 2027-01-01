@@ -11,6 +11,7 @@ COPY packages/document/package.json packages/document/
 COPY packages/editor/package.json packages/editor/
 COPY packages/markup/package.json packages/markup/
 COPY packages/render/package.json packages/render/
+COPY packages/theme/package.json packages/theme/
 
 FROM manifests AS build
 RUN pnpm install --frozen-lockfile
@@ -27,6 +28,7 @@ COPY packages/db/migrations packages/db/migrations
 COPY packages/document/src packages/document/src
 COPY packages/markup/src packages/markup/src
 COPY packages/render/src packages/render/src
+COPY packages/theme/src packages/theme/src
 COPY apps/web/server.js apps/web/
 COPY --from=build /app/apps/web/build apps/web/build
 

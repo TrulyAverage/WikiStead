@@ -1,0 +1,83 @@
+/* The part of a website that belongs to a wiki. Themes fill the custom properties used here. */
+
+/* Nothing in here can be painted outside of it, so no theme can cover or hide the bar above and the footer below. */
+.ws-frame { contain: layout paint; isolation: isolate; }
+
+.ws-area {
+  container: ws-area / inline-size;
+  background: var(--ws-backdrop, var(--paper));
+  color: var(--ink);
+  font-family: var(--ws-body-font, inherit);
+}
+
+.ws-layout {
+  display: grid;
+  grid-template: 'header' auto 'menu' auto 'page' 1fr / minmax(0, 1fr);
+  /* Room for a menu that opens on a very short page. */
+  min-height: max(30rem, 75svh);
+}
+
+.ws-header {
+  grid-area: header;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: var(--ws-name-place, flex-start);
+  gap: 0.35rem;
+  padding: var(--ws-header-space, 1.25rem) var(--edge);
+  background: var(--ws-header-paper, transparent);
+  color: var(--ws-header-ink, inherit);
+  text-align: var(--ws-name-place, start);
+  border-bottom: var(--ws-header-line, 2px) solid;
+}
+.ws-name { max-width: 100%; font-size: min(var(--ws-name-size, 2.125rem), 12cqi); text-decoration: none; }
+.ws-description { display: var(--ws-description, none); margin: 0; }
+
+.ws-menu {
+  grid-area: menu;
+  padding: 0.6rem var(--edge);
+  background: var(--ws-menu-paper, transparent);
+  color: var(--ws-menu-ink, var(--ink));
+  border-bottom: 1px solid var(--line);
+}
+.ws-menu ul { margin: 0; padding: 0; list-style: none; }
+.ws-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem var(--ws-menu-space, 1.25rem); }
+
+.ws-sheet {
+  grid-area: page;
+  box-sizing: border-box;
+  justify-self: var(--ws-page-place, start);
+  align-self: start;
+  width: min(100% - 2 * var(--edge), var(--ws-page-width, 64rem));
+  margin: var(--ws-page-gap, 2.5rem) var(--edge);
+  padding: var(--ws-page-space, 0px);
+  background: var(--ws-paper, var(--paper));
+  border: var(--ws-page-border, 0px) solid var(--ws-page-border-ink, var(--ws-line, var(--line)));
+  border-radius: var(--ws-page-corners, 0px);
+  box-shadow: var(--ws-page-shadow, none);
+}
+
+/* Titles of pages and lists. Headings inside a page have their own rules. */
+.ws-area :is(h1, h2, h3):not(.ws-page *) {
+  color: var(--ws-heading-ink, inherit);
+  font-family: var(--ws-heading-font, var(--ws-body-font, inherit));
+  font-weight: var(--ws-heading-weight, 750);
+  font-stretch: var(--ws-heading-stretch, 88%);
+  text-transform: var(--ws-heading-case, none);
+  font-variant-caps: var(--ws-heading-caps, normal);
+}
+.ws-area h1 { font-size: calc(clamp(1.875rem, 4cqi, 2.625rem) * var(--ws-heading-scale, 1)); }
+
+@container ws-area (min-width: 800px) {
+  .ws-layout { grid-template: 'header menu' auto 'page page' 1fr / auto minmax(0, 1fr); }
+  .ws-header { padding-right: 1.75rem; }
+  .ws-menu { display: grid; align-content: center; border-bottom: var(--ws-header-line, 2px) solid; }
+}
+@container ws-area (max-width: 600px) {
+  .ws-sheet { padding: min(var(--ws-page-space, 0px), 1rem); margin-block: min(var(--ws-page-gap, 2.5rem), 1.75rem); }
+}
+
+/* Devices that ask for stronger colors or less motion win over every theme. */
+@media (prefers-reduced-motion: reduce) {
+  .ws-area, .ws-area *, .ws-area ::before, .ws-area ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

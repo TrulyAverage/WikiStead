@@ -44,6 +44,9 @@ importers:
       '@wikistead/render':
         specifier: workspace:*
         version: link:../../packages/render
+      '@wikistead/theme':
+        specifier: workspace:*
+        version: link:../../packages/theme
       nodemailer:
         specifier: ^11.4.1
         version: 11.4.1
@@ -111,6 +114,9 @@ importers:
       '@wikistead/markup':
         specifier: workspace:*
         version: link:../markup
+      '@wikistead/theme':
+        specifier: workspace:*
+        version: link:../theme
       aws4fetch:
         specifier: ^1.0.20
         version: 1.0.20
@@ -286,6 +292,9 @@ importers:
       '@wikistead/document':
         specifier: workspace:*
         version: link:../document
+      '@wikistead/theme':
+        specifier: workspace:*
+        version: link:../theme
     devDependencies:
       '@wikistead/markup':
         specifier: workspace:*
@@ -296,6 +305,52 @@ importers:
       parse5:
         specifier: ^8.1.1
         version: 8.1.1
+
+  packages/theme:
+    dependencies:
+      '@fontsource-variable/alegreya':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/archivo':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource-variable/atkinson-hyperlegible-next':
+        specifier: ^6.0.1
+        version: 6.0.1
+      '@fontsource-variable/bricolage-grotesque':
+        specifier: ^6.0.3
+        version: 6.0.3
+      '@fontsource-variable/commissioner':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/fraunces':
+        specifier: ^6.0.3
+        version: 6.0.3
+      '@fontsource-variable/grenze-gotisch':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/handjet':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/literata':
+        specifier: ^6.0.3
+        version: 6.0.3
+      '@fontsource-variable/newsreader':
+        specifier: ^6.0.3
+        version: 6.0.3
+      '@fontsource-variable/podkova':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/recursive':
+        specifier: ^6.0.2
+        version: 6.0.2
+      '@fontsource-variable/sometype-mono':
+        specifier: ^6.0.1
+        version: 6.0.1
+    devDependencies:
+      fast-check:
+        specifier: ^5.0.1
+        version: 5.0.1
 
 packages:
 
@@ -811,8 +866,44 @@ packages:
   '@fastify/busboy@3.2.7':
     resolution: {integrity: sha512-IVR+ecpSAJX1VOn0VsDccT8dIqgekrpzxgDrZxdZoz+DCYh3OyYyaBS52zsz+qu6ruPeMrFo2fjZoMvp8SLYnQ==}
 
+  '@fontsource-variable/alegreya@6.0.2':
+    resolution: {integrity: sha512-T8DrBQF4Jbq/xAlFafZKIMUZksQdw3C1hPXyoywVVZhQI19UEI9GGxZCkVuBIL/7P8dlAVMxWfdQ245R+EQ/uw==}
+
   '@fontsource-variable/archivo@5.3.1':
     resolution: {integrity: sha512-kslyKExv7f1/M2puYDcNKh7cqWIBkkjKguP4cX2luuXuAW4Ogzz9DFvm6g8p92sozdTBUaxum0KNyrLvZt+DYg==}
+
+  '@fontsource-variable/atkinson-hyperlegible-next@6.0.1':
+    resolution: {integrity: sha512-otWIsmqLws0zFW/rWBAbwx4O12u3w+Q9qqY8O63YOGrmVGxJ02bdqBLsbxsI4L6jZdq8tbd+9XwxB56tr8/QaA==}
+
+  '@fontsource-variable/bricolage-grotesque@6.0.3':
+    resolution: {integrity: sha512-vaPBb1TRsju5c9G6yrDN/ALR3qn3TTZYCl7SqBS0Z8kxi4Fok8N8UQWs6kPwExitAiYR+T6Mjz7RzxmQ2nUntg==}
+
+  '@fontsource-variable/commissioner@6.0.2':
+    resolution: {integrity: sha512-bOQhsxdSCTHtVoqRRG0V5G5cUJuAmfZbwtY9KSZGHTl394RBeCtjzgSeheNrTpKSTRc4XHPcbdkTBVqK+/m6Fg==}
+
+  '@fontsource-variable/fraunces@6.0.3':
+    resolution: {integrity: sha512-7FDBqTuk3bvI0sSIMpTalWKRHuJQNdjKIdb7Sxq4lbS6CFOnNm85P/Mr+7ly+GRq3EpNZmXo2+uyf+wcf/SNew==}
+
+  '@fontsource-variable/grenze-gotisch@6.0.2':
+    resolution: {integrity: sha512-83IMjF/Wv6a387wkvu7laHvm2wzXzk4i/ntJAK09m+m/+rGbIXIHIxwvbytclfAon3X6G8Y1Ch9AJTFQUdNSOg==}
+
+  '@fontsource-variable/handjet@6.0.2':
+    resolution: {integrity: sha512-OElzC/0g1DgYU8QuWQjcwnfxREE+aA2W/25ANNSIl7j8GmFxDrgogykQk1t5kQ8lnimrPn7cCTnWbP48kFQMkQ==}
+
+  '@fontsource-variable/literata@6.0.3':
+    resolution: {integrity: sha512-WEN+d/U9qlnGgQKlkqvzsGt8/g597AjN5rz2zWXiFykJFkqBV3yndy9kJjsE/o7BgU6mqcikxcv9/wrtIuZJ9A==}
+
+  '@fontsource-variable/newsreader@6.0.3':
+    resolution: {integrity: sha512-Fnlorab32O2xWW3mfOSOHkgKdWSNQiXZmtFu6gSnStET/n8AdLNe0VV7SJOj84xpqExI7WJj33VZlrgkv3IO9A==}
+
+  '@fontsource-variable/podkova@6.0.2':
+    resolution: {integrity: sha512-WeMK4SYfh4e6Mjo1S2+qT9hryrVbbOAEQSPVEMjZUO7COKxFEWOSPGL17h8XxF9lKgHVP1/xQTSvdSbAodUl4g==}
+
+  '@fontsource-variable/recursive@6.0.2':
+    resolution: {integrity: sha512-e2bv4fEmwgB8xftWElxGypwrOmA31ciOAkBDoT2dJu2PBq4tmscu4VlfcHZuxaqcGzyci4Z0gONfLi+lgGenMw==}
+
+  '@fontsource-variable/sometype-mono@6.0.1':
+    resolution: {integrity: sha512-b4oOteHQq+/ywbzam0f78T3Qqc8Wi68HNiPB1qy+hCNguT2j4VEHR6UZOxKaNaNkxSTC9yF9Ym/2BODddSAiMA==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -2648,7 +2739,31 @@ snapshots:
 
   '@fastify/busboy@3.2.7': {}
 
+  '@fontsource-variable/alegreya@6.0.2': {}
+
   '@fontsource-variable/archivo@5.3.1': {}
+
+  '@fontsource-variable/atkinson-hyperlegible-next@6.0.1': {}
+
+  '@fontsource-variable/bricolage-grotesque@6.0.3': {}
+
+  '@fontsource-variable/commissioner@6.0.2': {}
+
+  '@fontsource-variable/fraunces@6.0.3': {}
+
+  '@fontsource-variable/grenze-gotisch@6.0.2': {}
+
+  '@fontsource-variable/handjet@6.0.2': {}
+
+  '@fontsource-variable/literata@6.0.3': {}
+
+  '@fontsource-variable/newsreader@6.0.3': {}
+
+  '@fontsource-variable/podkova@6.0.2': {}
+
+  '@fontsource-variable/recursive@6.0.2': {}
+
+  '@fontsource-variable/sometype-mono@6.0.1': {}
 
   '@img/colour@1.1.0': {}
 

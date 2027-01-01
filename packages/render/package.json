@@ -9,7 +9,8 @@
     "./base.css": "./src/base.css"
   },
   "dependencies": {
-    "@wikistead/document": "workspace:*"
+    "@wikistead/document": "workspace:*",
+    "@wikistead/theme": "workspace:*"
   },
   "devDependencies": {
     "@wikistead/markup": "workspace:*",

@@ -1,0 +1,30 @@
+{
+  "name": "@wikistead/theme",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "exports": {
+    ".": "./src/index.ts",
+    "./font-files": "./src/font-files.ts",
+    "./area.css": "./src/area.css"
+  },
+  "dependencies": {
+    "@fontsource-variable/alegreya": "^6.0.2",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^6.0.1",
+    "@fontsource-variable/bricolage-grotesque": "^6.0.3",
+    "@fontsource-variable/commissioner": "^6.0.2",
+    "@fontsource-variable/fraunces": "^6.0.3",
+    "@fontsource-variable/grenze-gotisch": "^6.0.2",
+    "@fontsource-variable/handjet": "^6.0.2",
+    "@fontsource-variable/literata": "^6.0.3",
+    "@fontsource-variable/newsreader": "^6.0.3",
+    "@fontsource-variable/podkova": "^6.0.2",
+    "@fontsource-variable/recursive": "^6.0.2",
+    "@fontsource-variable/sometype-mono": "^6.0.1"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1"
+  }
+}

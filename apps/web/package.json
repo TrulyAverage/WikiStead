@@ -21,7 +21,8 @@
     "@wikistead/document": "workspace:*",
     "@wikistead/markup": "workspace:*",
     "@wikistead/render": "workspace:*",
-    "nodemailer": "^11.4.1"
+    "nodemailer": "^11.4.1",
+    "@wikistead/theme": "workspace:*"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.10.0",
