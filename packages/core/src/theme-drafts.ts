@@ -10,6 +10,7 @@ import { visibleFiles } from './files.ts'
 import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
 import { categoryOfPage } from './page-access.ts'
+import { cssOffOf, type Suspension } from './operator.ts'
 import type { Permissions } from './permissions.ts'
 import { invalid, Problem } from './problem.ts'
 import { countAttempt } from './rate-limits.ts'
@@ -48,6 +49,8 @@ export interface ThemeEdit {
   draft: ThemeDraft | null
   /** What someone else published since the draft was started. */
   newer: NewerTheme | null
+  /** Set if an operator switched the CSS off, so that no page shows it. */
+  cssOff: Suspension | null
   /** Who else has a draft. */
   others: { username: string; at: Date }[]
   /** Every image in the theme or the draft, and in the CSS of the draft. */
@@ -166,6 +169,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
         theme: { id: theme.id, name: theme.name, versionId: version.id, number: version.number, values: version.values, css: version.css },
         draft: draft ? { values: draft.values, css: draft.css, base: draft.baseId, saved: draft.saved } : null,
         newer: draft && draft.baseId !== version.id ? await joined(db, draft.baseId, version, draft) : null,
+        cssOff: cssOffOf(entry.wiki),
         others: drafts.filter((row) => row.themeId === themeId && row.accountId !== actor!.accountId).map(({ username, at }) => ({ username, at })),
       },
     }

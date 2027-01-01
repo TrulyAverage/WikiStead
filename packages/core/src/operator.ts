@@ -31,6 +31,8 @@ export interface WikiCard {
   deleted: Deletion | null
   /** Set if the owners may not export it. */
   exportRefused: { reason: string } | null
+  /** Set if the CSS of its themes is switched off. */
+  cssOff: Suspension | null
   createdBy: string | null
   createdAt: Date
   members: number
@@ -59,6 +61,7 @@ const clean = (name: string) => name.replaceAll('\0', '').trim().toLowerCase()
 const named = ({ address, name }: { address: string; name: string }) => ({ wiki: address, name })
 const suspensionOf = ({ suspendedAt, suspendedReason }: { suspendedAt: Date | null; suspendedReason: string | null }): Suspension | null =>
   suspendedAt && { at: suspendedAt, reason: suspendedReason ?? '' }
+export const cssOffOf = ({ cssOffAt, cssOffReason }: { cssOffAt: Date | null; cssOffReason: string | null }): Suspension | null => cssOffAt && { at: cssOffAt, reason: cssOffReason ?? '' }
 const alreadySuspended = () => new Problem('already-suspended', 'This is already suspended.')
 const noAccount = () => new Problem('no-account', 'There is no account with this name or address.')
 
@@ -73,6 +76,13 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
     async appoint(username: string, operator: boolean): Promise<void> {
       const changed = await db.update(accounts).set({ isOperator: operator }).where(and(eq(accounts.username, username.trim().toLowerCase()), isNull(accounts.deletedAt))).returning()
       if (changed.length === 0) throw new Problem('no-account', `There is no account named "${username}".`)
+    },
+
+    /** An operator by name. For the command line only: it does not check who is asking. */
+    async named(username: string): Promise<Actor> {
+      const [account] = await db.select().from(accounts).where(and(eq(accounts.username, clean(username)), eq(accounts.isOperator, true), isNull(accounts.deletedAt)))
+      if (!account) throw new Problem('no-account', `There is no operator named "${username}".`)
+      return { accountId: account.id, username: account.username, verified: true, operator: true }
     },
 
     /** Reports about wikis. */
@@ -113,7 +123,7 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
       const owners = await db.select({ username: accounts.username }).from(members).innerJoin(accounts, eq(accounts.id, members.accountId))
         .where(and(eq(members.wikiId, wiki.id), eq(members.role, 'owner'))).orderBy(asc(accounts.username)).limit(20)
       return {
-        id: wiki.id, address: wiki.address, name: wiki.name, status: wiki.status, suspended: suspensionOf(wiki), deleted: deletionOf(wiki), exportRefused: wiki.exportRefusedAt && { reason: wiki.exportRefusedReason ?? '' }, createdBy: creator?.username ?? null, createdAt: wiki.createdAt,
+        id: wiki.id, address: wiki.address, name: wiki.name, status: wiki.status, suspended: suspensionOf(wiki), deleted: deletionOf(wiki), exportRefused: wiki.exportRefusedAt && { reason: wiki.exportRefusedReason ?? '' }, cssOff: cssOffOf(wiki), createdBy: creator?.username ?? null, createdAt: wiki.createdAt,
         members: await db.$count(members, eq(members.wikiId, wiki.id)), pages: await db.$count(pages, and(eq(pages.wikiId, wiki.id), isNull(pages.deletedAt))), owners: owners.map(({ username }) => username),
       }
     },
@@ -178,6 +188,30 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
       await db.transaction(async (tx) => {
         const [wiki] = await tx.update(wikis).set({ exportRefusedAt: null, exportRefusedReason: null }).where(and(eq(wikis.id, wikiId), isNotNull(wikis.exportRefusedAt))).returning()
         if (wiki) await write(tx, person, 'export-allowed', { details: named(wiki) })
+      })
+    },
+
+    /** Takes the CSS away that people wrote for the themes of a wiki. Their settings still count, and nothing is lost. */
+    async switchCssOff(actor: Actor | null, wikiId: string, reason: string): Promise<void> {
+      const person = requireOperator(actor)
+      const text = checkLine('reason', reason, { min: 1, max: 300 })
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.select().from(wikis).where(eq(wikis.id, wikiId)).for('no key update')
+        if (!wiki || wiki.status === 'restoring') throw noWiki()
+        if (wiki.cssOffAt) throw new Problem('already-suspended', 'The CSS of this wiki is already switched off.')
+        await tx.update(wikis).set({ cssOffAt: context.now(), cssOffReason: text }).where(eq(wikis.id, wikiId))
+        await write(tx, person, 'css-off', { details: { ...named(wiki), reason: text } })
+        await write(tx, person, 'css-off', { wikiId, details: { operator: true, reason: text } })
+      })
+    },
+
+    async switchCssOn(actor: Actor | null, wikiId: string): Promise<void> {
+      const person = requireOperator(actor)
+      await db.transaction(async (tx) => {
+        const [wiki] = await tx.update(wikis).set({ cssOffAt: null, cssOffReason: null }).where(and(eq(wikis.id, wikiId), isNotNull(wikis.cssOffAt))).returning()
+        if (!wiki) return
+        await write(tx, person, 'css-on', { details: named(wiki) })
+        await write(tx, person, 'css-on', { wikiId, details: { operator: true } })
       })
     },
 

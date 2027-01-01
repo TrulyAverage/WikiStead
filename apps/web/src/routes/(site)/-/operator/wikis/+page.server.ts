@@ -23,5 +23,7 @@ export const actions: Actions = {
   keep: forOperators(formAction(({ locals }, field) => core.wikis.keep(locals.actor, readId(field, 'wiki')))),
   refuseExport: forOperators(formAction(({ locals }, field) => core.operator.refuseExport(locals.actor, readId(field, 'wiki'), field('reason')))),
   allowExport: forOperators(formAction(({ locals }, field) => core.operator.allowExport(locals.actor, readId(field, 'wiki')))),
+  switchCssOff: forOperators(formAction(({ locals }, field) => core.operator.switchCssOff(locals.actor, readId(field, 'wiki'), field('reason')))),
+  switchCssOn: forOperators(formAction(({ locals }, field) => core.operator.switchCssOn(locals.actor, readId(field, 'wiki')))),
   resume: forOperators(formAction(({ locals }, field) => core.operator.resumeWiki(locals.actor, readId(field, 'wiki')))),
 }

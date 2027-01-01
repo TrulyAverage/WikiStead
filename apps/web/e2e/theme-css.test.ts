@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { type App, checkScreen, expect, press, test } from './app.ts'
+import { type App, checkScreen, ensureAccount, expect, press, test } from './app.ts'
 
 async function wiki(app: App, address: string, css: string, values = {}) {
   const ada = await app.actor('ada')
@@ -288,3 +288,45 @@ test('controls say which line of the CSS changes them', async ({ app, person }) 
   await page.getByLabel('Page to show').selectOption('All elements')
   await expect.poll(marked).toContain('boxFill')
 })
+
+for (const javaScript of [true, false]) {
+  test(`an operator switches the CSS of a wiki off and on ${javaScript ? 'with' : 'without'} JavaScript`, async ({ app, person, page: visitor }) => {
+    const address = javaScript ? 'css-off' : 'css-off-plain'
+    const chief = javaScript ? 'cleo' : 'cyrus'
+    const { theme, url } = await wiki(app, address, '.ws-page h1, .ws-sheet h1 { color: rgb(200 0 0) }', { ink: '#112233', headingInk: '#112233' })
+    const title = () => visitor.locator('.ws-sheet h1').first().evaluate((heading) => getComputedStyle(heading).color)
+    await visitor.goto(`${url}/tide`)
+    expect(await title()).toBe('rgb(200, 0, 0)')
+    const full = /id="theme-css"[^>]* href="([^"]+)"/.exec((await app.send(`${url}/tide`)).body)![1]!
+
+    await ensureAccount(app, chief)
+    await app.operator(chief)
+    const page = await person(chief, { javaScript })
+    await page.goto(`${app.url}/-/operator/wikis?address=${address}`)
+    await page.getByLabel('Reason for switching off CSS').fill('Looks like another website')
+    await page.getByRole('button', { name: 'Switch off CSS' }).click()
+    await expect(page.getByText('Reason: Looks like another website')).toBeVisible()
+    if (javaScript) await checkScreen(page, 'operator-css-off')
+
+    // This browser still has the whole sheet, which it may keep for a year.
+    await visitor.goto(`${url}/tide`)
+    expect(await title()).toBe('rgb(17, 34, 51)')
+    const answer = await app.send(url + full)
+    expect([answer.status, answer.headers['cache-control']]).toEqual([200, 'private, no-cache'])
+    expect(answer.body).not.toContain('200 0 0')
+
+    const admin = await person('ada', { javaScript })
+    await admin.goto(`${url}/-/enter?to=${encodeURIComponent(`/-/themes/${theme}`)}`)
+    await expect(admin.getByText('Reason: Looks like another website')).toBeVisible()
+    if (javaScript) await checkScreen(admin, 'theme-css-off')
+    await admin.goto(`${url}/-/themes`)
+    await expect(admin.getByText('Reason: Looks like another website')).toBeVisible()
+    await admin.goto(`${url}/-/log`)
+    await expect(admin.getByText('switched off the CSS of the themes: Looks like another website')).toBeVisible()
+
+    await page.getByRole('button', { name: 'Switch the CSS on again' }).click()
+    await expect(page.getByRole('button', { name: 'Switch off CSS' })).toBeVisible()
+    await visitor.goto(`${url}/tide`)
+    expect(await title()).toBe('rgb(200, 0, 0)')
+  })
+}

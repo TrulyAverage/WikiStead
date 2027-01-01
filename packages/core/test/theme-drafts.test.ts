@@ -33,7 +33,7 @@ const publish = async (values: Record<string, string | number | boolean>, more: 
 }
 
 test('a draft is there for its author until it is published or thrown away', async () => {
-  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {}, css: '' }, draft: null, newer: null, others: [], images: {}, problems: [], cssImages: [], sets: [] })
+  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {}, css: '' }, draft: null, newer: null, cssOff: null, others: [], images: {}, problems: [], cssImages: [], sets: [] })
   const saved = await save({ bodySize: 19, ink: '#001122', corners: 0 })
   expect((await edit()).draft).toEqual({ values: { bodySize: 19, ink: '#001122' }, css: '', base: await base(), saved })
   expect(await save({ bodySize: 20 }, saved)).toBeGreaterThan(saved)
@@ -169,7 +169,7 @@ test('a draft goes with its theme and its account, and is out of reach without t
 const saveCss = async (css: string, saved = 0, actor: Actor = ana) => (await core.themes.saveDraft(actor, wikiId, theme, { values: {}, css, base: await base(), saved })).saved
 const publishCss = async (css: string, more: { base?: string; values?: object } = {}, actor: Actor = ana) =>
   core.themes.publish(actor, wikiId, theme, { values: (more.values ?? {}) as {}, css, base: more.base ?? await base(), note: '' })
-const sheet = async (part?: 'all' | 'controls' | 'sample' | 'preview') => core.themes.css(wikiId, await base(), part)
+const sheet = async (part?: 'all' | 'controls' | 'sample' | 'preview') => (await core.themes.css(wikiId, await base(), part))?.css
 
 test('a theme has CSS of its own, which only counts on pages', async () => {
   const css = '.ws-box { color: red; background: url(sea.png) } h2 { font-family: Fraunces }'

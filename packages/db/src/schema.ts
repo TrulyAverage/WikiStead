@@ -88,6 +88,9 @@ export const wikis = pgTable('wikis', {
   /** Set if an operator does not let the owners export it. */
   exportRefusedAt: time(),
   exportRefusedReason: text(),
+  /** Set if an operator switched off the CSS that its themes have besides their settings. */
+  cssOffAt: time(),
+  cssOffReason: text(),
   /** When it came here from an archive. */
   restoredAt: time(),
   /** The theme of pages that have no other. Null stands for the look without a theme. */

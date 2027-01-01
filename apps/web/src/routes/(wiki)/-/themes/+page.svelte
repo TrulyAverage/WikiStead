@@ -8,6 +8,7 @@
   import { themeAddress } from '#lib/look/theme-address.ts'
   import type { FormResult } from '#lib/server/forms.ts'
   import { submit } from '#lib/submit.ts'
+  import CssOff from '#lib/theme/CssOff.svelte'
   import { placesOf } from '#lib/theme/values.ts'
   import type { PageProps } from './$types'
 
@@ -42,6 +43,8 @@
   <h1>Themes</h1>
   <p>A theme sets the colors, the lettering and the layout of pages, lists and the menu. The bar at the top and the screens for running the wiki always stay the same.</p>
   {#if result?.done?.text}<Notice status><p>{result.done.text}</p></Notice>{/if}
+
+  <CssOff off={data.cssOff} />
 
   <h2>Themes of this wiki</h2>
   <ul class="themes">

@@ -25,9 +25,11 @@ export interface Shown {
 export function showLook(event: Pick<RequestEvent, 'locals' | 'cookies'>, of: 'page' | 'wiki', look: { css: string | null; own: boolean; logo?: Logo | null } | null): Shown | null {
   if (!look) return null
   const plain = readCookie(event.cookies, 'plain') !== undefined
-  const css = look.own && of === 'wiki' ? controlsOf(look.css!) : look.css
+  const own = look.own && of === 'page'
+  // Browsers keep the whole sheet for a year, so without its CSS a version needs another address.
+  const css = look.css && !own ? controlsOf(look.css) : look.css
   event.locals.theme[of] = plain ? null : css
-  return { css, own: look.own && of === 'page', plain, logo: plain ? null : look.logo ?? null }
+  return { css, own, plain, logo: plain ? null : look.logo ?? null }
 }
 
 export interface Rendered {

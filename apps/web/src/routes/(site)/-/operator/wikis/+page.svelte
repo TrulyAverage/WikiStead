@@ -56,6 +56,23 @@
         <p>Nobody can read or change the wiki while it is suspended, and its images do not load. Nothing is deleted. Members see the reason.</p>
       </Suspend>
     {/if}
+    {#if wiki.cssOff}
+      <Notice>
+        <p>The CSS of its themes is switched off since <Day date={wiki.cssOff.at} />. Reason: {wiki.cssOff.reason}</p>
+        <form method="post" action="?/switchCssOn&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
+          <input type="hidden" name="wiki" value={wiki.id}>
+          <button class="button">Switch the CSS on again</button>
+        </form>
+      </Notice>
+    {:else if wiki.status !== 'restoring'}
+      <form class="narrow stack" method="post" action="?/switchCssOff&address={encodeURIComponent(wiki.address)}" {@attach submit()}>
+        <h2>Switch off CSS</h2>
+        <p>Use this if a theme makes pages unreadable or misleads people. Themes keep their colors and layout, and nothing that someone wrote is deleted. Admins see the reason.</p>
+        <input type="hidden" name="wiki" value={wiki.id}>
+        <Field label="Reason for switching off CSS" name="reason" value={form?.action === 'switchCssOff' ? form.values?.reason : ''} result={form?.action === 'switchCssOff' ? form : null} required maxlength={300} autocomplete="off" />
+        <button class="button">Switch off CSS</button>
+      </form>
+    {/if}
     {#if wiki.exportRefused}
       <Notice>
         <p>The owners may not export this wiki. Reason: {wiki.exportRefused.reason}</p>

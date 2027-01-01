@@ -9,6 +9,7 @@
   import type { FormResult } from '#lib/server/forms.ts'
   import Controls from '#lib/theme/Controls.svelte'
   import type { Answer } from '#lib/theme/css-worker.ts'
+  import CssOff from '#lib/theme/CssOff.svelte'
   import CssField from '#lib/theme/CssField.svelte'
   import Tabs from '#lib/theme/Tabs.svelte'
   import ThemePreview from '#lib/theme/ThemePreview.svelte'
@@ -213,6 +214,7 @@
       <a class="button quiet" href="/-/themes/{theme.id}/versions">Versions</a>
       <a class="button quiet" href="/-/themes">All themes</a>
     </div>
+    <CssOff off={data.cssOff} />
     {#if data.newer}
       <Notice><p>{data.newer.by ?? 'Someone'} published another version after you started. When you publish yours, you see what is different and can choose.</p></Notice>
     {/if}

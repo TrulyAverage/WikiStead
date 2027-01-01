@@ -30,7 +30,7 @@ const themeOf = async (path: string) => {
 test('a new wiki has the standard theme, which needs no CSS', async () => {
   expect(await core.themes.list(ana, wikiId)).toEqual({
     themes: [{ id: expect.any(String), name: 'Standard', adminsOnly: false, versionId: expect.any(String), values: {}, css: false, usedBy: { wiki: true, categories: [], pages: 0 }, drafts: [] }],
-    categories: [],
+    categories: [], cssOff: null,
   })
   expect((await core.wikis.open(null, wikiId)).look).toEqual({ id: expect.any(String), name: 'Standard', css: null, own: false, paper: '#ffffff', logo: null })
 })
@@ -97,7 +97,7 @@ test('themes of another wiki are not found', async () => {
     () => core.themes.remove(ana, wikiId, 'not an id'),
   ]) await expect(attempt()).rejects.toEqual(problem('no-theme'))
   expect(await core.themes.css(wikiId, versionId)).toBeNull()
-  expect(await core.themes.css(other, versionId)).toBe('')
+  expect(await core.themes.css(other, versionId)).toEqual({ css: '', off: false })
   expect(await core.themes.css(wikiId, 'not an id')).toBeNull()
 })
 
@@ -105,7 +105,7 @@ test('a theme has its CSS with the fonts it uses', async () => {
   await core.themes.choose(ana, wikiId, { category: null, theme: await add('Night') })
   const { look } = await core.wikis.open(null, wikiId)
   expect(look.paper).toBe('#1d1a33')
-  const css = await core.themes.css(wikiId, look.css!)
+  const { css } = (await core.themes.css(wikiId, look.css!))!
   expect(css).toContain('--ws-paper: #1d1a33')
   expect(css).toContain("font-family: 'WS Newsreader'")
   expect(css).not.toContain('Archivo')

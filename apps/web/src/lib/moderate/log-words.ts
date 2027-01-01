@@ -89,6 +89,8 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   settings: () => ['changed the settings'],
   'wiki-suspended': ({ details }) => [details.wiki ? `suspended the wiki ${details.name} at ${details.wiki}` : 'suspended this wiki', ...withReason(details.reason)],
   'wiki-resumed': ({ details }) => [details.wiki ? `lifted the suspension of the wiki ${details.name} at ${details.wiki}` : 'lifted the suspension of this wiki'],
+  'css-off': ({ details }) => [details.wiki ? `switched off the CSS of the wiki ${details.name} at ${details.wiki}` : 'switched off the CSS of the themes', ...withReason(details.reason)],
+  'css-on': ({ details }) => [details.wiki ? `switched on the CSS of the wiki ${details.name} at ${details.wiki} again` : 'switched on the CSS of the themes again'],
   approved: ({ hidden, details }, target, about) => ['approved ', hidden ? 'work on ' : pick(CHANGES, details.kind) ?? '', about, ' by ', target],
   declined: ({ hidden, details }, target, about) => ['declined ', hidden ? 'work on ' : pick(CHANGES, details.kind) ?? '', about, ' by ', target, ...withReason(details.reason)],
   'declined-all': ({ details }, target) => [`declined ${plural(details.changes, 'waiting change')} by `, target, ...withReason(details.reason)],

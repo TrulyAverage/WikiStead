@@ -7,6 +7,7 @@ import { type Entry, enter, writeLog } from './access.ts'
 import { type Actor, type Context, HOUR } from './context.ts'
 import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
+import { cssOffOf, type Suspension } from './operator.ts'
 import { parseCategory } from './page-names.ts'
 import { can } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
@@ -26,7 +27,7 @@ export interface Look {
   name: string | null
   /** The version whose CSS belongs to it. Null if it needs none. */
   css: string | null
-  /** Whether the theme has CSS that someone wrote. It only counts on pages. */
+  /** Whether the theme has CSS that someone wrote, and no operator switched that off. It only counts on pages. */
   own: boolean
   /** The color behind the text, for telling whether other colors can be read on it. */
   paper: string
@@ -105,9 +106,10 @@ export async function chooseLook(
   const from = wanted.find(({ id }) => found.some((theme) => theme.id === id)) ?? wanted[2]!
   const chosen = found.find(({ id }) => id === from.id)
   const values = (chosen?.values ?? {}) as ThemeValues
+  const own = chosen !== undefined && chosen.own && wiki.cssOffAt === null
   const known = chosen && can(role, 'view', wiki.permissions)
   return {
-    look: { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && (chosen.own || themeCss(values) !== '') ? chosen.css : null, own: chosen?.own ?? false, paper: String(allValues(values).paper), logo: logoOf(values) },
+    look: { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && (own || themeCss(values) !== '') ? chosen.css : null, own, paper: String(allValues(values).paper), logo: logoOf(values) },
     theme: known && from.from === 'page' ? chosen.id : null, from: from.from,
   }
 }
@@ -175,7 +177,7 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
     ...createThemeDrafts(context, publishing, change, findTheme),
 
     /** All themes with what uses them, and every category with its theme. */
-    async list(actor: Actor | null, wikiId: string): Promise<{ themes: ThemeEntry[]; categories: { name: string; theme: string | null }[] }> {
+    async list(actor: Actor | null, wikiId: string): Promise<{ themes: ThemeEntry[]; categories: { name: string; theme: string | null }[]; cssOff: Suspension | null }> {
       const { wiki } = await enter(db, actor, wikiId, 'manage')
       const [found, chosen, used, own, drafts] = await Promise.all([
         db.select({ id: themes.id, name: themes.name, adminsOnly: themes.adminsOnly, versionId: themes.versionId, values: themeVersions.values, css: hasCss }).from(themes)
@@ -194,6 +196,7 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
           drafts: drafts.filter(({ themeId }) => themeId === theme.id).map(({ username }) => username),
         })),
         categories: [...themeOf].filter(([name]) => name !== '').sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, theme]) => ({ name, theme })),
+        cssOff: cssOffOf(wiki),
       }
     },
 
@@ -210,7 +213,7 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
       ])
       const manages = can(entry.role, 'manage', entry.wiki.permissions)
       return {
-        themes: found.filter(({ id, adminsOnly }) => manages || !adminsOnly || id === theme).sort((a, b) => a.name.localeCompare(b.name, 'en')).map(({ adminsOnly: _, ...offer }) => offer as ThemeOffer),
+        themes: found.filter(({ id, adminsOnly }) => manages || !adminsOnly || id === theme).sort((a, b) => a.name.localeCompare(b.name, 'en')).map(({ adminsOnly: _, ...offer }) => ({ ...offer, css: offer.css && entry.wiki.cssOffAt === null }) as ThemeOffer),
         usual: { from: from === 'category' ? 'category' : 'wiki', look },
       }
     },
@@ -272,12 +275,17 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
       })
     },
 
-    /** The style sheet of one version of a theme, which never changes. Null if the wiki has no such version. */
-    async css(wikiId: string, versionId: string, part: ThemeSheet = 'all'): Promise<string | null> {
+    /**
+     * The style sheet of one version of a theme, which only changes if an operator switches its CSS off or on again.
+     * `off` says that something is missing for that reason. Null if the wiki has no such version.
+     */
+    async css(wikiId: string, versionId: string, wanted: ThemeSheet = 'all'): Promise<{ css: string; off: boolean } | null> {
       if (!UUID.test(versionId)) return null
       const here = and(eq(themeVersions.id, versionId), eq(themes.wikiId, wikiId))
-      const [version] = await db.select({ values: themeVersions.values, own: hasCss }).from(themeVersions).innerJoin(themes, eq(themes.id, themeVersions.themeId)).where(here)
+      const [version] = await db.select({ values: themeVersions.values, own: hasCss, offAt: wikis.cssOffAt }).from(themeVersions).innerJoin(themes, eq(themes.id, themeVersions.themeId)).innerJoin(wikis, eq(wikis.id, themes.wikiId)).where(here)
       if (!version) return null
+      const off = version.own && version.offAt !== null && (wanted === 'all' || wanted === 'preview')
+      const part = !off ? wanted : wanted === 'all' ? 'controls' : 'sample'
       const key = `${versionId} ${part}`
       let sheet = finished.get(key)
       if (sheet === undefined) {
@@ -291,7 +299,7 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
       finished.delete(key)
       finished.set(key, sheet)
       if (finished.size > MOST_SHEETS) finished.delete(finished.keys().next().value!)
-      return sheet
+      return { css: sheet, off }
     },
   }
 }

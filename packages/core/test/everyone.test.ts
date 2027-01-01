@@ -63,6 +63,8 @@ const CALLS: [string, (string | undefined)[], (core: Core, actor: Actor | null, 
   ['operator.findAccount', OPERATORS, (core, actor) => core.operator.findAccount(actor, 'ana')],
   ['operator.suspendWiki', OPERATORS, (core, actor, { otherWiki }) => core.operator.suspendWiki(actor, otherWiki, 'x')],
   ['operator.resumeWiki', OPERATORS, (core, actor, { otherWiki }) => core.operator.resumeWiki(actor, otherWiki)],
+  ['operator.switchCssOff', OPERATORS, (core, actor, { wiki }) => core.operator.switchCssOff(actor, wiki, 'x')],
+  ['operator.switchCssOn', OPERATORS, (core, actor, { wiki }) => core.operator.switchCssOn(actor, wiki)],
   ['operator.suspendAccount', OPERATORS, (core, actor, { vandal }) => core.operator.suspendAccount(actor, vandal.accountId, 'x')],
   ['operator.resumeAccount', OPERATORS, (core, actor, { vandal }) => core.operator.resumeAccount(actor, vandal.accountId)],
   // These close the wiki, so they come last.
