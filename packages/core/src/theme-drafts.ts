@@ -56,6 +56,8 @@ export interface ThemeEdit {
   problems: CssProblem[]
   /** The images that this CSS names. */
   cssImages: string[]
+  /** The custom properties that it sets, with the first line that does. */
+  sets: { property: string; line: number }[]
 }
 
 /** What publishing a draft would change. */
@@ -147,7 +149,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     return { number }
   }
 
-  const readCss = async (css: string, frame?: string) => (css === '' ? { css: '', problems: [], images: [] } : heavy.css(css, frame))
+  const readCss = async (css: string, frame?: string) => (css === '' ? { css: '', problems: [], images: [], sets: [] } : heavy.css(css, frame))
 
   /** A theme with what the person changed in it so far. */
   async function find(actor: Actor | null, wikiId: string, themeId: string) {
@@ -171,8 +173,8 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
 
   /** Adds what there is to say about the CSS of `content`, and about all images. */
   async function check({ entry, found }: Awaited<ReturnType<typeof find>>, content: ThemeContent): Promise<ThemeEdit> {
-    const { problems, images } = await readCss(content.css)
-    return { ...found, problems, cssImages: images, images: await statesOf(entry, [...new Set([...imagesIn(found.theme.values, content.values), ...images])].slice(0, MOST_IMAGES)) }
+    const { problems, images, sets } = await readCss(content.css)
+    return { ...found, problems, sets, cssImages: images, images: await statesOf(entry, [...new Set([...imagesIn(found.theme.values, content.values), ...images])].slice(0, MOST_IMAGES)) }
   }
 
   return {

@@ -18,14 +18,18 @@
     change(name: string, value: unknown, typed: string): void
     /** Shown instead of the field for the name of an image. */
     images?: Snippet<[string]>
+    /** The line of the CSS that changes the same thing. */
+    line?: number
+    /** With scripts: goes to a line of the CSS. */
+    openLine?(line: number): void
   }
-  let { name, values, published, typed, wrong, live, change, images }: Props = $props()
+  let { name, values, published, typed, wrong, live, change, images, line, openLine }: Props = $props()
 
   const setting = $derived(themeSettings[name]!)
   const value = $derived(valueOf(values, name))
   const id = $derived(`set-${name}`)
   const shown = $derived(typed ?? String(value))
-  const described = $derived([wrong && `${id}-wrong`, setting.kind === 'number' && setting.unit && `${id}-unit`].filter(Boolean).join(' ') || undefined)
+  const described = $derived([line && `${id}-css`, wrong && `${id}-wrong`, setting.kind === 'number' && setting.unit && `${id}-unit`].filter(Boolean).join(' ') || undefined)
   const back = $derived(backTo(name, value, published))
   /** The color that is on the page, which can be that of another setting. */
   const color = $derived(setting.kind === 'color' ? String(allValues(values)[name]) : '')
@@ -44,6 +48,7 @@
 </script>
 
 {#snippet notes()}
+  {#if line}<p class="help" id="{id}-css">Your CSS changes this in <a href="#set-css" onclick={(event) => { if (openLine) { event.preventDefault(); openLine(line) } }}>line {line}</a>.</p>{/if}
   {#if wrong}<p class="wrong" id="{id}-wrong">{wrong}</p>{/if}
   {#if (back !== null && !(images && setting.kind === 'image' && back === '')) || wrong}
     {const target = $derived(back ?? value)}
@@ -74,9 +79,9 @@
       {#if live}<input type="range" min={setting.min} max={setting.max} value={Number(value)} aria-label="{setting.label}, as a slider" oninput={(event) => set(Number(event.currentTarget.value))}>{/if}
     </div>
   {:else if setting.kind === 'toggle'}
-    <label class="check"><input type="checkbox" {id} name="set:{name}" checked={value === true} onchange={(event) => set(event.currentTarget.checked)}> {setting.label}</label>
+    <label class="check"><input type="checkbox" {id} name="set:{name}" checked={value === true} aria-describedby={described} onchange={(event) => set(event.currentTarget.checked)}> {setting.label}</label>
   {:else if setting.kind === 'choice' && setting.options.length <= 4}
-    <fieldset>
+    <fieldset aria-describedby={described}>
       <legend class="label">{setting.label}</legend>
       <div class="choices">
         {#each setting.options as option, index (option.value)}
@@ -86,7 +91,7 @@
     </fieldset>
   {:else if setting.kind === 'choice' || setting.kind === 'font'}
     <label class="label" for={id}>{setting.label}</label>
-    <select class="select" {id} name="set:{name}" {value} onchange={(event) => set(event.currentTarget.value)}>
+    <select class="select" {id} name="set:{name}" {value} aria-describedby={described} onchange={(event) => set(event.currentTarget.value)}>
       {#if setting.kind === 'choice'}
         {#each setting.options as option (option.value)}<option value={option.value} selected={value === option.value}>{option.label}</option>{/each}
       {:else}

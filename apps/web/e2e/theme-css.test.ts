@@ -175,6 +175,7 @@ test('CSS changes the page while someone writes it, and cannot lock them out', a
   await page.goto(`${url}/-/enter?to=${encodeURIComponent(`/-/themes/${theme}`)}`)
   await page.getByRole('tab', { name: 'CSS' }).click()
   const field = page.getByRole('textbox', { name: 'CSS', exact: true })
+  await page.locator('.cm-editor').waitFor()
   await field.fill('h1 { color: rgb(200 0 0) }')
   await expect.poll(() => color(page, '.ws-sheet h1')).toBe(RED)
   await checkScreen(page, 'the editor with CSS')
@@ -260,4 +261,30 @@ test('typing stays quick in a lot of CSS', async ({ app, person }) => {
   console.log('LOG held up for', held)
   // Four tests run at the same time here, so this only catches what is far too slow.
   expect(Math.max(0, ...held)).toBeLessThan(200)
+})
+
+test('controls say which line of the CSS changes them', async ({ app, person }) => {
+  const { theme, url } = await wiki(app, 'css-over', '.ws-header { background: navy }\n.ws-page a { --ws-link: red }\n.ws-only-there { top: 0 }\n.ws-sheet .ws-box { background: none; border-color: red }')
+  const edit = `${url}/-/enter?to=${encodeURIComponent(`/-/themes/${theme}`)}`
+  const plain = await person('ada', { javaScript: false })
+  await plain.goto(edit)
+  // Without scripts nobody knows what is on the page, so only custom properties count.
+  await expect(plain.getByText('Your CSS changes this')).toHaveCount(1)
+  await expect(plain.locator('[data-setting=link]').getByText('Your CSS changes this in line 2.')).toBeVisible()
+
+  const page = await person('ada')
+  await page.goto(edit)
+  const marked = () => page.locator('.control:has(> .help)').evaluateAll((controls) => controls.map((control) => (control as HTMLElement).dataset.setting))
+  await expect.poll(marked).toEqual(['link', 'headerPaper', 'tint', 'boxFill', 'boxLine'])
+  await page.getByRole('tab', { name: 'Header' }).click()
+  await page.locator('[data-setting=headerPaper]').getByRole('link', { name: 'line 1' }).click()
+  await expect(page.getByRole('textbox', { name: 'CSS', exact: true })).toBeFocused()
+  await expect(page.locator('.cm-activeLine')).toContainText('navy')
+  await page.getByRole('tab', { name: 'Look' }).click()
+  await checkScreen(page, 'a control that CSS changes')
+  // There is no box on a list.
+  await page.getByLabel('Page to show').selectOption('A list')
+  await expect.poll(marked).toEqual(['link', 'headerPaper'])
+  await page.getByLabel('Page to show').selectOption('All elements')
+  await expect.poll(marked).toContain('boxFill')
 })

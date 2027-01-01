@@ -15,8 +15,11 @@
     part: ThemePart
     change(name: string, value: unknown, typed: string): void
     images?: Snippet<[string]>
+    /** Settings that the CSS changes as well, with the line. */
+    lines: Map<string, number>
+    openLine?(line: number): void
   }
-  let { values, published, typed, wrong, live, part = $bindable(), change, images }: Props = $props()
+  let { values, published, typed, wrong, live, part = $bindable(), change, images, lines, openLine }: Props = $props()
 
   const PARTS = Object.entries(PART_NAMES) as [ThemePart, string][]
 </script>
@@ -28,7 +31,7 @@
   <section id="part-{name}" class="part" role={live ? 'tabpanel' : undefined} aria-labelledby={live ? `tab-${name}` : `title-${name}`} hidden={live && part !== name}>
     <h2 id="title-{name}" class={{ hidden: live }}>{label}</h2>
     {#each settingsOf(name) as setting (setting)}
-      <Control name={setting} {values} {published} typed={typed[setting]} wrong={wrong[setting]} {live} {change} {images} />
+      <Control name={setting} {values} {published} typed={typed[setting]} wrong={wrong[setting]} {live} {change} {images} line={lines.get(setting)} {openLine} />
     {/each}
   </section>
 {/each}

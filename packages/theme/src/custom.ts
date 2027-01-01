@@ -14,6 +14,7 @@ const MOST_DEPTH = 24
 const MOST_PROBLEMS = 100
 /** Each mistake takes the parser a while. */
 const MOST_MISTAKES = 1000
+const MOST_MATCHES = 10_000
 
 export interface CssProblem {
   line: number
@@ -37,6 +38,10 @@ export interface CompiledCss {
 export interface CssRule {
   /** Empty for a step of an animation. */
   selector: string
+  /** The selector together with those of the rules around it. Empty if that gets too long. */
+  matches: string
+  /** Every condition of an `@media` around it. */
+  media: string[]
   line: number
   column: number
   declarations: { property: string; value: string; line: number; column: number }[]
@@ -155,11 +160,19 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[]): Com
   const seen = { images: new Set<string>(), fonts: new Set<FontName>(), sets: new Map<string, number>() }
   const startOf = (node: CssNode) => node.loc?.start.offset ?? 0
   let current: CssRule | null = null
+  const media: string[] = []
+  /** Puts the rule around it in place of each `&`. */
+  function whole(selectors: string, around: CssRule | null): string {
+    if (!around) return selectors
+    if (around.matches === '') return ''
+    const text = selectors.replace(/"(?:[^"\\]|\\.)*"|&/g, (found) => (found === '&' ? `:is(${around.matches})` : found))
+    return text.length > MOST_MATCHES ? '' : text
+  }
   /** Runs what reads the inside of a rule. */
-  function within(rule: CssNode, selector: () => string, run: () => string): string {
+  function within(rule: CssNode, selector: string, selectors: string, run: () => string): string {
     if (!rules) return run()
     const before = current
-    current = { selector: selector(), ...place(startOf(rule)), declarations: [] }
+    current = { selector, matches: whole(selectors, before), media: [...media], ...place(startOf(rule)), declarations: [] }
     rules.push(current)
     try {
       return run()
@@ -304,7 +317,7 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[]): Com
 
   const readRule = (rule: Rule, inside: boolean): string => attempt(rule, () => {
     const selectors = readSelectors(rule, inside)
-    return `${selectors}{${within(rule, () => generate(rule.prelude), () => readBody(rule.block))}}`
+    return `${selectors}{${within(rule, generate(rule.prelude), selectors, () => readBody(rule.block))}}`
   })
 
   const readKeyframes = ({ prelude, block }: Atrule): string => {
@@ -316,7 +329,7 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[]): Com
       if (step.type === 'Comment') return ''
       const when = step.type === 'Rule' && step.prelude.type === 'SelectorList' ? generate(step.prelude).toLowerCase() : ''
       if (step.type !== 'Rule' || !/^(from|to|\d*\.?\d+%)(,(from|to|\d*\.?\d+%))*$/.test(when)) throw new Refusal(UNREADABLE)
-      return `${when}{${within(step, () => '', () => step.block.children.toArray().map((node) => attempt(node, () => {
+      return `${when}{${within(step, '', '', () => step.block.children.toArray().map((node) => attempt(node, () => {
         if (node.type === 'Comment' || (node.type === 'Raw' && /^[;\s]*$/.test(node.value))) return ''
         if (node.type !== 'Declaration') throw new Refusal(UNREADABLE)
         return readDeclaration(node)
@@ -337,7 +350,10 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[]): Com
     if (rule.prelude) refuseRaw(rule.prelude)
     const condition = rule.prelude ? generate(rule.prelude) : ''
     if (condition.includes('\\')) throw new Refusal('Write this without a backslash.')
-    return `@${name}${condition && ` ${condition}`}{${inside ? readBody(rule.block) : readList(rule.block.children as unknown as List<CssNode>).join('')}}`
+    if (name === 'media') media.push(condition)
+    const text = inside ? readBody(rule.block) : readList(rule.block.children as unknown as List<CssNode>).join('')
+    if (name === 'media') media.pop()
+    return `@${name}${condition && ` ${condition}`}{${text}}`
   })
 
   function readList(nodes: List<CssNode>): string[] {

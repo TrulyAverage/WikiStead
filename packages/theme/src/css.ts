@@ -14,7 +14,7 @@ const family = (property: string) => one(property, (value: FontName) => FONTS[va
 const both = (first: string, second: string): Write => (value) => ({ [first]: value, [second]: value })
 
 /** The custom properties each setting fills. `area.css` and the style sheet of pages use them. */
-const PROPERTIES: Record<string, Write> = {
+export const PROPERTIES: Record<string, Write> = {
   ink: both('--ws-ink', '--ink'),
   softInk: both('--ws-soft-ink', '--faint'),
   paper: both('--ws-paper', '--paper'),
@@ -58,7 +58,7 @@ const BAR_COLOR = `color-mix(in srgb, var(--ws-accent) ${BAR}%, var(--ws-paper))
 const barAbove = (gap: string) => `max-width: none; margin: calc(-1 * ${gap}) calc(-1 * ${gap}) ${gap}; padding: 0.4rem max(0.75rem, ${gap}); background: ${BAR_COLOR}; border-radius: var(--ws-corners, 0px) var(--ws-corners, 0px) 0 0`
 
 /** What a chosen option adds: declarations for the area itself, or rules for what is in it. */
-const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
+export const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
   headingCase: { upper: { '': '--ws-heading-case: uppercase' }, small: { '': '--ws-heading-caps: small-caps' } },
   nameFont: { heading: { '.ws-name': 'font-family: var(--ws-heading-font, var(--ws-body-font, inherit)); font-weight: var(--ws-heading-weight, 750); font-stretch: var(--ws-heading-stretch, 88%); font-style: normal; text-transform: var(--ws-heading-case, none); font-variant-caps: var(--ws-heading-caps, normal)' } },
   namePlace: { center: { '': '--ws-name-place: center' } },

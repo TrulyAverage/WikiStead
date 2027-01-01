@@ -1,11 +1,11 @@
-import { type CompiledCss, type CssRule, themeCss, type ThemeValues } from '@wikistead/theme'
+import { themeCss, type ThemeValues } from '@wikistead/theme'
 import { createAsker } from '#lib/asker.ts'
 import type { Answer, Question } from './css-worker.ts'
 
 const PAUSE = 300
 
 /** The style sheet of the page in the editor. Settings change it at once, and CSS a moment after the last key. */
-export function liveSheet(took: (compiled: CompiledCss, rules: CssRule[]) => void) {
+export function liveSheet(took: (answer: Answer) => void) {
   const sheet = new CSSStyleSheet()
   // First, because the rules of a page come after those of its theme.
   document.adoptedStyleSheets = [sheet, ...document.adoptedStyleSheets]
@@ -27,7 +27,7 @@ export function liveSheet(took: (compiled: CompiledCss, rules: CssRule[]) => voi
     if (!answer || number !== latest) return
     css = answer.compiled.css
     sheet.replaceSync(controls + css)
-    took(answer.compiled, answer.rules)
+    took(answer)
   }
   return {
     show(values: ThemeValues): void {

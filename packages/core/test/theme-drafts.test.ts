@@ -33,7 +33,7 @@ const publish = async (values: Record<string, string | number | boolean>, more: 
 }
 
 test('a draft is there for its author until it is published or thrown away', async () => {
-  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {}, css: '' }, draft: null, newer: null, others: [], images: {}, problems: [], cssImages: [] })
+  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {}, css: '' }, draft: null, newer: null, others: [], images: {}, problems: [], cssImages: [], sets: [] })
   const saved = await save({ bodySize: 19, ink: '#001122', corners: 0 })
   expect((await edit()).draft).toEqual({ values: { bodySize: 19, ink: '#001122' }, css: '', base: await base(), saved })
   expect(await save({ bodySize: 20 }, saved)).toBeGreaterThan(saved)

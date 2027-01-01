@@ -8,11 +8,13 @@
   import Problem from '#lib/look/Problem.svelte'
   import type { FormResult } from '#lib/server/forms.ts'
   import Controls from '#lib/theme/Controls.svelte'
+  import type { Answer } from '#lib/theme/css-worker.ts'
   import CssField from '#lib/theme/CssField.svelte'
   import Tabs from '#lib/theme/Tabs.svelte'
   import ThemePreview from '#lib/theme/ThemePreview.svelte'
   import { hintsFor } from '#lib/theme/css-hints.ts'
   import { focusSetting, liveSheet } from '#lib/theme/live.ts'
+  import { overriddenBy, setDirectly } from '#lib/theme/overridden.ts'
   import { Saving } from '#lib/theme/saving.svelte.ts'
   import { readTheme, withValue } from '#lib/theme/values.ts'
   import { fixWarning, warningsOf } from '#lib/theme/warnings.ts'
@@ -36,6 +38,17 @@
   let typed: Record<string, string> = $state(first.typed)
   let wrong: Record<string, string> = $state(first.wrong)
   let css = $state(first.css)
+  /** What the CSS says, and where settings show. Null until it is read here. */
+  let written: Pick<Answer, 'rules' | 'uses'> | null = $state.raw(null)
+  let lines = $state.raw(untrack(() => setDirectly(first.css === (draft ?? theme).css ? data.sets : [])))
+  $effect(() => {
+    // What is on the page counts, and settings can add to that.
+    void [data.shown, values]
+    const now = written
+    if (!now) return
+    const timer = setTimeout(() => { lines = overriddenBy(now.rules, now.uses, document.querySelector('.ws-area.draft') ?? document.createElement('i')) }, 200)
+    return () => clearTimeout(timer)
+  })
   let hints: CssProblem[] = $state.raw([])
   /** Until the CSS is read here for the first time, the style sheet from the server stays. */
   let read = $state(false)
@@ -57,7 +70,8 @@
   const saving = untrack(() => new Saving(`/-/themes/${theme.id}/draft`, saved, () => ({ values, css, base: own }), (found) => { images = { ...images, ...found.images }; cssImages = found.cssImages }))
   let sheet: ReturnType<typeof liveSheet> | undefined
   onMount(() => {
-    sheet = liveSheet((compiled, rules) => {
+    sheet = liveSheet(({ compiled, rules, uses }) => {
+      written = { rules, uses }
       problems = compiled.problems
       cssImages = compiled.images
       hints = hintsFor(rules)
@@ -244,7 +258,7 @@
         <Tabs label="Look or CSS" bind:selected={side} tabs={[{ name: 'look', label: 'Look', mistake: Object.keys(wrong).length > 0 }, { name: 'css', label: 'CSS', mistake: problems.length > 0 }]} />
       {/if}
       <div id="part-look" role={live ? 'tabpanel' : undefined} aria-labelledby={live ? 'tab-look' : undefined} hidden={live && side !== 'look'}>
-        <Controls {values} published={theme.values} {typed} {wrong} {live} bind:part {change} images={live ? image : undefined} />
+        <Controls {values} published={theme.values} {typed} {wrong} {live} bind:part {change} images={live ? image : undefined} {lines} openLine={live ? (line) => void goToLine({ line }) : undefined} />
         {#if !live && data.mayUpload}<p class="add"><a href="/-/upload" target="_blank">Add an image to the wiki</a></p>{/if}
       </div>
       <div id="part-css" class="css" role={live ? 'tabpanel' : undefined} aria-labelledby={live ? 'tab-css' : undefined} hidden={live && side !== 'css'}>
