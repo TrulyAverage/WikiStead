@@ -31,6 +31,6 @@
   .widths button:hover { border-color: var(--line); }
   .widths button[aria-pressed='true'] { border-color: var(--ink); font-weight: 650; }
   .frame { overflow-x: auto; }
-  .sized { padding: 24px 0; background: #eef3f3; }
+  .sized { padding: 24px 0; background: var(--soft); }
   .sized > div { margin: 0 auto; background: var(--paper); }
 </style>

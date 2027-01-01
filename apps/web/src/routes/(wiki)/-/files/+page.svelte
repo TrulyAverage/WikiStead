@@ -47,6 +47,6 @@
 <style>
   ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); gap: 28px 24px; padding: 0; list-style: none; }
   li { min-width: 0; }
-  img { display: block; width: 100%; height: 10rem; margin-bottom: 8px; object-fit: contain; background: #eef3f3; }
+  img { display: block; width: 100%; height: 10rem; margin-bottom: 8px; object-fit: contain; background: var(--soft); }
   a:not(.button) { font-weight: 650; }
 </style>

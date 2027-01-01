@@ -14,11 +14,13 @@
   type Chosen = { name: string; description: string }
   interface Props {
     writing: Writing
+    /** The color behind the text, which colors are checked against. */
+    paper: string
     chooseImage(take: (image: Chosen) => void): void
     /** Adds or changes a link in the text of a footnote. */
     link(view: EditorView): void
   }
-  let { writing, chooseImage, link }: Props = $props()
+  let { writing, paper, chooseImage, link }: Props = $props()
 
   const DESCRIBE = 'Describe this image for people who cannot see it. Leave this empty if it is only decoration.'
   const PARTS_OF_TABLES = ['tableRow', 'tableCell']
@@ -111,7 +113,7 @@
       <div class="fields">
         {#each declared as [name, declaration] (name)}
           <Setting {name} {declaration} value={current.settings[name] ?? declaration.default} change={(value) => change(name, value)} assets={visual.assets}
-            warning={declaration.kind === 'color' ? colorWarning(current.type, current.settings) : null}
+            warning={declaration.kind === 'color' ? colorWarning(current.type, current.settings, paper) : null}
             help={current.type === 'image' && name === 'alt' && !current.settings.alt ? DESCRIBE : ''}
             choose={() => imageFor((image, position) => changeSettings(position, { [name]: image.name }))} />
         {/each}

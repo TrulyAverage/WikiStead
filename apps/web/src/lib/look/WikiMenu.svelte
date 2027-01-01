@@ -40,15 +40,13 @@
 {/if}
 
 <style>
-  nav { min-width: 0; }
   summary { width: fit-content; padding: 4px 0; font-weight: 650; cursor: pointer; }
-  ul { margin: 0; padding: 0; list-style: none; }
-  .ws-links { display: flex; flex-wrap: wrap; gap: 8px 20px; }
   li { min-width: 0; overflow-wrap: anywhere; }
   a { color: inherit; }
   a[aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
   @media (max-width: 600px) {
-    .ws-links { flex-direction: column; padding: 8px 0; }
+    .ws-links { flex-direction: column; align-items: stretch; padding: 8px 0; }
+    .ws-links :global(.ws-group > ul) { position: static; width: auto; max-height: none; padding: 4px 0 0 16px; border: 0; background: none; color: inherit; }
   }
   /* Wide screens always show the links. Browsers that cannot do this keep the button. */
   @supports selector(::details-content) {

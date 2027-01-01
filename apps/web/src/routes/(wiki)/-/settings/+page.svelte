@@ -88,6 +88,7 @@
     </div>
 
     <h2>Who can take part</h2>
+    <p><a href="/-/members">Members and invitations</a></p>
     {#if ready}
       <div class="actions">
         <span>Fill in from:</span>

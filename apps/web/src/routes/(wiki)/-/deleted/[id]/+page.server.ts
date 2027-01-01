@@ -3,7 +3,7 @@ import { parsePageName, Problem, type Role } from '@wikistead/core'
 import { pagePath } from '#lib/page-path.ts'
 import { core } from '#lib/server/app.ts'
 import { formAction, readId } from '#lib/server/forms.ts'
-import { render, type Rendered } from '#lib/server/pages.ts'
+import { render, type Rendered, showLook, type Shown } from '#lib/server/pages.ts'
 import { currentWiki, requireActor } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad } from './$types'
 
@@ -19,14 +19,16 @@ export const load: PageServerLoad = async (event) => {
   const actor = requireActor(event)
   const page = await core.pages.findDeleted(actor, idOf(event))
   let body: Rendered | null = null
+  let shown: Shown | null = null
   try {
-    const { document } = await core.history.read(actor, page.id, page.revisions)
+    const { document, look } = await core.history.read(actor, page.id, page.revisions)
     body = await render(actor, (await currentWiki(event)).id, document)
     event.locals.pageCss = body.css || null
+    shown = showLook(event, 'page', look)
   } catch (problem) {
     if (!(problem instanceof Problem) || problem.code !== 'hidden') throw problem
   }
-  return { page, body }
+  return { page, body, look: shown }
 }
 
 export const actions: Actions = {

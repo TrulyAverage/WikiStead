@@ -145,6 +145,6 @@
   [type='color'] { flex: none; width: 48px; height: auto; min-height: 44px; padding: 3px; border: 2px solid var(--ink); background: var(--paper); }
   .warning { margin-top: 5px; padding: 6px 10px; background: var(--yellow); font-size: 15px; }
   .help { margin-top: 5px; }
-  img { display: block; width: 100%; height: 8rem; object-fit: contain; background: #eef3f3; }
+  img { display: block; width: 100%; height: 8rem; object-fit: contain; background: var(--soft); }
   .file { margin: 6px 0 10px; font-size: 15px; }
 </style>

@@ -25,6 +25,6 @@
 </div>
 
 <style>
-  .toolbar { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 8px 14px; background: #eef3f3; border: 2px solid var(--ink); border-bottom: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 8px 14px; background: var(--soft); border: 2px solid var(--ink); border-bottom: 0; }
   .toolbar > button { padding: 2px 0; border: 0; background: none; text-decoration: underline; text-underline-offset: .16em; cursor: pointer; }
 </style>

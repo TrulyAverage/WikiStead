@@ -1,5 +1,6 @@
 <script lang="ts">
   import { suggestPageName } from '@wikistead/core/page-names'
+  import { allValues } from '@wikistead/theme'
   import '@wikistead/editor/editing.css'
   import { onMount, tick, untrack } from 'svelte'
   import { beforeNavigate } from '$app/navigation'
@@ -13,12 +14,14 @@
   import Toolbar from '#lib/edit/Toolbar.svelte'
   import { type Mode, Writing } from '#lib/edit/writing.svelte.ts'
   import { LICENSE_NAMES } from '#lib/licenses.ts'
+  import Canvas from '#lib/look/Canvas.svelte'
   import Field from '#lib/look/Field.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import PageBody from '#lib/page/PageBody.svelte'
   import type { ConflictView, Draft } from '#lib/server/editing.ts'
   import type { FormResult } from '#lib/server/forms.ts'
+  import { editing } from '#lib/look/theme.svelte.ts'
   import { submit } from '#lib/submit.ts'
   import type { PageProps } from './$types'
 
@@ -43,6 +46,13 @@
   let images: ReturnType<typeof Images> | null = $state.raw(null)
   /** Images added to a page that does not exist yet belong to the whole wiki. */
   const uploadPath = $derived(`/-/upload${existing ? `?page=${encodeURIComponent(draft.address)}` : ''}`)
+  /** The theme the page will have. It is shown on the page here, before anything is saved. */
+  const chosen = $derived(data.themes?.themes.find(({ id }) => id === draft.theme))
+  $effect(() => {
+    if (data.themes) editing.css = chosen?.versionId ?? data.themes.usual.look.css
+    return () => { editing.css = undefined }
+  })
+  const paper = $derived(data.look?.plain ? '#ffffff' : chosen ? String(allValues(chosen.values).paper) : data.themes?.usual.look.paper ?? '#ffffff')
   const problems = $derived(writing.problems ?? (result?.problem?.code === 'markup' ? result.problem.details.problems as Found[] : []))
   let lost: string | null = $state(null)
   let preview = $derived((result?.done?.preview as Preview | undefined) ?? null)
@@ -96,7 +106,8 @@
   }
 
   function host(element: HTMLElement) {
-    const [visual, code] = element.children as unknown as [HTMLElement, HTMLElement]
+    const visual = element.querySelector<HTMLElement>('.ws-area')!
+    const code = element.lastElementChild as HTMLElement
     void untrack(() => writing.start({ visual, code }, () => draft.text))
     return () => {
       // Written while the editor still knows the text.
@@ -186,7 +197,7 @@
         {#if ready}<button type="button" class="button quiet" onclick={() => { preview = null }}>Back to writing</button>{/if}
       </Notice>
       <h1 id="preview-title" tabindex="-1" {@attach (heading) => heading.focus()}>{preview.title || 'No title yet'}</h1>
-      <PreviewFrame><PageBody html={preview.html} css={preview.css} /></PreviewFrame>
+      <PreviewFrame><Canvas><PageBody html={preview.html} css={preview.css} /></Canvas></PreviewFrame>
     </section>
   {/if}
 
@@ -255,12 +266,12 @@
           <div class="text">
             {#if writing.mode === 'visual' && writing.parts}<writing.parts.VisualToolbar {writing} {pick} link={() => link?.open()} settings={() => panel?.show()} />{/if}
             <div {@attach host}>
-              <div class="canvas" hidden={writing.mode !== 'visual'}></div>
+              <div class="canvas" hidden={writing.mode !== 'visual'}><div class="ws-area"></div></div>
               <div hidden={writing.mode !== 'code'}></div>
             </div>
             {#if writing.mode === 'visual' && writing.parts}<writing.parts.InsertList {writing} /><writing.parts.Link bind:this={link} {writing} />{/if}
           </div>
-          {#if writing.mode === 'visual' && writing.parts}<writing.parts.Settings bind:this={panel} {writing} link={(view) => link?.open(view)} chooseImage={(take) => images?.open(undefined, take)} />{/if}
+          {#if writing.mode === 'visual' && writing.parts}<writing.parts.Settings bind:this={panel} {writing} {paper} link={(view) => link?.open(view)} chooseImage={(take) => images?.open(undefined, take)} />{/if}
         </div>
       </div>
       <textarea class="input" id="text" name="text" rows="20" hidden={writing.mode !== null || writing.busy} aria-invalid={problems.length > 0 ? 'true' : undefined} bind:value={draft.text}></textarea>
@@ -307,7 +318,8 @@
   .note:not(:empty) { margin-bottom: 10px; }
   @media (min-width: 1100px) { .sides { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 24px; align-items: start; } }
   .text { position: relative; }
-  .canvas { margin-top: -2px; container: ws-canvas / inline-size; border: 2px solid var(--ink); background: var(--paper); }
+  .canvas { margin-top: -2px; container: ws-canvas / inline-size; border: 2px solid var(--ink); }
+  .canvas > div { background: var(--ws-paper, var(--paper)); }
   .canvas:focus-within { outline: 3px solid var(--red); outline-offset: 2px; }
   textarea { display: block; min-height: 22rem; font: 15px/1.6 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; resize: vertical; }
   textarea[hidden] { display: none; }

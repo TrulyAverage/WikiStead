@@ -179,7 +179,7 @@
   ul[hidden] { display: none; }
   li { padding: 8px 12px; cursor: pointer; overflow-wrap: anywhere; }
   li + li { border-top: 1px solid var(--line); }
-  li:hover { background: #eef3f3; }
+  li:hover { background: var(--soft); }
   li[aria-selected='true'] { background: var(--ink); color: var(--paper); }
   li:not([aria-selected='true']) .detail { color: var(--faint); }
   .detail { font-size: 15px; }

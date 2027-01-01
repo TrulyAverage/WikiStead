@@ -50,6 +50,12 @@ async function serveFile({ request, url }: { request: Request; url: URL }, path:
   })
 }
 
+/** The theme comes before the rules of the page, so that what an author chose for one element wins. */
+function themeLink({ theme }: App.Locals): string {
+  const css = theme.page === undefined ? theme.wiki : theme.page
+  return css ? `<link id="theme-css" rel="stylesheet" href="/-/theme/${css}.css">` : ''
+}
+
 /** Adds sources to one part of a policy. */
 function allow(policy: string, part: string, sources: string[]): string {
   if (sources.length === 0) return policy
@@ -78,6 +84,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   event.locals.place = place
   event.locals.pageCss = null
+  event.locals.theme = {}
   event.locals.actor = null
   event.locals.sessionId = null
   // Screens show this error themselves. Anything else must not run at all.
@@ -96,7 +103,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
 
   const css = () => event.locals.pageCss ?? ''
-  const response = await resolve(event, { transformPageChunk: ({ html }) => (css() ? html.replace('</head>', () => `<style id="page-css">${css()}</style></head>`) : html) })
+  const response = await resolve(event, { transformPageChunk: ({ html }) => html.replace('</head>', () => `${themeLink(event.locals)}${css() ? `<style id="page-css">${css()}</style>` : ''}</head>`) })
   const { headers } = response
   const policy = headers.get('content-security-policy')
   if (policy) {

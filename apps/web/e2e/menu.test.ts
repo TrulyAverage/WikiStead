@@ -41,6 +41,7 @@ for (const javaScript of [true, false]) {
       { label: 'Ports', links: [{ label: 'Weather', to: 'https://weather.example/skerry' }, { label: 'North', to: 'port:north-quay' }] },
     ])
 
+    await page.goto(url)
     const menu = page.getByRole('navigation', { name: 'Wiki', exact: true })
     await menu.getByText('Ports', { exact: true }).click()
     await expect(menu.getByRole('link', { name: 'Weather' })).toHaveAttribute('href', 'https://weather.example/skerry')
@@ -49,15 +50,17 @@ for (const javaScript of [true, false]) {
 
     await page.goto(`${url}/-/menu`)
     await page.getByRole('button', { name: 'Use the usual menu' }).click()
+    await expect(page.getByText('Menu saved.')).toBeVisible()
+    await page.goto(url)
     await expect(menu.getByRole('link')).toHaveText(USUAL)
   })
 }
 
 test('two admins do not overwrite each other', async ({ app, person }) => {
   const ada = await app.actor('ada')
-  const { id } = await app.core.wikis.create(ada, { name: 'Skerry', address: 'twice', preset: 'open' })
+  const { id } = await app.core.wikis.create(ada, { name: 'Skerry', address: 'menu-twice', preset: 'open' })
   const page = await person('ada')
-  await page.goto(`${app.wiki('twice')}/-/enter?to=${encodeURIComponent('/-/menu')}`)
+  await page.goto(`${app.wiki('menu-twice')}/-/enter?to=${encodeURIComponent('/-/menu')}`)
   await page.getByRole('group', { name: 'Line 1', exact: true }).getByLabel('Name').fill('Everything')
   await app.core.menu.save(ada, id, [{ label: 'Tides', to: 'tides' }], 1)
   await page.getByRole('button', { name: 'Save menu' }).last().click()
@@ -69,9 +72,9 @@ test('two admins do not overwrite each other', async ({ app, person }) => {
 })
 
 test('on a phone the menu opens with a button and closes with Escape', async ({ app, page }) => {
-  await app.core.wikis.create(await app.actor('ada'), { name: 'Harrow Skerry', address: 'phone', preset: 'open' })
+  await app.core.wikis.create(await app.actor('ada'), { name: 'Harrow Skerry', address: 'pocket', preset: 'open' })
   await page.setViewportSize({ width: 320, height: 600 })
-  await page.goto(app.wiki('phone'))
+  await page.goto(app.wiki('pocket'))
   const menu = page.getByRole('navigation', { name: 'Wiki', exact: true })
   await expect(menu.getByRole('link', { name: 'Pages' })).toBeHidden()
   await menu.getByText('Menu', { exact: true }).focus()

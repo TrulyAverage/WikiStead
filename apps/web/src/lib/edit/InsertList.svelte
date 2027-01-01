@@ -63,10 +63,10 @@
   .plus { position: absolute; z-index: 3; width: 34px; height: 34px; padding: 0; border: 2px solid var(--ink); background: var(--paper); cursor: pointer; }
   .plus::before, .plus::after { content: ''; position: absolute; inset: 14px 7px; background: var(--ink); }
   .plus::after { transform: rotate(90deg); }
-  .plus:hover { background: #eef3f3; }
+  .plus:hover { background: var(--soft); }
   ul { position: absolute; z-index: 5; width: 240px; max-height: 276px; overflow-y: auto; margin: 0; padding: 6px 0; border: 2px solid var(--ink); background: var(--paper); list-style: none; }
   .above { transform: translateY(-100%); }
   li { padding: 7px 16px; cursor: pointer; }
-  li:hover { background: #eef3f3; }
+  li:hover { background: var(--soft); }
   li[aria-selected='true'] { background: var(--ink); color: var(--paper); }
 </style>

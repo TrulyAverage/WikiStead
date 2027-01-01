@@ -67,7 +67,7 @@
   fieldset { padding-top: 16px; border-top: 2px solid var(--ink); }
   legend { float: left; width: 100%; margin-bottom: 14px; font-size: 22px; font-weight: 750; font-stretch: 88%; }
   .versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; clear: both; }
-  .choices { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 18px; padding: 10px 14px; background: #eef3f3; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 18px; padding: 10px 14px; background: var(--soft); }
   .choices label { display: flex; gap: 9px; align-items: center; cursor: pointer; font-weight: 650; }
   input[type='radio'] { width: 20px; height: 20px; margin: 0; accent-color: var(--red); }
   @media (max-width: 700px) { .versions { grid-template-columns: minmax(0, 1fr); } }

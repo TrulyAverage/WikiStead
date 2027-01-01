@@ -64,7 +64,7 @@
 <Shortcuts bind:this={shortcuts} />
 
 <style>
-  .toolbar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 8px 14px; background: #eef3f3; border: 2px solid var(--ink); }
+  .toolbar { position: sticky; top: 0; z-index: 6; display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; padding: 8px 14px; background: var(--soft); border: 2px solid var(--ink); }
   .toolbar > button { padding: 2px 0; border: 0; background: none; text-decoration: underline; text-underline-offset: .16em; cursor: pointer; }
   .toolbar > button[aria-pressed='true'] { font-weight: 700; text-decoration-thickness: 4px; }
   .toolbar :global(li > button[aria-pressed='true']) { font-weight: 700; }

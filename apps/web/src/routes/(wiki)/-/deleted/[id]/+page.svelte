@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Canvas from '#lib/look/Canvas.svelte'
   import Field from '#lib/look/Field.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import PageBody from '#lib/page/PageBody.svelte'
@@ -29,7 +30,7 @@
 
   <section>
     <h2>The last version</h2>
-    {#if data.body}<PageBody {...data.body} />{:else}<p>A moderator hid this version.</p>{/if}
+    {#if data.body}<Canvas><PageBody {...data.body} /></Canvas>{:else}<p>A moderator hid this version.</p>{/if}
   </section>
 
   {#if page.mayRemove}

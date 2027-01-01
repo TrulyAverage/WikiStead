@@ -12,5 +12,5 @@ export const load: PageServerLoad = async (event) => {
   if (config.singleWiki && !await core.wikis.only()) return { screen: 'setup' as const }
   await currentWiki(event)
   const wiki = await openWiki(event)
-  return { screen: 'wiki' as const, wiki, counts: await countsFor(event, wiki), signIn: signInPath(event), ...await readPage(event, { category: '', name: 'home' }) }
+  return { screen: 'wiki' as const, area: true, wiki, counts: await countsFor(event, wiki), signIn: signInPath(event), ...await readPage(event, { category: '', name: 'home' }) }
 }

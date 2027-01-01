@@ -185,5 +185,5 @@
   li { min-width: 0; }
   li button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; overflow-wrap: anywhere; font-size: 15px; }
   li button:hover span { text-decoration: underline; }
-  img { display: block; width: 100%; height: 6.5rem; object-fit: contain; background: #eef3f3; }
+  img { display: block; width: 100%; height: 6.5rem; object-fit: contain; background: var(--soft); }
 </style>

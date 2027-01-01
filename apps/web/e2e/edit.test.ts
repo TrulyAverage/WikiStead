@@ -170,7 +170,7 @@ test('unsaved work comes back', async ({ app, person }) => {
   // Leaving asks first.
   let asked = 0
   next.on('dialog', (dialog) => { asked++; void dialog.dismiss() })
-  await next.getByRole('banner').getByRole('link', { name: 'Members' }).click()
+  await next.getByRole('banner').getByRole('link', { name: 'Harrow Skerry' }).click()
   await expect.poll(() => asked).toBe(1)
   await expect(text(next)).toHaveText('A long evening of work.')
 
@@ -200,8 +200,8 @@ test('leaving right after typing keeps the text', async ({ app, person }) => {
     await page.waitForTimeout(1200)
     await text(page).press('End')
     await page.keyboard.type(' And a word.')
-    await page.getByRole('banner').getByRole('link', { name: 'Members' }).click()
-    await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible()
+    await page.getByRole('banner').getByRole('link', { name: 'Harrow Skerry' }).click()
+    await expect(page.getByRole('navigation', { name: 'Page' })).toBeVisible()
     await page.waitForTimeout(pause)
     await page.goto(`${url}/-/edit/home`)
     await page.getByRole('button', { name: 'Restore' }).first().click()

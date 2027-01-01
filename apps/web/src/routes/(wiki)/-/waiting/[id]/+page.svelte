@@ -6,6 +6,7 @@
   import When from '#lib/look/When.svelte'
   import Author from '#lib/page/Author.svelte'
   import Comparison from '#lib/page/Comparison.svelte'
+  import Canvas from '#lib/look/Canvas.svelte'
   import PageBody from '#lib/page/PageBody.svelte'
   import Readers from '#lib/page/Readers.svelte'
   import { waitingName } from '#lib/page/revisions.ts'
@@ -74,7 +75,7 @@
   {#if body}
     <section>
       <h2>How the page would look</h2>
-      <div class="page"><PageBody {...body} /></div>
+      <div class="page"><Canvas><PageBody {...body} /></Canvas></div>
       {#if data.tags.length > 0}<p>Tags: {data.tags.join(', ')}</p>{/if}
     </section>
   {/if}

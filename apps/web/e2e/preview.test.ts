@@ -22,7 +22,7 @@ async function preview(app: App, page: Page, address: string): Promise<void> {
   await page.getByRole('button', { name: 'Preview' }).click()
 }
 const direction = (page: Page) => page.locator('.ws-page .ws-columns').evaluate((element) => getComputedStyle(element).flexDirection)
-const width = (page: Page) => page.locator('.ws-page').evaluate((element) => element.getBoundingClientRect().width)
+const width = (page: Page) => page.locator('.preview .ws-canvas').evaluate((element) => element.getBoundingClientRect().width)
 
 test('a preview shows the page on a phone, a tablet and a desktop', async ({ app, person }) => {
   const page = await person('ada')

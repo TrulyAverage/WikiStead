@@ -32,6 +32,8 @@
 }
 .ws-name { max-width: 100%; font-size: min(var(--ws-name-size, 2.125rem), 12cqi); text-decoration: none; }
 .ws-description { display: var(--ws-description, none); margin: 0; }
+/* The home page says the same, unless it already stands below the name. */
+.ws-about { display: var(--ws-home-description, block); }
 
 .ws-menu {
   grid-area: menu;
@@ -58,6 +60,10 @@
 }
 
 /* Titles of pages and lists. Headings inside a page have their own rules. */
+/* Only a page, on a screen that does not belong to the wiki. */
+.ws-canvas { background: var(--ws-paper, var(--paper)); padding: var(--ws-canvas-space, 1.25rem); }
+.ws-sheet:focus { outline: none; }
+
 .ws-area :is(h1, h2, h3):not(.ws-page *) {
   color: var(--ws-heading-ink, inherit);
   font-family: var(--ws-heading-font, var(--ws-body-font, inherit));

@@ -37,7 +37,7 @@ const PROPERTIES: Record<string, Write> = {
   headerSpace: size('--ws-header-space'),
   headerLine: one('--ws-header-line', (value: boolean) => (value ? '2px' : '0px')),
   nameSize: size('--ws-name-size'),
-  showDescription: one('--ws-description', (value: boolean) => (value ? 'block' : 'none')),
+  showDescription: (value: boolean) => ({ '--ws-description': value ? 'block' : 'none', '--ws-home-description': value ? 'none' : 'block' }),
   menuPaper: one('--ws-menu-paper'),
   menuInk: one('--ws-menu-ink'),
   menuSpace: size('--ws-menu-space'),
@@ -61,7 +61,7 @@ const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
   nameFont: { heading: { '.ws-name': 'font-family: var(--ws-heading-font, var(--ws-body-font, inherit)); font-weight: var(--ws-heading-weight, 750); font-stretch: var(--ws-heading-stretch, 88%); font-style: normal; text-transform: var(--ws-heading-case, none); font-variant-caps: var(--ws-heading-caps, normal)' } },
   namePlace: { center: { '': '--ws-name-place: center' } },
   menuPlace: {
-    top: { '.ws-layout': "grid-template: 'header' auto 'menu' auto 'page' 1fr / minmax(0, 1fr)" },
+    top: { '.ws-layout': "grid-template: 'header' auto 'menu' auto 'page' 1fr / minmax(0, 1fr)", '.ws-links': 'justify-content: var(--ws-name-place, flex-start)' },
     left: { '.ws-layout': "grid-template: 'header' auto 'menu' auto 'page' 1fr / minmax(0, 1fr)" },
     hidden: { '.ws-layout': "grid-template: 'header' auto 'page' 1fr / minmax(0, 1fr)", '.ws-menu': 'display: none' },
   },
@@ -114,9 +114,9 @@ const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
 const WIDE: Record<string, Record<string, string>> = {
   left: {
     '.ws-layout': "grid-template: 'header header' auto 'menu page' 1fr / minmax(11rem, 15rem) minmax(0, 1fr)",
-    '.ws-menu': 'padding-block: calc(var(--ws-page-gap, 2.5rem) * 0.8); border-bottom: 0',
+    '.ws-menu': 'align-content: start; padding-block: var(--ws-page-gap, 2.5rem); border-bottom: 0',
     '.ws-menu .ws-links': 'flex-direction: column; align-items: stretch; gap: calc(var(--ws-menu-space, 1.25rem) / 2)',
-    '.ws-menu .ws-group > ul': 'position: static; padding: 0.35rem 0 0 1rem; border: 0; background: none',
+    '.ws-menu .ws-group > ul': 'position: static; width: auto; max-height: none; padding: 0.35rem 0 0 1rem; border: 0; background: none; color: inherit',
   },
 }
 

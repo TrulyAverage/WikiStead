@@ -6,7 +6,23 @@ import { coreRegistry, type PageDocument } from '@wikistead/document'
 import { renderDocument } from '@wikistead/render'
 import { pagePath, toolPath } from '#lib/page-path.ts'
 import { core } from './app.ts'
+import { readCookie } from './cookies.ts'
 import { currentWiki, requireActor } from './place.ts'
+
+/** How the look of a wiki or a page reaches its screen. */
+export interface Shown {
+  /** The version of the theme. Null if it needs no CSS. */
+  css: string | null
+  plain: boolean
+}
+
+/** Makes the answer bring the CSS of a theme, unless this person turned themes off. */
+export function showLook(event: Pick<RequestEvent, 'locals' | 'cookies'>, of: 'page' | 'wiki', look: { css: string | null } | null): Shown | null {
+  if (!look) return null
+  const plain = readCookie(event.cookies, 'plain') !== undefined
+  event.locals.theme[of] = plain ? null : look.css
+  return { css: look.css, plain }
+}
 
 export interface Rendered {
   html: string
@@ -52,10 +68,10 @@ export async function readPage(event: RequestEvent, address: PageName) {
   if (found.kind === 'missing') {
     error(404, { message: 'There is no page at this address yet.', code: 'no-page', details: { mayCreate: found.mayCreate, page: formatPageName(address) } })
   }
-  const { document, ...page } = found.page
+  const { document, look, ...page } = found.page
   const body = await render(actor, id, document, { published })
   event.locals.pageCss = body.css || null
-  return { page, body, excerpt: excerptOf(document, 200), merged: await readMerge(event, page.id) }
+  return { reading: true, look: showLook(event, 'page', look), page, body, excerpt: excerptOf(document, 200), merged: await readMerge(event, page.id) }
 }
 
 /** Who else changed the page while someone wrote. Known from the address that saving leads to. */

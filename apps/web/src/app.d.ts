@@ -1,4 +1,6 @@
 import type { Actor, WikiRef, WikiView } from '@wikistead/core'
+import type { Draft } from '#lib/server/editing.ts'
+import type { Shown } from '#lib/server/pages.ts'
 
 declare global {
   namespace App {
@@ -8,11 +10,22 @@ declare global {
       sessionId: string | null
       /** Rules of the wiki page on this screen, for a style element. */
       pageCss: string | null
+      /** Versions of the themes this screen needs. That of the page counts before that of the wiki, and null means none. */
+      theme: { page?: string | null; wiki?: string | null }
+      /** What was sent from an editor, which the screen that answers shows again. */
+      draft?: Draft
       actor: Actor | null
     }
     interface PageData {
       wiki?: WikiView | null
+      counts?: { waiting: number; reports: number } | null
       page?: unknown
+      /** Whether the screen has the look of the wiki. */
+      area?: boolean
+      /** Whether the screen is for reading a page. */
+      reading?: boolean
+      /** The theme of the wiki or the page, and whether this person turned themes off. */
+      look?: Shown | null
     }
     interface Error {
       code?: string

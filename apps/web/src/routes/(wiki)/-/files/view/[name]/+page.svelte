@@ -73,9 +73,9 @@
 </div>
 
 <style>
-  .picture { display: block; width: fit-content; max-width: 100%; background: #eef3f3; }
+  .picture { display: block; width: fit-content; max-width: 100%; background: var(--soft); }
   img { display: block; max-width: 100%; max-height: 70vh; width: auto; height: auto; }
-  code { display: block; width: fit-content; max-width: 100%; padding: 8px 12px; background: #eef3f3; overflow-wrap: anywhere; font: 15px/1.5 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; }
+  code { display: block; width: fit-content; max-width: 100%; padding: 8px 12px; background: var(--soft); overflow-wrap: anywhere; font: 15px/1.5 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; }
   h2 { margin-top: 48px; }
   ol { padding: 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 0 20px; padding: 9px 0; border-top: 1px solid var(--line); }

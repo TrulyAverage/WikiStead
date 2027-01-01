@@ -1,72 +1,29 @@
 <script lang="ts">
+  import type { PageView } from '@wikistead/core'
   import type { Snippet } from 'svelte'
   import { page } from '$app/state'
   import '#lib/look/look.css'
+  import Bar from '#lib/look/Bar.svelte'
   import Day from '#lib/look/Day.svelte'
-  import Menu from '#lib/look/Menu.svelte'
   import Notice from '#lib/look/Notice.svelte'
-  import WikiMenu from '#lib/look/WikiMenu.svelte'
+  import WikiArea from '#lib/look/WikiArea.svelte'
+  import { editing, showTheme } from '#lib/look/theme.svelte.ts'
   import { submit } from '#lib/submit.ts'
   import type { LayoutData } from './$types'
 
   let { data, children }: { data: LayoutData; children: Snippet } = $props()
 
   const wiki = $derived(page.data.wiki ?? null)
-  const counts = $derived(page.data.counts ?? null)
-  const numbered = (label: string, number: number) => (number > 0 ? `${label} (${number})` : label)
-  /** A page is open to this person although the wiki around it is not. */
-  const hidden = $derived(!wiki && page.data.page !== undefined)
   const onSite = $derived(data.place === 'site')
-  const here = $derived(encodeURIComponent(page.url.pathname + page.url.search))
-  const signIn = $derived(onSite ? `/-/sign-in${page.url.pathname === '/' && !data.singleWiki ? '' : `?next=${here}`}` : `/-/enter?to=${here}`)
-  const current = (path: string) => (page.url.pathname === path ? 'page' as const : undefined)
+  /** Screens that belong to the wiki have its look. On the others, only pages that are shown on them do. */
+  const area = $derived(page.data.area === true && (wiki !== null || page.data.page !== undefined))
+  const reading = $derived(page.data.reading ? page.data.page as Omit<PageView, 'document' | 'look'> : null)
+  const look = $derived(page.data.look ?? null)
+  $effect(() => { void showTheme(look?.plain ? null : editing.css !== undefined ? editing.css : look?.css ?? null) })
 </script>
 
 <a class="skip" href="#content">Skip to content</a>
-<header>
-  {#if wiki}
-    <a class="lettering {wiki.lettering} name" href="/">{wiki.name}</a>
-    <WikiMenu entries={wiki.menu} />
-    <nav aria-label="This wiki">
-      {#if counts}
-        <Menu label={numbered('Moderate', counts.waiting + counts.reports)}>
-          <li><a href="/-/waiting" aria-current={current('/-/waiting')}>{numbered('Waiting', counts.waiting)}</a></li>
-          <li><a href="/-/reports" aria-current={current('/-/reports')}>{numbered('Reports', counts.reports)}</a></li>
-          <li><a href="/-/blocks" aria-current={current('/-/blocks')}>Blocked people</a></li>
-          <li><a href="/-/log" aria-current={current('/-/log')}>Log</a></li>
-        </Menu>
-      {:else if wiki.standing?.waits}
-        <a href="/-/waiting" aria-current={current('/-/waiting')}>Your changes</a>
-      {/if}
-      {#if wiki.can.manage}<a href="/-/settings" aria-current={current('/-/settings')}>Settings</a>{/if}
-      <a class="small" href="/-/search" aria-current={current('/-/search')}>Search</a>
-    </nav>
-    {#if page.url.pathname !== '/-/search'}
-      <form class="search" role="search" action="/-/search" aria-label="Search this wiki">
-        <input class="input" type="search" name="q" aria-label="Search this wiki" maxlength="200" size="14" autocomplete="off" required>
-        <button class="button quiet">Search</button>
-      </form>
-    {/if}
-  {:else if hidden}
-    <a class="name" href="/">{page.url.hostname}</a>
-  {:else}
-    <a class="logo" href={data.siteUrl}>WikiStead</a>
-  {/if}
-  {#if data.place !== 'nowhere'}
-    <nav class="account" aria-label="Account">
-      {#if data.person}
-        {#if data.person.operator && onSite}<a href="/-/operator" aria-current={current('/-/operator')}>Operator</a>{/if}
-        <a href="{data.siteUrl}/-/account" aria-current={onSite ? current('/-/account') : undefined}>{data.person.username}</a>
-        <form method="post" action="/-/sign-out">
-          <button class="button link">{data.singleWiki ? 'Sign out' : 'Sign out of all wikis'}</button>
-        </form>
-      {:else}
-        <a href={signIn}>Sign in</a>
-      {/if}
-      {#if onSite && !data.singleWiki}<a class="button" href="/-/create">Create a wiki</a>{/if}
-    </nav>
-  {/if}
-</header>
+<Bar {data} {wiki} counts={page.data.counts ?? null} {reading} />
 
 {#if data.person && !data.person.verified}
   <aside aria-label="Confirm your email address"><Notice>
@@ -87,11 +44,19 @@
   </Notice></aside>
 {/if}
 
-<main id="content" tabindex="-1">{@render children()}</main>
+{#if area}<WikiArea {wiki}>{@render children()}</WikiArea>
+{:else}<main id="content" tabindex="-1">{@render children()}</main>{/if}
 
 <footer>
   {#if wiki && !data.singleWiki}<a href={data.siteUrl}>Hosted on WikiStead</a>{/if}
   {#if wiki}<a href="/-/report">Report this wiki</a>{/if}
+  {#if look?.css}
+    <form method="post" action="/-/plain">
+      <input type="hidden" name="next" value={page.url.pathname + page.url.search}>
+      <input type="hidden" name="plain" value={look.plain ? '' : '1'}>
+      <button class="button link">{look.plain ? 'Show its theme' : 'Show without its theme'}</button>
+    </form>
+  {/if}
   {#each data.links as { name, url } (name)}<a href={url}>{name}</a>{/each}
   <a href={data.sourceUrl}>Source code</a>
 </footer>
@@ -99,28 +64,6 @@
 <style>
   .skip { position: absolute; left: -999px; z-index: 1; padding: 10px 16px; background: var(--paper); }
   .skip:focus { left: 8px; top: 8px; }
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px 28px;
-    padding: 12px var(--edge);
-    border-bottom: 2px solid var(--ink);
-  }
-  .logo { font-weight: 800; font-stretch: 112%; font-size: 22px; text-decoration: none; }
-  .name { font-size: 26px; text-decoration: none; }
-  nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
-  nav a[aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
-  .account { margin-left: auto; }
-  .small { display: none; }
-  .search { display: flex; }
-  .search .input { width: auto; padding: 5px 10px; }
-  .search .button { padding: 5px 12px; border-left: 0; }
-  @media (max-width: 560px) {
-    .account { margin-left: 0; }
-    .small { display: inline; }
-    .search { display: none; }
-  }
   main:focus { outline: none; }
   footer { display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 24px var(--edge); border-top: 1px solid var(--line); font-size: 15px; }
 </style>

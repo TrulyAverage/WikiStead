@@ -5,7 +5,7 @@
   import PageScreen from './PageScreen.svelte'
 
   interface Props {
-    page: Omit<PageView, 'document'>
+    page: Omit<PageView, 'document' | 'look'>
     body: { html: string; css: string }
     excerpt: string
     merged?: { names: string[]; from: number; to: number } | null
@@ -24,7 +24,7 @@
         {#if wiki.status === 'pending'}
           <Notice><p>This wiki is waiting for approval. Until then only you can see it.</p></Notice>
         {/if}
-        {#if wiki.description}<p class="description">{wiki.description}</p>{/if}
+        {#if wiki.description}<p class="ws-about">{wiki.description}</p>{/if}
         {#if wiki.member}
           <!-- Nothing to join. -->
         {:else if wiki.requested}
@@ -51,6 +51,6 @@
 <style>
   .about { margin-bottom: 40px; }
   .about > :global(* + *) { margin-top: 16px; }
-  .description { font-size: 20px; }
+  .ws-about { font-size: 20px; }
   .leave { margin-top: 32px; }
 </style>

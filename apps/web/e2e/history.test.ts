@@ -82,7 +82,7 @@ test('recent changes', async ({ app, person, page: visitor }) => {
   await app.write('bea', 'recent', 'guide:boats', 'Row.', { title: 'Boats' })
   await app.write('bea', 'recent', 'tides', 'Midnight.', { title: 'Tides', summary: 'Better times' })
   await visitor.goto(url)
-  await visitor.getByRole('banner').getByRole('link', { name: 'Recent changes' }).click()
+  await visitor.getByRole('navigation', { name: 'Wiki', exact: true }).getByRole('link', { name: 'Recent changes' }).click()
   const changes = visitor.getByRole('main').getByRole('listitem')
   await expect(changes.filter({ hasText: 'Better times' })).toContainText('bea')
   await checkScreen(visitor, 'recent changes')

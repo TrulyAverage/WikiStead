@@ -6,14 +6,18 @@ import { pagePath, toolPath } from '#lib/page-path.ts'
 import { core } from '#lib/server/app.ts'
 import { type Draft, missingDescriptions, readDraft, readInput, resolveConflict, showConflict } from '#lib/server/editing.ts'
 import { type Fields, formAction, readId, UUID, writeSeen } from '#lib/server/forms.ts'
-import { openWiki, readAddress, render } from '#lib/server/pages.ts'
+import { openWiki, readAddress, render, showLook } from '#lib/server/pages.ts'
 import { currentWiki, requireActor, signInPath } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
 export const load: PageServerLoad = async (event) => {
   const wiki = await openWiki(event)
   const rest = await loadDraft(event)
-  return { license: (await currentWiki(event)).license, standing: wiki?.standing ?? null, themes: wiki && await themesFor(event, rest.draft), ...rest }
+  const draft = rest.draft ?? event.locals.draft ?? null
+  const themes = wiki && await themesFor(event, draft)
+  const chosen = themes?.themes.find(({ id }) => id === draft?.theme)
+  const look = themes && showLook(event, 'page', { css: chosen?.versionId ?? themes.usual.look.css })
+  return { license: (await currentWiki(event)).license, standing: wiki?.standing ?? null, themes, look, ...rest }
 }
 
 /** The themes to choose from, and what the page looks like without one of its own. */
@@ -76,7 +80,7 @@ const isBlocked = async (event: RequestEvent) => core.wikis.open(event.locals.ac
 
 const save = async (event: RequestEvent, field: Fields) => {
   const { actor } = event.locals
-  const draft = readDraft(field)
+  const draft = event.locals.draft = readDraft(field)
   const input = await readInput(event, draft)
   if (!draft.pageId) {
     const address = parsePageName(draft.address)
@@ -99,12 +103,12 @@ export const actions: Actions = {
   save: formAction(save),
 
   preview: formAction(async (event, field) => {
-    const draft = readDraft(field)
+    const draft = event.locals.draft = readDraft(field)
     const { document, title } = await readInput(event, draft)
     const { html, css } = await render(event.locals.actor, (await currentWiki(event)).id, document)
     event.locals.pageCss = css || null
     return { values: draft, preview: { html, css, title, undescribed: missingDescriptions(document) } }
   }),
 
-  resolve: formAction(async (_, field) => ({ values: { ...readDraft(field), ...resolveConflict(field) }, resolved: true })),
+  resolve: formAction(async (event, field) => ({ values: event.locals.draft = { ...readDraft(field), ...resolveConflict(field) }, resolved: true })),
 }

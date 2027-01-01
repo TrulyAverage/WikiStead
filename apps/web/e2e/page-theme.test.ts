@@ -42,13 +42,13 @@ for (const javaScript of [true, false]) {
 }
 
 test('two people who choose different themes are asked which one to keep', async ({ app, person }) => {
-  const { url, id, night, harbour } = await wiki(app, 'both')
-  await app.write('ada', 'both', 'tides', 'High at noon.', { title: 'Tides' })
+  const { url, id, night, harbour } = await wiki(app, 'two-themes')
+  await app.write('ada', 'two-themes', 'tides', 'High at noon.', { title: 'Tides' })
   const page = await person('bea')
   await open(page, url, '/-/edit/tides')
   await page.locator('summary', { hasText: 'Theme' }).click()
   await page.getByRole('radio', { name: 'Night shift' }).check()
-  await app.write('ada', 'both', 'tides', 'High at noon.', { title: 'Tides', theme: harbour })
+  await app.write('ada', 'two-themes', 'tides', 'High at noon.', { title: 'Tides', theme: harbour })
   await page.getByRole('button', { name: 'Save' }).click()
   const choice = page.getByRole('group', { name: 'Theme' })
   await expect(choice).toContainText('Night shift')
