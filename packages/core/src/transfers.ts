@@ -113,7 +113,12 @@ export function createTransfers(context: Context) {
     if (running.length > 0) throw new Problem('restore-running', 'You are already restoring a wiki. Wait until that is over.')
   }
 
+  /** The largest archive that can be restored: all images a wiki can have, and the texts. */
+  const mostBytes = context.wikiStorage + 2_000_000_000
+
   return {
+    mostBytes,
+
     /** Throws if someone could not restore a wiki now. Asked before the archive is sent, because that can take long. */
     async mayRestore(actor: Actor | null, input: { name: string; address: string }): Promise<void> {
       await checkRestore(actor, input)
@@ -130,6 +135,7 @@ export function createTransfers(context: Context) {
       try {
         await db.insert(fileRemovals).values({ path, dueAt: later(context, DAY) })
         const { size } = await stat(input.archive)
+        if (size > mostBytes) throw new Problem('archive-too-large', 'This archive is too large.', { field: 'archive' })
         await files.writeFile(path, input.archive)
         const row = await db.transaction(async (tx) => {
           // Nobody gets in while it is restored, whatever stands here.

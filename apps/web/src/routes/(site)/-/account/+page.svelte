@@ -52,7 +52,9 @@
   {:else}
     <p>You have not joined a wiki yet.</p>
   {/if}
-  {#if !data.singleWiki}<a class="button quiet" href="/-/create">Create a wiki</a>{/if}
+  {#if !data.singleWiki}
+    <p class="actions"><a class="button quiet" href="/-/create">Create a wiki</a> <a class="button quiet" href="/-/restore">Restore a wiki</a></p>
+  {/if}
 
   <h2>Email address</h2>
   <form class="narrow stack" method="post" action="?/email" {@attach submit({ keep: true })}>

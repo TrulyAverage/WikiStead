@@ -29,6 +29,14 @@
       </form>
     </Notice>
   {/each}
+  {#if data.former.length > 0}
+    <section class="former stack" aria-labelledby="former">
+      <h2 id="former">People from before</h2>
+      <p>These people had a role when the archive of this wiki was made. They do not have one here. <a href="#invite">Send an invitation</a> to those who should come back.</p>
+      <ul>{#each data.former as { name, role }, index (index)}<li><span><bdi>{name}</bdi>, {ROLE_NAMES[role]}</span></li>{/each}</ul>
+      <form method="post" action="?/former" {@attach submit()}><button class="button quiet">Do not show this again</button></form>
+    </section>
+  {/if}
   {#if about('role')?.done}<p role="status">The role of {form?.done?.username} is changed.</p>{/if}
 
   <form class="search" method="get" role="search">
@@ -86,7 +94,7 @@
   {/if}
 
   {#if data.moderates}
-    <h2>Invite someone</h2>
+    <h2 id="invite">Invite someone</h2>
     <form class="narrow stack" method="post" action="?/invite" {@attach submit()}>
       {#if invited}
         <Notice status>
@@ -129,6 +137,8 @@
   td, th { white-space: nowrap; }
   .link { width: 100%; }
   .link .input { margin-top: 10px; }
+  .former { padding: 16px 20px; border: 2px solid var(--ink); }
+  .former h2 { margin: 0; }
   ul { padding: 0; list-style: none; }
   li { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 </style>

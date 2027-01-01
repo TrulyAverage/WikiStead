@@ -10,12 +10,13 @@ export const load: PageServerLoad = async (event) => {
   const { id } = await currentWiki(event)
   const view = await core.wikis.open(actor, id)
   const search = event.url.searchParams.get('search') ?? ''
-  const [list, requests, invitations] = await Promise.all([
+  const [list, requests, invitations, former] = await Promise.all([
     core.members.list(actor, id, { search, after: event.url.searchParams.get('after') ?? undefined }),
     view.can.moderate ? core.members.requests(actor, id) : [],
     view.can.moderate ? core.members.invitations(actor, id) : [],
+    view.role === 'owner' ? core.people.former(actor, id) : [],
   ])
-  return { ...list, search, requests, invitations, moderates: view.can.moderate, manages: view.can.manage, own: actor?.accountId ?? null }
+  return { ...list, search, requests, invitations, former, moderates: view.can.moderate, manages: view.can.manage, own: actor?.accountId ?? null }
 }
 
 export const actions: Actions = {
@@ -33,6 +34,9 @@ export const actions: Actions = {
   invite: formAction(async (event, field) => {
     const { url, mailed } = await core.members.invite(event.locals.actor, (await currentWiki(event)).id, field('email'))
     return { url, mailed, email: field('email').trim() }
+  }),
+  former: formAction(async (event) => {
+    await core.people.dismissFormer(event.locals.actor, (await currentWiki(event)).id)
   }),
   cancel: formAction(async (event, field) =>
     core.members.cancelInvitation(event.locals.actor, (await currentWiki(event)).id, readId(field, 'invitation'))),

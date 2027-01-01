@@ -16,6 +16,8 @@ const plain = (status: number, text: string) => new Response(text, { status, hea
 const LIMITS: [RegExp, () => { most: number; file?: number }][] = [
   [/\/-\/edit/, () => ({ most: 5_000_000 })],
   [/\/-\/look-up/, () => ({ most: 200_000 })],
+  // The form for archives looks after its size itself, so that the answer can be shown next to the field.
+  [/\/-\/restore$/, () => ({ most: Infinity })],
   [/\/-\/(upload|files)/, () => ({ most: config.uploadLimit + 1_000_000, file: config.uploadLimit })],
 ]
 

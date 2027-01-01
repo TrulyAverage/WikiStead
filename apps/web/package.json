@@ -15,6 +15,7 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
+    "@fastify/busboy": "^3.2.7",
     "@wikistead/core": "workspace:*",
     "@wikistead/db": "workspace:*",
     "@wikistead/document": "workspace:*",

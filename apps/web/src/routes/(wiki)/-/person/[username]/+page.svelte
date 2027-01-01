@@ -20,9 +20,10 @@
 </svelte:head>
 
 <div class="screen stack">
-  <h1>{person.name}</h1>
+  <h1><bdi>{person.name}</bdi></h1>
   <p>
     {#if profile.role}{ROLE_NAMES[profile.role]} since <Day date={profile.joinedAt!} />.
+    {:else if person.imported}{person.deleted ? 'The name of this author was removed.' : 'This author came here with the archive from which this wiki was restored.'} The name does not belong to an account here.
     {:else if person.deleted}This account no longer exists. What the person wrote stays.
     {:else}Not a member of this wiki.{/if}
     {#if standing?.waits}A moderator checks their changes until {standing.needed} are approved. So far it is {standing.approved}.{/if}
@@ -41,9 +42,11 @@
   {#if profile.mayModerate}
     <p class="actions">
       <a class="button quiet" href="/-/revert/{name}">Revert changes</a>
-      {#if !person.deleted}<a class="button quiet" href="/-/person/{name}/block">{block ? 'Change the block' : 'Block'}</a>{/if}
+      {#if !person.deleted && !person.imported}<a class="button quiet" href="/-/person/{name}/block">{block ? 'Change the block' : 'Block'}</a>{/if}
     </p>
   {/if}
+
+  {#if profile.mayForget}<p><a href="/-/person/{name}/forget">Remove this name</a></p>{/if}
 
   {#if profile.reverts.length > 0}
     <h2>Reverts</h2>

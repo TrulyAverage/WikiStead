@@ -63,7 +63,7 @@ export function createPeople({ db, now }: Context, history: ReturnType<typeof cr
     async former(actor: Actor | null, wikiId: string): Promise<{ name: string; role: MemberRole }[]> {
       await requireOwner(db, actor, wikiId)
       const rows = await db.select({ name: accounts.importedName, role: accounts.importedRole }).from(accounts).where(and(isFormer(wikiId), isNotNull(accounts.importedName)))
-      return rows.map(({ name, role }) => ({ name: name!, role: role! })).sort((a, b) => ROLES.indexOf(b.role) - ROLES.indexOf(a.role) || a.name.localeCompare(b.name, 'en'))
+      return rows.map(({ name, role }) => ({ name: name!, role: role! })).sort((a, b) => ROLES.indexOf(b.role) - ROLES.indexOf(a.role) || a.name.localeCompare(b.name, 'en')).slice(0, 200)
     },
 
     /** Forgets the roles people had before. */

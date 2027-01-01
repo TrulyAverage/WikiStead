@@ -8,7 +8,7 @@
 <div class="screen stack">
   <h1>This wiki is not set up yet</h1>
   {#if person?.operator}
-    <a class="button" href="/-/create">Create the wiki</a>
+    <p class="actions"><a class="button" href="/-/create">Create the wiki</a> <a class="button quiet" href="/-/restore">Restore it from an archive</a></p>
   {:else}
     <p>Only an operator can create it. If you run this installation, create an account and make it an operator with this command on the server:</p>
     <pre>pnpm operator add {person?.username ?? 'your-username'}</pre>

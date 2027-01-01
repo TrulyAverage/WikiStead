@@ -10,13 +10,19 @@ delete process.env.HOST_HEADER
 process.env.ADDRESS_HEADER = process.env.BEHIND_PROXY?.trim() === 'true' ? 'x-forwarded-for' : ''
 process.env.XFF_DEPTH = '1'
 
-// The server refuses anything larger before the app sees it. hooks.server.ts has a lower limit for most screens.
-process.env.BODY_SIZE_LIMIT = String((Math.max(4, Number(process.env.UPLOAD_LIMIT_MB?.trim() || 10)) + 1) * 1_000_000)
+// hooks.server.ts has a limit for each screen, and looks at every request before anything of its body is read.
+process.env.BODY_SIZE_LIMIT = 'Infinity'
 
 const { handler } = await import('./build/handler.js')
 const protocol = new URL(process.env.BASE_URL).protocol.slice(0, -1)
 
-const server = createServer((request, response) => {
+const MINUTE = 60_000
+/** How long a request may take to arrive. An archive can have several gigabytes, and receive.ts ends one that stands still. */
+const timeFor = ({ url }) => (/^\/-\/restore\/?(\?|$)/.test(url) ? 12 * 60 : 5) * MINUTE
+
+const server = createServer({ headersTimeout: MINUTE, requestTimeout: 0 }, (request, response) => {
+  const timer = setTimeout(() => { if (!request.complete) request.destroy() }, timeFor(request)).unref()
+  request.once('close', () => clearTimeout(timer))
   request.headers[PROTOCOL_HEADER] = protocol
   handler(request, response, () => {
     response.statusCode = 404

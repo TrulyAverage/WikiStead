@@ -3,6 +3,7 @@ import { type Core, createCore, describe, openStore } from '@wikistead/core'
 import { connect, migrate } from '@wikistead/db'
 import { createTransport } from 'nodemailer'
 import { type Config, readConfig } from './config.ts'
+import { removeLeftUploads } from './receive.ts'
 
 const CLEAN_UP_EVERY = 10 * 60 * 1000
 
@@ -29,6 +30,7 @@ export async function start(env: Record<string, string | undefined>): Promise<vo
     uploadLimit: config.uploadLimit,
     wikiStorage: config.wikiStorage,
   })
+  await removeLeftUploads()
   core.startJobs(config.databaseUrl)
   // Pages from before there was a search become findable while the server already answers.
   void core.search.fill().catch((error) => console.error('Preparing the search failed:', describe(error)))
