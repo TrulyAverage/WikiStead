@@ -42,6 +42,13 @@ const IMAGE_SETS = ['image-set', '-webkit-image-set']
 const PROPERTY = /^-?[a-z][a-z0-9-]*$/i
 const CUSTOM = /^--[\w\u0080-\u{10ffff}-]+$/u
 
+/** CSS the way it is stored: with the line ends of this system, and without characters that cannot be stored. */
+export const tidyCss = (text: string): string => (text.trim() === '' ? '' : text.replace(/\r\n?/g, '\n').replaceAll('\0', '\ufffd').toWellFormed())
+
+/** Whether CSS is longer than a theme can have. */
+export const isTooLong = (text: string): boolean => text.length > MOST_CSS || new TextEncoder().encode(text).length > MOST_CSS
+export const TOO_LONG = `This is too long. CSS can have ${MOST_CSS / 1000} KB.`
+
 /** What something in the source is refused for. */
 class Refusal extends Error {
   node: CssNode | undefined
@@ -90,7 +97,7 @@ function readTokens(source: string): { problems: { offset: number; message: stri
  */
 export function compileCss(text: string, frame?: string): CompiledCss {
   const result: CompiledCss = { css: '', problems: [], images: [], fonts: [], sets: [] }
-  if (new TextEncoder().encode(text).length > MOST_CSS) return { ...result, problems: [{ line: 1, column: 1, message: `This is too long. CSS can have ${MOST_CSS / 1000} KB.` }] }
+  if (isTooLong(text)) return { ...result, problems: [{ line: 1, column: 1, message: TOO_LONG }] }
   const source = text.replace(/\r\n?|\f/g, '\n')
   const starts = [0]
   for (let at = source.indexOf('\n'); at >= 0; at = source.indexOf('\n', at + 1)) starts.push(at + 1)

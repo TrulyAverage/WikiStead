@@ -10,7 +10,7 @@ import { wikiUrl, type TransferContext } from '../context.ts'
 import { Problem } from '../problem.ts'
 import type { License } from '../wikis.ts'
 import { createFileNames } from './file-names.ts'
-import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeVersion, type ArchiveWiki, FORMAT } from './format.ts'
+import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeCss, type ArchiveThemeVersion, type ArchiveWiki, FORMAT } from './format.ts'
 
 const { accounts, categories, fileVersions, members, wikis } = schema
 
@@ -82,6 +82,8 @@ async function writeRows(context: TransferContext, tx: Queries, wikiId: string, 
   }
 
   await zip.add('themes.jsonl', readThemes(tx, wikiId, personOrNone))
+  await zip.add('theme-css.jsonl', readRows<ArchiveThemeCss & Record<string, unknown>>(tx, TEXTS, sql`
+    select t.theme, v.number as version, v.css from ${numberedThemes(wikiId)} t join theme_versions v on v.theme_id = t.id where v.css <> '' order by t.theme, v.number`))
   await zip.add('pages.jsonl', readRows<ArchivePage & Record<string, unknown>>(tx, ROWS, sql`
     select p.page, ${address('p')} as address, coalesce((select jsonb_agg(${address('r')} order by r.category, r.name) from redirects r where r.page_id = p.id), '[]') as "oldAddresses",
       p.overrides, ${isoTime('p.deleted_at')} as "deletedAt" from ${numbered(wikiId)} p order by p.page`))

@@ -5,6 +5,7 @@ import { fontFaces } from '@wikistead/theme/font-files'
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { type Entry, enter, writeLog } from './access.ts'
 import { type Actor, type Context, HOUR } from './context.ts'
+import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
 import { parseCategory } from './page-names.ts'
 import { can } from './permissions.ts'
@@ -25,6 +26,8 @@ export interface Look {
   name: string | null
   /** The version whose CSS belongs to it. Null if it needs none. */
   css: string | null
+  /** Whether the theme has CSS that someone wrote. It only counts on pages. */
+  own: boolean
   /** The color behind the text, for telling whether other colors can be read on it. */
   paper: string
   logo: Logo | null
@@ -36,6 +39,8 @@ export interface ThemeEntry {
   adminsOnly: boolean
   versionId: string
   values: ThemeValues
+  /** Whether it has CSS that someone wrote. */
+  css: boolean
   usedBy: { wiki: boolean; categories: string[]; pages: number }
   /** Who has changes that are not published. */
   drafts: string[]
@@ -47,7 +52,11 @@ export interface ThemeOffer {
   name: string
   versionId: string
   values: ThemeValues
+  /** Whether it has CSS that someone wrote. */
+  css: boolean
 }
+
+const hasCss = sql<boolean>`${themeVersions.css} <> ''`
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const noTheme = () => new Problem('no-theme', 'There is no such theme here. Someone may have removed it.')
@@ -91,14 +100,14 @@ export async function chooseLook(
   const [row] = category === '' ? [] : await queries.select({ id: categories.themeId }).from(categories).where(and(eq(categories.wikiId, wiki.id), eq(categories.name, category)))
   const wanted = [{ id: theme, from: 'page' as const }, { id: row?.id ?? null, from: 'category' as const }, { id: wiki.themeId, from: 'wiki' as const }]
   const ids = wanted.flatMap(({ id }) => id ?? [])
-  const found = ids.length === 0 ? [] : await queries.select({ id: themes.id, name: themes.name, css: themes.versionId, values: themeVersions.values }).from(themes)
+  const found = ids.length === 0 ? [] : await queries.select({ id: themes.id, name: themes.name, css: themes.versionId, own: hasCss, values: themeVersions.values }).from(themes)
     .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(and(eq(themes.wikiId, wiki.id), inArray(themes.id, ids)))
   const from = wanted.find(({ id }) => found.some((theme) => theme.id === id)) ?? wanted[2]!
   const chosen = found.find(({ id }) => id === from.id)
   const values = (chosen?.values ?? {}) as ThemeValues
   const known = chosen && can(role, 'view', wiki.permissions)
   return {
-    look: { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && themeCss(values) !== '' ? chosen.css : null, paper: String(allValues(values).paper), logo: logoOf(values) },
+    look: { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && (chosen.own || themeCss(values) !== '') ? chosen.css : null, own: chosen?.own ?? false, paper: String(allValues(values).paper), logo: logoOf(values) },
     theme: known && from.from === 'page' ? chosen.id : null, from: from.from,
   }
 }
@@ -148,21 +157,28 @@ export async function saveCategory(tx: Queries, wikiId: string, name: string, ch
 /** Runs a change to the themes of a wiki. */
 export type ThemeChange = <Result>(actor: Actor | null, wikiId: string, run: (tx: Queries, entry: Entry) => Promise<Result>) => Promise<Result>
 
-export function createThemes(context: Context) {
+/** Which part of a theme a style sheet has. A `sample` counts for one class only, and a `preview` is a sample with its CSS. */
+export type ThemeSheet = 'all' | 'controls' | 'sample' | 'preview'
+const MOST_SHEETS = 50
+
+/** CSS is checked by `publishing` before it is published, and by `reading` for those who look at pages. */
+export function createThemes(context: Context, publishing: Heavy, reading: Heavy) {
   const { db } = context
+  /** Style sheets that were asked for last. They never change. */
+  const finished = new Map<string, string>()
 
   /** Only one change at a time, so that nobody gets past a limit. */
   const change: ThemeChange = (actor, wikiId, run) =>
     db.transaction(async (tx) => run(tx, await enter(tx, actor, wikiId, 'manage', { lock: true }))).catch((error) => { throw nameTaken(error) })
 
   return {
-    ...createThemeDrafts(context, change, findTheme),
+    ...createThemeDrafts(context, publishing, change, findTheme),
 
     /** All themes with what uses them, and every category with its theme. */
     async list(actor: Actor | null, wikiId: string): Promise<{ themes: ThemeEntry[]; categories: { name: string; theme: string | null }[] }> {
       const { wiki } = await enter(db, actor, wikiId, 'manage')
       const [found, chosen, used, own, drafts] = await Promise.all([
-        db.select({ id: themes.id, name: themes.name, adminsOnly: themes.adminsOnly, versionId: themes.versionId, values: themeVersions.values }).from(themes)
+        db.select({ id: themes.id, name: themes.name, adminsOnly: themes.adminsOnly, versionId: themes.versionId, values: themeVersions.values, css: hasCss }).from(themes)
           .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(eq(themes.wikiId, wikiId)).orderBy(asc(themes.createdAt), asc(themes.id)),
         db.select({ name: categories.name, theme: categories.themeId }).from(categories).where(eq(categories.wikiId, wikiId)),
         db.selectDistinct({ name: pages.category }).from(pages).where(and(eq(pages.wikiId, wikiId), isNull(pages.deletedAt))),
@@ -188,7 +204,7 @@ export function createThemes(context: Context) {
     async choices(actor: Actor | null, wikiId: string, { category, theme }: { category: string; theme: string | null }): Promise<{ themes: ThemeOffer[]; usual: { from: 'category' | 'wiki'; look: Look } }> {
       const entry = await enter(db, actor, wikiId, 'view')
       const [found, { from, look }] = await Promise.all([
-        db.select({ id: themes.id, name: themes.name, versionId: themes.versionId, values: themeVersions.values, adminsOnly: themes.adminsOnly }).from(themes)
+        db.select({ id: themes.id, name: themes.name, versionId: themes.versionId, values: themeVersions.values, css: hasCss, adminsOnly: themes.adminsOnly }).from(themes)
           .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(eq(themes.wikiId, wikiId)),
         chooseLook(db, entry, { category, theme: null }),
       ])
@@ -256,14 +272,26 @@ export function createThemes(context: Context) {
       })
     },
 
-    /** The CSS of one version of a theme, which never changes. Null if the wiki has no such version. */
-    async css(wikiId: string, versionId: string, sample = false): Promise<string | null> {
+    /** The style sheet of one version of a theme, which never changes. Null if the wiki has no such version. */
+    async css(wikiId: string, versionId: string, part: ThemeSheet = 'all'): Promise<string | null> {
       if (!UUID.test(versionId)) return null
-      const [version] = await db.select({ values: themeVersions.values }).from(themeVersions).innerJoin(themes, eq(themes.id, themeVersions.themeId))
-        .where(and(eq(themeVersions.id, versionId), eq(themes.wikiId, wikiId)))
+      const here = and(eq(themeVersions.id, versionId), eq(themes.wikiId, wikiId))
+      const [version] = await db.select({ values: themeVersions.values, own: hasCss }).from(themeVersions).innerJoin(themes, eq(themes.id, themeVersions.themeId)).where(here)
       if (!version) return null
-      const values = version.values as ThemeValues
-      return fontsOf(values).map(fontFaces).join('') + themeCss(values, sample ? `sample-${versionId}` : undefined)
+      const key = `${versionId} ${part}`
+      let sheet = finished.get(key)
+      if (sheet === undefined) {
+        const values = version.values as ThemeValues
+        const sample = part === 'sample' || part === 'preview' ? `sample-${versionId}` : undefined
+        const withOwn = version.own && (part === 'all' || part === 'preview')
+        const [source] = withOwn ? await db.select({ css: themeVersions.css }).from(themeVersions).where(eq(themeVersions.id, versionId)) : []
+        const own = source ? await reading.css(source.css, sample) : { css: '', fonts: [] }
+        sheet = [...new Set([...fontsOf(values), ...own.fonts])].map(fontFaces).join('') + themeCss(values, sample) + own.css
+      }
+      finished.delete(key)
+      finished.set(key, sheet)
+      if (finished.size > MOST_SHEETS) finished.delete(finished.keys().next().value!)
+      return sheet
     },
   }
 }

@@ -1,17 +1,17 @@
 <script lang="ts">
-  import { themeSettings } from '@wikistead/theme'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import When from '#lib/look/When.svelte'
   import Author from '#lib/page/Author.svelte'
   import { submit } from '#lib/submit.ts'
+  import { labelOf } from '#lib/theme/values.ts'
   import type { PageProps } from './$types'
 
   let { data, form }: PageProps = $props()
 
   const MOST = 6
   function changed(names: string[]): string {
-    const labels = names.slice(0, MOST).map((name) => themeSettings[name]!.label)
+    const labels = names.slice(0, MOST).map((name) => labelOf(name))
     return new Intl.ListFormat('en-GB').format(names.length > MOST ? [...labels, `${names.length - MOST} more`] : labels)
   }
 </script>

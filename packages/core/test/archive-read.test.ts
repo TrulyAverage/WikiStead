@@ -48,7 +48,7 @@ async function pack(parts: Parts, options: { mode?: Record<string, number>; stor
 }
 
 const WIKI = {
-  format: 2, exportedAt: '2026-01-01T00:00:00.000Z', from: 'https://harbour.example.org/', name: 'Harbour', description: '',
+  format: 3, exportedAt: '2026-01-01T00:00:00.000Z', from: 'https://harbour.example.org/', name: 'Harbour', description: '',
   settings: {
     lettering: 'sturdy', license: 'cc-by-sa-4.0', joinPolicy: 'request', approvals: 3,
     permissions: { view: 'visitor', create: 'member', edit: 'member', rename: 'trusted', delete: 'moderator', upload: 'member', moderate: 'moderator', manage: 'admin' },
@@ -66,7 +66,7 @@ const VERSION = { number: 1, kind: 'upload', by: 1, approvedBy: null, at: '2025-
 const IMAGE = { image: 1, name: 'map.png', description: '', page: null as number | null, deletedAt: null as string | null, versions: [VERSION] as object[] }
 const ENTRY = { at: '2025-01-01T10:00:00.000Z', action: 'role', by: 1 as number | string | null, target: 1, page: null as number | string | null, details: { from: 'member', to: 'trusted' } as object }
 const base = (): Record<string, any> => structuredClone({
-  'wiki.json': WIKI, 'people.json': [{ person: 1, name: 'mara', role: 'owner' }], 'themes.jsonl': [THEME], 'pages.jsonl': [PAGE], 'history.jsonl': [REVISION], 'images.jsonl': [IMAGE], 'log.jsonl': [ENTRY],
+  'wiki.json': WIKI, 'people.json': [{ person: 1, name: 'mara', role: 'owner' }], 'themes.jsonl': [THEME], 'theme-css.jsonl': [{ theme: 1, version: 1, css: 'p { top: 0 }' }], 'pages.jsonl': [PAGE], 'history.jsonl': [REVISION], 'images.jsonl': [IMAGE], 'log.jsonl': [ENTRY],
   'images/map.png': 'not checked here',
 })
 
@@ -80,7 +80,7 @@ async function flaws(path: string, other: Partial<ArchiveLimits> = {}): Promise<
 
 const collect = async <Value>(values: AsyncIterable<Value>): Promise<Value[]> => { const all = []; for await (const value of values) all.push(value); return all }
 async function everything(archive: Archive) {
-  return { wiki: archive.wiki, people: archive.people, themes: await collect(archive.themes()), pages: await collect(archive.pages()), history: await collect(archive.history()), images: await collect(archive.images()), log: await collect(archive.log()) }
+  return { wiki: archive.wiki, people: archive.people, themes: await collect(archive.themes()), css: await collect(archive.css()), pages: await collect(archive.pages()), history: await collect(archive.history()), images: await collect(archive.images()), log: await collect(archive.log()) }
 }
 
 describe('reading what was written', () => {
@@ -88,11 +88,11 @@ describe('reading what was written', () => {
     const archive = await openArchive(good, limits)
     const read = await everything(archive)
     expect(read).toEqual({
-      wiki: json(files, 'wiki.json'), people: json(files, 'people.json'), themes: lines(files, 'themes.jsonl'), pages: lines(files, 'pages.jsonl'), history: lines(files, 'history.jsonl'), images: lines(files, 'images.jsonl'), log: lines(files, 'log.jsonl'),
+      wiki: json(files, 'wiki.json'), people: json(files, 'people.json'), themes: lines(files, 'themes.jsonl'), css: lines(files, 'theme-css.jsonl'), pages: lines(files, 'pages.jsonl'), history: lines(files, 'history.jsonl'), images: lines(files, 'images.jsonl'), log: lines(files, 'log.jsonl'),
     })
     const stored = [...files].filter(([name]) => /^image(s|-versions)\//.test(name))
     expect(archive.totals).toEqual({ pages: read.pages.length, revisions: read.history.length, images: stored.length, bytes: stored.reduce((sum, [, data]) => sum + data.length, 0),
-      text: [...files].filter(([name]) => /^[a-z]+\.jsonl?$/.test(name)).reduce((sum, [, data]) => sum + data.length, 0) })
+      text: [...files].filter(([name]) => /^[a-z-]+\.jsonl?$/.test(name)).reduce((sum, [, data]) => sum + data.length, 0) })
     for (const [name, data] of stored) expect((await archive.image(name)).equals(data), name).toBe(true)
     await archive.close()
   })
@@ -177,6 +177,13 @@ describe('an archive with a mistake', () => {
     ['the file with the themes is missing', () => { const { 'themes.jsonl': _, ...rest } = base(); return rest }, 'themes.jsonl is missing.'],
     ['a theme has an unknown setting', () => change('themes.jsonl', (themes) => { themes[0].versions[0].values = { '} body': 1 } }), /^themes.jsonl, line 1, values: There is no setting/],
     ['a theme has a value that is not possible', () => change('themes.jsonl', (themes) => { themes[0].versions[0].values = { ink: 'red;}' } }), /^themes.jsonl, line 1, values: /],
+    ['the file with the CSS is missing', () => { const { 'theme-css.jsonl': _, ...rest } = base(); return rest }, 'theme-css.jsonl is missing.'],
+    ['the CSS is of an unknown theme', () => change('theme-css.jsonl', (css) => { css[0].theme = 2 }), 'theme-css.jsonl, line 1, theme: There is no theme 2.'],
+    ['the CSS is of an unknown version', () => change('theme-css.jsonl', (css) => { css[0].version = 2 }), 'theme-css.jsonl, line 1, version: This theme has no version 2.'],
+    ['a version has CSS twice', () => change('theme-css.jsonl', (css) => { css.push(css[0]) }), 'theme-css.jsonl, line 2: The lines have to be in the order of themes and versions.'],
+    ['the CSS is too long', () => change('theme-css.jsonl', (css) => { css[0].css = 'é'.repeat(50_001) }), 'theme-css.jsonl, line 1, css: This is too long. CSS can have 100 KB.'],
+    ['the CSS is damaged', () => change('theme-css.jsonl', (css) => { css[0].css = 'a\0' }), /^theme-css.jsonl, line 1, css: /],
+    ['the CSS is not text', () => change('theme-css.jsonl', (css) => { css[0].css = 5 }), /^theme-css.jsonl, line 1, css: /],
     ['a theme has no versions', () => change('themes.jsonl', (themes) => { themes[0].versions = [] }), /^themes.jsonl, line 1, versions: /],
     ['the versions of a theme are not counted up', () => change('themes.jsonl', (themes) => { themes[0].versions[0].number = 2 }), /^themes.jsonl, line 1, number: /],
     ['a theme is by nobody in the archive', () => change('themes.jsonl', (themes) => { themes[0].versions[0].by = 9 }), 'themes.jsonl, line 1, by: There is no person 9.'],
@@ -217,7 +224,7 @@ describe('an archive with a mistake', () => {
   })
 
   test('is refused if it comes from a later version', async () => {
-    expect(await flaws(await pack({ 'wiki.json': { format: 3, everything: 'else' } }))).toEqual(['archive-newer'])
+    expect(await flaws(await pack({ 'wiki.json': { format: 4, everything: 'else' } }))).toEqual(['archive-newer'])
   })
 })
 

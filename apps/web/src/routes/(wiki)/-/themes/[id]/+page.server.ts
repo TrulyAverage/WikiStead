@@ -25,15 +25,15 @@ async function save(event: RequestEvent, field: Fields): Promise<string> {
   const name = field('back')
   const fix = field('fix')
   const { values, wrong } = readTheme(field)
+  const { theme, draft } = await core.themes.edit(actor, wikiId, event.params.id)
   let next = values
   if (Object.hasOwn(themeSettings, name)) {
-    const { theme } = await core.themes.edit(actor, wikiId, event.params.id)
     // A value that is not allowed goes back to what readers see.
     next = withValue(values, name, name in wrong ? valueOf(theme.values, name) : backTo(name, valueOf(values, name), theme.values) ?? valueOf(values, name))
     delete wrong[name]
   }
   if (Object.keys(wrong).length > 0) throw new Problem('invalid', 'Some settings need another value. They are marked below. Nothing is saved yet.', { details: { wrong } })
-  await core.themes.saveDraft(actor, wikiId, event.params.id, { values: fix ? fixWarning(next, fix) : next, base: field('base'), saved: Number(field('saved')) })
+  await core.themes.saveDraft(actor, wikiId, event.params.id, { values: fix ? fixWarning(next, fix) : next, css: (draft ?? theme).css, base: field('base'), saved: Number(field('saved')) })
   const show = new URLSearchParams(field('show') === 'page' ? { show: 'page', page: field('page').trim() } : field('show') === 'list' ? { show: 'list' } : {})
   return `/-/themes/${event.params.id}${show.size > 0 ? `?${show}` : ''}${name || fix ? `#set-${name || fix}` : ''}`
 }

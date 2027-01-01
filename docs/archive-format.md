@@ -2,7 +2,7 @@
 
 An archive is a ZIP file with everything that belongs to a wiki: its settings, every version of its pages and images, and its log. WikiStead writes one when an owner exports a wiki and can restore a wiki from it. This page is for people who want to read or write archives with tools of their own.
 
-This is version 2 of the format. Version 1 had no themes and no menu, and WikiStead can still restore it. The version goes up when an older installation could misunderstand an archive. New fields can appear without that, so a tool should skip what it does not know.
+This is version 3 of the format. Version 1 had no themes and no menu, and version 2 had no CSS in themes. WikiStead can still restore both. The version goes up when an older installation could misunderstand an archive. New fields can appear without that, so a tool should skip what it does not know.
 
 ## Files
 
@@ -12,6 +12,7 @@ This is version 2 of the format. Version 1 had no themes and no menu, and WikiSt
 | `wiki.json` | Name, settings and rules of categories |
 | `people.json` | Everyone who is named in the other files |
 | `themes.jsonl` | Every theme with its versions |
+| `theme-css.jsonl` | The CSS that people wrote for themes |
 | `pages.jsonl` | Every page, including deleted ones |
 | `history.jsonl` | Every version of every page |
 | `images.jsonl` | Every image with its versions |
@@ -30,7 +31,7 @@ The files in `pages/` are for people to read. A restore ignores them, so a chang
 
 ```json wiki.json
 {
-  "format": 2,
+  "format": 3,
   "exportedAt": "2027-01-31T09:30:00.000Z",
   "from": "https://harbour.example.org/",
   "name": "Harbour",
@@ -82,6 +83,15 @@ In the archive, this is a single line.
 - The last version is the one in use. `by` is null for a theme that came with the wiki.
 - `values` has the settings that differ from the look without a theme. They are listed in [settings.ts](../packages/theme/src/settings.ts). Settings for images have the name of an image of the wiki, which can be missing from the archive if the image was deleted.
 - `note` is what the person wrote when they published the version, or an empty string. Changes that nobody published are not in the archive.
+
+## theme-css.jsonl
+
+```json theme-css.jsonl
+{ "theme": 1, "version": 1, "css": ".ws-box { border-radius: 2rem }" }
+```
+
+- There is a line for each version of a theme that has CSS, in the order of themes and versions.
+- `css` is what someone wrote, in at most 100,000 bytes. A restore keeps all of it. Rules that themes cannot have stay in the text and reach no page.
 
 ## pages.jsonl
 

@@ -6,10 +6,10 @@ import { Problem } from '../problem.ts'
 import { checkMenu } from '../menu.ts'
 import { MOST_THEME_NAME, MOST_THEMES } from '../themes.ts'
 import type { PageDocument } from '@wikistead/document'
-import { checkTheme } from '@wikistead/theme'
+import { checkTheme, isTooLong, tidyCss, TOO_LONG } from '@wikistead/theme'
 import { LETTERINGS, LICENSES, MOST_APPROVALS } from '../wikis.ts'
 import { check, explain, Flaw, flawed, MOST_FLAWS, Oversize } from './flaws.ts'
-import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveWiki, FORMAT } from './format.ts'
+import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeCss, type ArchiveWiki, FORMAT } from './format.ts'
 import { TooLong, unzip } from './unzip.ts'
 import { type Fields, get, isFields, orNull, readAction, readChoice, readCount, readDetails, readFields, readFlag, readLine, readText, readTime } from './values.ts'
 
@@ -46,6 +46,7 @@ export interface Archive {
   /** `images` and `bytes` are about stored data. Versions that share it count once. `text` is the size of everything else. */
   totals: { pages: number; revisions: number; images: number; bytes: number; text: number }
   themes(): AsyncGenerator<ArchiveTheme>
+  css(): AsyncGenerator<ArchiveThemeCss>
   pages(): AsyncGenerator<ArchivePage>
   history(): AsyncGenerator<ArchiveRevision>
   images(): AsyncGenerator<ArchiveImage>
@@ -54,7 +55,7 @@ export interface Archive {
   close(): Promise<void>
 }
 
-const TEXTS = ['wiki.json', 'people.json', 'themes.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl', 'log.jsonl']
+const TEXTS = ['wiki.json', 'people.json', 'themes.jsonl', 'theme-css.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl', 'log.jsonl']
 const IMAGE_FILE = /^image(s|-versions)\/[^/]{1,300}$/
 const ROLES: MemberRole[] = ['member', 'trusted', 'moderator', 'admin', 'owner']
 const REVISION_KINDS = ['create', 'edit', 'restore', 'rename', 'delete', 'undelete', 'revert'] as const
@@ -102,9 +103,10 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
   }
 
   async function readEverything(): Promise<Archive> {
-    const wiki = await readWhole('wiki.json', (value) => readWiki(readFields(value), now))
-    const hasThemes = wiki.theme !== null
-    const texts = hasThemes ? TEXTS : TEXTS.filter((name) => name !== 'themes.jsonl')
+    const { wiki, format } = await readWhole('wiki.json', (value) => ({ wiki: readWiki(readFields(value), now), format: Number(get(readFields(value), 'format')) }))
+    // Version 1 had no themes, and version 2 no CSS in them.
+    const [hasThemes, hasCss] = [format > 1, format > 2]
+    const texts = TEXTS.filter((name) => (name !== 'themes.jsonl' || hasThemes) && (name !== 'theme-css.jsonl' || hasCss))
     for (const name of texts) if (!zip.has(name)) throw new Flaw(`${name} is missing.`)
     const text = texts.reduce((sum, name) => sum + zip.size(name), 0)
     if (text > limits.text) throw new Oversize(`The archive has more text than can be restored. The limit is ${size(limits.text)}.`)
@@ -137,6 +139,20 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     }
     async function* themes(): AsyncGenerator<ArchiveTheme> {
       if (hasThemes) yield* read('themes.jsonl', (fields, index) => readTheme(fields, index, now, someone))
+    }
+
+    /** How many versions each theme has. Filled by the first look at the themes. */
+    const versionCounts: number[] = []
+    async function* css(): AsyncGenerator<ArchiveThemeCss> {
+      let last = { theme: 0, version: 0 }
+      if (hasCss) yield* read('theme-css.jsonl', (fields) => {
+        const theme = themeOf(fields, 'theme')
+        const version = readCount(fields, 'version')
+        if (version > versionCounts[theme - 1]!) throw new Flaw(`This theme has no version ${version}.`, 'version')
+        if (theme < last.theme || (theme === last.theme && version <= last.version)) throw new Flaw('The lines have to be in the order of themes and versions.')
+        last = { theme, version }
+        return { theme, version, css: readCss(get(fields, 'css')) }
+      })
     }
 
     /** Where each page is in the end. Filled by the first look at the pages. */
@@ -204,6 +220,7 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     for await (const { theme, name, versions } of themes()) {
       atMost('themes', themeCount = theme, MOST_THEMES)
       atMost('versions of themes', themeVersions += versions.length, limits.themeVersions)
+      versionCounts.push(versions.length)
       if (themeNames.has(name.toLowerCase())) sameNames.push(`themes.jsonl, line ${theme}, name: Another theme already has this name.`)
       themeNames.add(name.toLowerCase())
     }
@@ -215,6 +232,7 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
         for (const name of Object.keys(wiki.categoryThemes)) themeOf(wiki.categoryThemes, name, 'categoryThemes')
       })
     }
+    for await (const _ of css());
 
     const live = new Set<string>()
     const old = new Set<string>()
@@ -271,7 +289,7 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     let entries = 0
     for await (const _ of log()) atMost('entries in its log', ++entries, limits.log)
 
-    return { wiki, people, totals, themes, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
+    return { wiki, people, totals, themes, css, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
   }
 
   try {
@@ -356,6 +374,14 @@ function readTheme(fields: Fields, index: number, now: Date, someone: Someone): 
       return { number: place + 1, by: orNull(version, 'by', someone), at: readTime(version, 'at', now), note: readLine(version, 'note', { min: 0, max: 300 }), values: values.values }
     }),
   }
+}
+
+/** Rules that themes cannot have are no flaw. They stay in the text and reach no page. */
+function readCss(value: unknown): string {
+  if (typeof value !== 'string') throw new Flaw('This is not text.', 'css')
+  if (isTooLong(value)) throw new Flaw(TOO_LONG, 'css')
+  if (tidyCss(value) !== value || value === '') throw new Flaw('This has characters that CSS cannot have here.', 'css')
+  return value
 }
 
 function readPerson(fields: Fields, index: number): ArchivePerson {

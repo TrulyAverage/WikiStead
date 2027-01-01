@@ -17,6 +17,9 @@ export interface FullWiki {
 const image = (color: string, type: 'png' | 'jpeg' | 'webp' = 'png', width = 30) =>
   sharp({ create: { width, height: 20, channels: 3, background: color } }).withExif({ IFD0: { Copyright: 'someone' } })[type]().toBuffer()
 
+/** With a rule that themes cannot have, which an earlier WikiStead could have allowed. */
+export const HARBOUR_CSS = '.ws-box { color: "Ä⚓" }\n@import "x";\n'
+
 /** Builds a wiki that has everything an archive can contain. `ana` owns it. */
 export async function buildFullWiki(world: World, address = 'skerry'): Promise<FullWiki> {
   const { core } = world
@@ -135,7 +138,7 @@ export async function buildFullWiki(world: World, address = 'skerry'): Promise<F
   const removed = await core.themes.add(ana, wikiId, { from: 'arcade', name: 'Arcade' })
   await core.themes.change(ana, wikiId, clear, { adminsOnly: true })
   next()
-  const [second] = await world.db.insert(schema.themeVersions).values({ themeId: harbour, number: 2, values: { ink: '#001122', menuPlace: 'left' }, note: 'Darker', authorId: zed.accountId, createdAt: world.context.now() }).returning()
+  const [second] = await world.db.insert(schema.themeVersions).values({ themeId: harbour, number: 2, values: { ink: '#001122', menuPlace: 'left' }, css: HARBOUR_CSS, note: 'Darker', authorId: zed.accountId, createdAt: world.context.now() }).returning()
   await world.db.update(schema.themes).set({ versionId: second!.id }).where(eq(schema.themes.id, harbour))
   await core.themes.choose(ana, wikiId, { category: null, theme: night })
   await core.themes.choose(ana, wikiId, { category: 'guide', theme: harbour })

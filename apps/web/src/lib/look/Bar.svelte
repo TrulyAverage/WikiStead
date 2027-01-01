@@ -4,19 +4,22 @@
   import { page } from '$app/state'
   import { pagePath, toolPath } from '#lib/page-path.ts'
   import type { LayoutData } from '../../routes/$types'
+  import type { Shown } from '#lib/server/pages.ts'
   import Menu from './Menu.svelte'
+  import PlainSwitch from './PlainSwitch.svelte'
 
   /**
    * The bar above every screen. It looks the same on all wikis and no theme reaches it, so the tools in it are always
    * where people expect them.
    */
-  let { data, wiki, counts, reading }: {
+  let { data, wiki, counts, reading, look }: {
     /** What the whole website knows. Screens have data under the same names. */
     data: LayoutData
     wiki: WikiView | null
     counts: { waiting: number; reports: number } | null
     /** The page on the screen, if the screen is for reading it. */
     reading: Omit<PageView, 'document' | 'look'> | null
+    look: Shown | null
   } = $props()
 
   const numbered = (label: string, number: number) => (number > 0 ? `${label} (${number})` : label)
@@ -58,6 +61,8 @@
       <a href="/-/report?page={encodeURIComponent(formatPageName(reading))}">Report<span class="hidden">{' '}this page</span></a>
     </nav>
   {/if}
+  <!-- CSS can make a page so long that nobody gets to the one in the footer. -->
+  {#if look?.own}<PlainSwitch plain={look.plain} />{/if}
   {#if wiki && (counts || wiki.standing?.waits || wiki.can.manage)}
     <nav aria-label="This wiki">
       {#if counts}

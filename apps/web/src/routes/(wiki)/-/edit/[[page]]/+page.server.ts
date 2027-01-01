@@ -16,7 +16,7 @@ export const load: PageServerLoad = async (event) => {
   const draft = rest.draft ?? event.locals.draft ?? null
   const themes = wiki && await themesFor(event, draft)
   const chosen = themes?.themes.find(({ id }) => id === draft?.theme)
-  const look = themes && showLook(event, 'page', { css: chosen?.versionId ?? themes.usual.look.css })
+  const look = themes && showLook(event, 'page', chosen ? { css: chosen.versionId, own: chosen.css } : themes.usual.look)
   return { license: (await currentWiki(event)).license, standing: wiki?.standing ?? null, themes, look, ...rest }
 }
 

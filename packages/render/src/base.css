@@ -69,7 +69,8 @@
 .ws-page a.ws-missing { color: var(--ws-missing); text-decoration-style: dashed; }
 /* Only for people who listen to the page. */
 .ws-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ws-page :focus-visible { outline: 3px solid var(--ws-link); outline-offset: 2px; }
+/* Blue between two lines of white, which can be seen on any background. */
+.ws-page :focus-visible { outline: 3px solid #0b5394; outline-offset: 2px; box-shadow: 0 0 0 7px #fff; }
 
 .ws-page code { font: 0.9em/1.5 ui-monospace, 'Cascadia Mono', Menlo, Consolas, monospace; }
 .ws-page :not(pre) > code { padding: 0.1em 0.3em; background: var(--ws-code-paper); border-radius: 3px; }

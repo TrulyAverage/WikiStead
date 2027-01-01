@@ -9,7 +9,7 @@ async function wiki(app: App, address: string, values?: ThemeValues) {
   const ben = await app.actor('ben')
   await app.sql`insert into members (wiki_id, account_id, role) values (${id}, ${ben!.accountId}, 'admin')`
   const place = { ada, ben, id, theme: theme.id, first: theme.versionId, url: app.wiki(address), path: `/-/themes/${theme.id}` }
-  if (values) await app.core.themes.saveDraft(ada, id, theme.id, { values, base: theme.versionId, saved: 0 })
+  if (values) await app.core.themes.saveDraft(ada, id, theme.id, { values, css: '', base: theme.versionId, saved: 0 })
   await app.write('ada', address, 'tide', 'High at noon. [Back home](/)', { title: 'Tide' })
   return place
 }
@@ -60,7 +60,7 @@ test('a theme is published with a note, and an earlier version brought back, wit
 for (const javaScript of [true, false]) {
   test(`changes by two admins are joined ${javaScript ? 'with' : 'without'} JavaScript`, async ({ app, browser, person }) => {
     const place = await wiki(app, `versions-two-${javaScript ? 'js' : 'plain'}`, { bodySize: 19, corners: 6 })
-    await app.core.themes.publish(place.ben, place.id, place.theme, { values: { bodySize: 22, ink: '#102030' }, base: place.first, note: '' })
+    await app.core.themes.publish(place.ben, place.id, place.theme, { values: { bodySize: 22, ink: '#102030' }, css: '', base: place.first, note: '' })
     const page = await person('ada', { javaScript })
     await open(page, place, place.path)
     await expect(page.getByText('published another version after you started')).toBeVisible()
@@ -91,10 +91,10 @@ for (const javaScript of [true, false]) {
 
 test('a setting that both changed has to be chosen, and what was seen is what is published', async ({ app, person }) => {
   const place = await wiki(app, 'versions-choose')
-  const other = { values: { bodySize: 22 }, base: place.first, note: '' }
+  const other = { values: { bodySize: 22 }, css: '', base: place.first, note: '' }
   const { number } = await app.core.themes.publish(place.ben, place.id, place.theme, other)
   expect(number).toBe(2)
-  await app.core.themes.saveDraft(place.ada, place.id, place.theme, { values: { bodySize: 19 }, base: place.first, saved: 0 })
+  await app.core.themes.saveDraft(place.ada, place.id, place.theme, { values: { bodySize: 19 }, css: '', base: place.first, saved: 0 })
   const page = await person('ada', { javaScript: false })
   await open(page, place, `${place.path}/publish`)
   // A browser would already ask for the choice.
@@ -119,7 +119,7 @@ test('a theme that nobody uses says so, and an open page gets the new look with 
   const place = await wiki(app, 'versions-unused')
   await app.core.themes.add(place.ada, place.id, { from: 'standard', name: 'Spare' })
   const spare = (await app.core.themes.list(place.ada, place.id)).themes.find(({ name }) => name === 'Spare')!
-  await app.core.themes.saveDraft(place.ada, place.id, spare.id, { values: { ...spare.values, bodySize: 23 }, base: spare.versionId, saved: 0 })
+  await app.core.themes.saveDraft(place.ada, place.id, spare.id, { values: { ...spare.values, bodySize: 23 }, css: '', base: spare.versionId, saved: 0 })
   const page = await person('ada')
   await open(page, place, `/-/themes/${spare.id}/publish`)
   await expect(page.getByText('Nothing uses this theme yet')).toBeVisible()
@@ -127,7 +127,7 @@ test('a theme that nobody uses says so, and an open page gets the new look with 
   const reader = await browser.newPage()
   await reader.goto(`${place.url}/tide`)
   expect(await size(reader)).toBe('17px')
-  await app.core.themes.publish(place.ada, place.id, place.theme, { values: { bodySize: 24 }, base: place.first, note: '' })
+  await app.core.themes.publish(place.ada, place.id, place.theme, { values: { bodySize: 24 }, css: '', base: place.first, note: '' })
   await reader.evaluate(() => { (window as unknown as { stayed: boolean }).stayed = true })
   await reader.getByRole('link', { name: 'Back home' }).click()
   await expect(reader).toHaveURL(`${place.url}/`)

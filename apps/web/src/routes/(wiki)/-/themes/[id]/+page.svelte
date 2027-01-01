@@ -42,7 +42,7 @@
   let live = $state(false)
   const own = untrack(() => base)
   let images = $state.raw(untrack(() => data.images))
-  const saving = untrack(() => new Saving(`/-/themes/${theme.id}/draft`, saved, () => ({ values, base: own }), (found) => { images = { ...images, ...found } }))
+  const saving = untrack(() => new Saving(`/-/themes/${theme.id}/draft`, saved, () => ({ values, css: (draft ?? theme).css, base: own }), (found) => { images = { ...images, ...found } }))
   let sheet: ReturnType<typeof liveSheet> | undefined
   onMount(() => {
     sheet = liveSheet()

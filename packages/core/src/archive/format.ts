@@ -8,7 +8,7 @@ import type { RevisionKind } from '../revise.ts'
 import type { Lettering, License } from '../wikis.ts'
 
 /** The version of the format. It goes up when older installations could misunderstand an archive. */
-export const FORMAT = 2
+export const FORMAT = 3
 
 /** `wiki.json` */
 export interface ArchiveWiki {
@@ -42,6 +42,13 @@ export interface ArchiveTheme {
   name: string
   adminsOnly: boolean
   versions: ArchiveThemeVersion[]
+}
+
+/** A line of `theme-css.jsonl`, for each version of a theme that has CSS. They are in the order of themes and versions. */
+export interface ArchiveThemeCss {
+  theme: number
+  version: number
+  css: string
 }
 
 /** An entry of `people.json`. Without a name, the account was deleted. */

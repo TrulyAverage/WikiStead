@@ -13,7 +13,7 @@ export const PUT: RequestHandler = async (event) => {
   const { id } = await currentWiki(event)
   const input = await event.request.json().catch(() => null) as Partial<ThemeDraft> | null
   try {
-    const { saved } = await core.themes.saveDraft(actor, id, event.params.id, { values: input?.values as ThemeDraft['values'], base: String(input?.base), saved: Number(input?.saved) })
+    const { saved } = await core.themes.saveDraft(actor, id, event.params.id, { values: input?.values as ThemeDraft['values'], css: input?.css as string, base: String(input?.base), saved: Number(input?.saved) })
     return json({ saved, images: await core.themes.images(actor, id, imagesOf(input!.values!)) })
   } catch (error) {
     if (!(error instanceof Problem)) throw error

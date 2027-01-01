@@ -8,6 +8,8 @@
   import Notice from '#lib/look/Notice.svelte'
   import WikiArea from '#lib/look/WikiArea.svelte'
   import { editing, showTheme } from '#lib/look/theme.svelte.ts'
+  import PlainSwitch from '#lib/look/PlainSwitch.svelte'
+  import OwnChanges from '#lib/page/OwnChanges.svelte'
   import { submit } from '#lib/submit.ts'
   import type { LayoutData } from './$types'
 
@@ -23,7 +25,7 @@
 </script>
 
 <a class="skip" href="#content">Skip to content</a>
-<Bar {data} {wiki} counts={page.data.counts ?? null} {reading} />
+<Bar {data} {wiki} counts={page.data.counts ?? null} {reading} {look} />
 
 {#if data.person && !data.person.verified}
   <aside aria-label="Confirm your email address"><Notice>
@@ -44,19 +46,15 @@
   </Notice></aside>
 {/if}
 
+{#if reading}<OwnChanges page={reading} />{/if}
+
 {#if area}<WikiArea {wiki} logo={look?.logo ?? null}>{@render children()}</WikiArea>
 {:else}<main id="content" tabindex="-1">{@render children()}</main>{/if}
 
 <footer>
   {#if wiki && !data.singleWiki}<a href={data.siteUrl}>Hosted on WikiStead</a>{/if}
   {#if wiki}<a href="/-/report">Report this wiki</a>{/if}
-  {#if look?.css}
-    <form method="post" action="/-/plain">
-      <input type="hidden" name="next" value={page.url.pathname + page.url.search}>
-      <input type="hidden" name="plain" value={look.plain ? '' : '1'}>
-      <button class="button link">{look.plain ? 'Show its theme' : 'Show without its theme'}</button>
-    </form>
-  {/if}
+  {#if look?.css}<PlainSwitch plain={look.plain} />{/if}
   {#each data.links as { name, url } (name)}<a href={url}>{name}</a>{/each}
   <a href={data.sourceUrl}>Source code</a>
 </footer>

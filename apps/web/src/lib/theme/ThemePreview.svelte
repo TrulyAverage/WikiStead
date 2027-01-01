@@ -40,7 +40,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (the tabs above the settings do the same) -->
 <div class={['place', choose && 'choosing']} onclick={choose && ((event) => { const part = point(event); if (part) choose(part.setting) })}
   onpointermove={choose && ((event) => { pointed = event.pointerType === 'mouse' ? point(event) : null })} onpointerleave={() => { pointed = null }}>
-<div class="ws-frame" inert>
+<div class="ws-frame {of}" inert>
   <div class="ws-area {of}" bind:this={area}>
     <WikiLook {wiki} {logo} still>
       {#snippet sheet()}

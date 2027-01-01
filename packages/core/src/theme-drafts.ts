@@ -1,11 +1,12 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { changedSettings, checkTheme, mergeThemes, type ThemeMerge, themeSettings, type ThemeValues } from '@wikistead/theme'
-import { and, asc, desc, eq, inArray, isNull, lt } from 'drizzle-orm'
+import { changedParts, checkTheme, isTooLong, mergeThemes, type ThemeContent, type ThemeMerge, tidyCss, TOO_LONG, themeSettings, type ThemeValues } from '@wikistead/theme'
+import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, sql } from 'drizzle-orm'
 import { type Entry, enter, writeLog } from './access.ts'
 import { imageName } from './content.ts'
 import { type Actor, type Context, HOUR } from './context.ts'
 import { visibleFiles } from './files.ts'
+import type { Heavy } from './heavy.ts'
 import { checkLine } from './names.ts'
 import { categoryOfPage } from './page-access.ts'
 import type { Permissions } from './permissions.ts'
@@ -23,8 +24,7 @@ const MOST_SAVES = 1500
 const MOST_START = 1_000_000_000
 
 /** What someone changed in a theme and has not published yet. */
-export interface ThemeDraft {
-  values: ThemeValues
+export interface ThemeDraft extends ThemeContent {
   /** The version it started from. */
   base: string
   /** Changes each time the draft is saved. Without a draft it is 0. */
@@ -41,7 +41,7 @@ export interface NewerTheme extends ThemeMerge {
 }
 
 export interface ThemeEdit {
-  theme: { id: string; name: string; versionId: string; number: number; values: ThemeValues }
+  theme: { id: string; name: string; versionId: string; number: number } & ThemeContent
   draft: ThemeDraft | null
   /** What someone else published since the draft was started. */
   newer: NewerTheme | null
@@ -59,9 +59,14 @@ export interface ThemeVersion {
   /** Null for the theme a wiki started with. */
   author: Author | null
   values: ThemeValues
-  /** The settings that differ from the version before. */
+  /** Whether it has CSS of its own. */
+  css: boolean
+  /** The settings that differ from the version before, and `css` if that does. */
   changed: string[]
 }
+
+/** Everything except the CSS, which can be long. */
+const { css: _, ...VERSION } = getTableColumns(themeVersions)
 
 const noVersion = () => new Problem('no-version', 'There is no such version of this theme.')
 
@@ -69,6 +74,14 @@ function checkValues(values: unknown): ThemeValues {
   const result = checkTheme(values)
   if (!result.ok) throw invalid(result.problems[0]!.setting, result.problems[0]!.message)
   return result.values
+}
+
+function checkContent({ values, css }: ThemeContent): ThemeContent {
+  const checked = checkValues(values)
+  if (typeof css !== 'string') throw invalid('css', 'This is not text.')
+  const tidy = tidyCss(css)
+  if (isTooLong(tidy)) throw invalid('css', TOO_LONG)
+  return { values: checked, css: tidy }
 }
 
 const imagesIn = (...themes: ThemeValues[]) => [...new Set(themes.flatMap((values) => Object.keys(themeSettings).filter((name) => themeSettings[name]!.kind === 'image').map((name) => String(values[name] ?? ''))))].filter((name) => name !== '')
@@ -82,7 +95,7 @@ export const draftsOn = (queries: Queries, wikiId: string) => queries.select({ t
   .where(eq(themes.wikiId, wikiId)).orderBy(asc(accounts.username))
 
 /** Changing a theme: everyone works on a draft of their own, and publishing makes it a version that readers see. */
-export function createThemeDrafts(context: Context, change: ThemeChange, findTheme: (queries: Queries, wikiId: string, id: string) => Promise<typeof themes.$inferSelect>) {
+export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeChange, findTheme: (queries: Queries, wikiId: string, id: string) => Promise<typeof themes.$inferSelect>) {
   const { db } = context
   const countChange = (actor: Actor | null) => countAttempt(context, { key: `themes:${actor!.accountId}`, count: 200, period: HOUR })
 
@@ -94,10 +107,10 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
     return { ...version, values: version.values as ThemeValues }
   }
 
-  async function joined(queries: Queries, baseId: string, current: Awaited<ReturnType<typeof findVersion>>, values: ThemeValues): Promise<NewerTheme> {
+  async function joined(queries: Queries, baseId: string, current: Awaited<ReturnType<typeof findVersion>>, content: ThemeContent): Promise<NewerTheme> {
     const base = await findVersion(queries, current.themeId, { id: baseId })
     const [author] = current.authorId ? await queries.select(authorColumns).from(accounts).where(eq(accounts.id, current.authorId)) : []
-    return { by: author ? authorOf(author).name : null, versionId: current.id, ...mergeThemes(base.values, values, current.values) }
+    return { by: author ? authorOf(author).name : null, versionId: current.id, ...mergeThemes(base, content, current) }
   }
 
   async function statesOf(entry: Entry, names: string[]): Promise<Record<string, ImageState>> {
@@ -113,9 +126,9 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
   }
 
   /** Makes values the version that readers see. The wiki has to be locked. */
-  async function addVersion(tx: Queries, actor: Actor | null, theme: typeof themes.$inferSelect, current: number, values: ThemeValues, note: string): Promise<{ number: number }> {
+  async function addVersion(tx: Queries, actor: Actor | null, theme: typeof themes.$inferSelect, current: number, { values, css }: ThemeContent, note: string): Promise<{ number: number }> {
     const [id, number, at] = [randomUUID(), current + 1, context.now()]
-    await tx.insert(themeVersions).values({ id, themeId: theme.id, number, values, note, authorId: actor!.accountId, createdAt: at })
+    await tx.insert(themeVersions).values({ id, themeId: theme.id, number, values, css, note, authorId: actor!.accountId, createdAt: at })
     await tx.update(themes).set({ versionId: id }).where(eq(themes.id, theme.id))
     await writeLog(tx, { wikiId: theme.wikiId, actor, action: 'theme-published', details: { theme: theme.name, number, ...(note && { note }) }, at })
     return { number }
@@ -132,9 +145,9 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
         draftsOn(db, wikiId),
       ])
       return {
-        theme: { id: theme.id, name: theme.name, versionId: version.id, number: version.number, values: version.values },
-        draft: draft ? { values: draft.values, base: draft.baseId, saved: draft.saved } : null,
-        newer: draft && draft.baseId !== version.id ? await joined(db, draft.baseId, version, draft.values) : null,
+        theme: { id: theme.id, name: theme.name, versionId: version.id, number: version.number, values: version.values, css: version.css },
+        draft: draft ? { values: draft.values, css: draft.css, base: draft.baseId, saved: draft.saved } : null,
+        newer: draft && draft.baseId !== version.id ? await joined(db, draft.baseId, version, draft) : null,
         others: drafts.filter((row) => row.themeId === themeId && row.accountId !== actor!.accountId).map(({ username, at }) => ({ username, at })),
         images: await statesOf(entry, imagesIn(version.values, draft?.values ?? {})),
       }
@@ -147,7 +160,7 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
     /** Keeps what someone changed. Returns what to give next time as `saved`. */
     async saveDraft(actor: Actor | null, wikiId: string, themeId: string, input: ThemeDraft): Promise<{ saved: number }> {
       await enter(db, actor, wikiId, 'manage')
-      const values = checkValues(input.values)
+      const content = checkContent(input)
       await countAttempt(context, { key: `theme-drafts:${actor!.accountId}`, count: MOST_SAVES, period: HOUR })
       return change(actor, wikiId, async (tx) => {
         const theme = await findTheme(tx, wikiId, themeId)
@@ -156,12 +169,12 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
           tx.select({ saved: themeDrafts.saved }).from(themeDrafts).where(own), findVersion(tx, themeId, { id: input.base }), findVersion(tx, themeId, { id: theme.versionId }),
         ])
         if ((draft?.saved ?? 0) !== input.saved) throw new Problem('draft-changed', 'You changed this theme in another window in the meantime. Save again to keep what is here, or load this page again to continue from there.', { details: { saved: draft?.saved ?? 0 } })
-        if ([base, current].some((version) => changedSettings(version.values, values).length === 0)) {
+        if ([base, current].some((version) => changedParts(version, content).length === 0)) {
           await tx.delete(themeDrafts).where(own)
           return { saved: 0 }
         }
         // A new draft starts at any number, so that a window from before an earlier one was thrown away is told apart.
-        const row = { values, baseId: base.id, saved: draft ? draft.saved + 1 : randomInt(1, MOST_START), updatedAt: context.now() }
+        const row = { ...content, baseId: base.id, saved: draft ? draft.saved + 1 : randomInt(1, MOST_START), updatedAt: context.now() }
         await tx.insert(themeDrafts).values({ themeId, accountId: actor!.accountId, ...row }).onConflictDoUpdate({ target: [themeDrafts.themeId, themeDrafts.accountId], set: row })
         return { saved: row.saved }
       })
@@ -174,20 +187,22 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
       })
     },
 
-    /** Makes values the look that readers see. `base` is the version the person started from. */
-    async publish(actor: Actor | null, wikiId: string, themeId: string, input: { values: ThemeValues; base: string; note: string }): Promise<{ number: number }> {
+    /** Makes something the look that readers see. CSS must not have a mistake. `base` is the version the person started from. */
+    async publish(actor: Actor | null, wikiId: string, themeId: string, input: ThemeContent & { base: string; note: string }): Promise<{ number: number }> {
       await enter(db, actor, wikiId, 'manage')
-      const values = checkValues(input.values)
+      const content = checkContent(input)
       const note = checkLine('note', input.note, { min: 0, max: MOST_NOTE })
       await countChange(actor)
+      const [problem] = content.css === '' ? [] : (await heavy.css(content.css)).problems
+      if (problem) throw new Problem('invalid', `Line ${problem.line}: ${problem.message}`, { field: 'css', details: { line: problem.line, column: problem.column } })
       return change(actor, wikiId, async (tx) => {
         const theme = await findTheme(tx, wikiId, themeId)
         const [base, current] = await Promise.all([findVersion(tx, themeId, { id: input.base }), findVersion(tx, themeId, { id: theme.versionId })])
         if (base.id !== current.id) {
-          throw new Problem('theme-published', 'Someone else published this theme in the meantime.', { details: { ...await joined(tx, base.id, current, values) } })
+          throw new Problem('theme-published', 'Someone else published this theme in the meantime.', { details: { ...await joined(tx, base.id, current, content) } })
         }
-        if (changedSettings(current.values, values).length === 0) throw invalid('values', 'Nothing is different from what readers see now.')
-        const result = await addVersion(tx, actor, theme, current.number, values, note)
+        if (changedParts(current, content).length === 0) throw invalid('values', 'Nothing is different from what readers see now.')
+        const result = await addVersion(tx, actor, theme, current.number, content, note)
         await tx.delete(themeDrafts).where(and(eq(themeDrafts.themeId, themeId), eq(themeDrafts.accountId, actor!.accountId)))
         return result
       })
@@ -197,27 +212,27 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
     async versions(actor: Actor | null, wikiId: string, themeId: string, { before }: { before?: number } = {}): Promise<{ versions: ThemeVersion[]; more: boolean }> {
       await enter(db, actor, wikiId, 'manage')
       await findTheme(db, wikiId, themeId)
-      const rows = await db.select({ version: themeVersions, author: authorColumns }).from(themeVersions).leftJoin(accounts, eq(accounts.id, themeVersions.authorId))
+      const rows = await db.select({ version: VERSION, css: sql<string>`case when ${themeVersions.css} <> '' then md5(${themeVersions.css}) else '' end`, author: authorColumns }).from(themeVersions).leftJoin(accounts, eq(accounts.id, themeVersions.authorId))
         .where(and(eq(themeVersions.themeId, themeId), before && Number.isInteger(before) && Math.abs(before) < 2 ** 31 ? lt(themeVersions.number, before) : undefined))
         .orderBy(desc(themeVersions.number)).limit(PAGE_SIZE + 1)
       return {
-        versions: rows.slice(0, PAGE_SIZE).map(({ version, author }, index) => ({
-          id: version.id, number: version.number, note: version.note, at: version.createdAt, author: author && authorOf(author), values: version.values,
-          changed: rows[index + 1] ? changedSettings(rows[index + 1]!.version.values, version.values) : [],
+        versions: rows.slice(0, PAGE_SIZE).map(({ version, css, author }, index) => ({
+          id: version.id, number: version.number, note: version.note, at: version.createdAt, author: author && authorOf(author), values: version.values, css: css !== '',
+          changed: rows[index + 1] ? changedParts({ ...rows[index + 1]!.version, css: rows[index + 1]!.css }, { ...version, css }) : [],
         })),
         more: rows.length > PAGE_SIZE,
       }
     },
 
-    /** Publishes the values of an earlier version again. Drafts stay as they are. */
+    /** Publishes an earlier version again. CSS in it that is no longer allowed stays there, without reaching a page. Drafts stay as they are. */
     async bringBack(actor: Actor | null, wikiId: string, themeId: string, number: number): Promise<{ number: number }> {
       await enter(db, actor, wikiId, 'manage')
       await countChange(actor)
       return change(actor, wikiId, async (tx) => {
         const theme = await findTheme(tx, wikiId, themeId)
         const [old, current] = await Promise.all([findVersion(tx, themeId, { number }), findVersion(tx, themeId, { id: theme.versionId })])
-        if (changedSettings(current.values, old.values).length === 0) throw invalid('number', 'Readers already see what this version looks like.')
-        return addVersion(tx, actor, theme, current.number, old.values, `Version ${number} again`)
+        if (changedParts(current, old).length === 0) throw invalid('number', 'Readers already see what this version looks like.')
+        return addVersion(tx, actor, theme, current.number, old, `Version ${number} again`)
       })
     },
   }

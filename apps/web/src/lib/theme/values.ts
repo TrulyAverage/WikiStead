@@ -76,6 +76,9 @@ export const placesOf = (usedBy: { wiki: boolean; categories: string[]; pages: n
   ...(usedBy.pages > 0 ? [usedBy.pages === 1 ? '1 page with a theme of its own' : `${usedBy.pages} pages with a theme of their own`] : []),
 ]
 
+/** What a setting is called, or the CSS of a theme. */
+export const labelOf = (name: string): string => (name === 'css' ? 'CSS' : themeSettings[name]!.label)
+
 /** What changes from one theme to another, such as “Size of text: 17, now 19”. */
 export const changesOf = (before: ThemeValues, after: ThemeValues): { name: string; label: string; was: string; now: string }[] =>
   changedSettings(before, after).map((name) => ({ name, label: themeSettings[name]!.label, was: inWords(name, valueOf(before, name)), now: inWords(name, valueOf(after, name)) }))

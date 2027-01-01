@@ -15,7 +15,7 @@
 
 <svelte:head>
   <title>Version {version.number} of {theme.name} – {data.wiki?.name}</title>
-  <link rel="stylesheet" href="{themeAddress(version.id)}&sample">
+  <link rel="stylesheet" href="{themeAddress(`${version.id}&preview`)}">
 </svelte:head>
 
 <div class="screen stack">

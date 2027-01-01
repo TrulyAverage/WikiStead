@@ -3,7 +3,7 @@ import { createWriteStream } from 'node:fs'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { type Queries, schema } from '@wikistead/db'
-import { eq, inArray, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { writeLog } from '../access.ts'
 import { DAY, later } from '../context.ts'
 import { imageName } from '../content.ts'
@@ -114,6 +114,9 @@ async function writeThemes({ context, guarded }: Job, wikiId: string, archive: A
       for (let start = 0; start < rows.length; start += ROWS) await tx.insert(themeVersions).values(rows.slice(start, start + ROWS))
     })
     ids.push(id)
+  }
+  for await (const { theme, version, css } of archive.css()) {
+    await guarded((tx) => tx.update(themeVersions).set({ css }).where(and(eq(themeVersions.themeId, atOf(ids, theme)!), eq(themeVersions.number, version))))
   }
   const { theme } = archive.wiki
   await guarded(async (tx) => {

@@ -65,7 +65,9 @@
 
 /* Only a page, on a screen that does not belong to the wiki. */
 .ws-canvas { background: var(--ws-paper, var(--paper)); padding: var(--ws-canvas-space, 1.25rem); }
-.ws-sheet:focus { outline: none; }
+/* The same as on pages. No theme changes its color, so it can be seen on any background. */
+.ws-area :focus-visible { outline: 3px solid #0b5394; outline-offset: 2px; box-shadow: 0 0 0 7px #fff; }
+.ws-area .ws-sheet:focus { outline: none; box-shadow: var(--ws-page-shadow, none); }
 
 /* Titles of pages and lists. Headings inside a page have their own rules. */
 .ws-area :is(h1, h2, h3):not(.ws-page *) {
@@ -88,7 +90,11 @@
   .ws-sheet { padding: min(var(--ws-page-space, 0px), 1rem); margin-block: min(var(--ws-page-gap, 2.5rem), 1.75rem); }
 }
 
-/* People who ask their device for less motion get it with every theme. */
-@media (prefers-reduced-motion: reduce) {
-  .ws-area, .ws-area *, .ws-area ::before, .ws-area ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+/* People who ask their device for less motion get it with every theme. Important rules in a layer win over those outside of one, which is where the CSS of a theme is. */
+@layer ws-calm {
+  @media (prefers-reduced-motion: reduce) {
+    .ws-area, .ws-area *, .ws-area::before, .ws-area::after, .ws-area ::before, .ws-area ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+    .ws-area ::marker { animation: none !important; transition: none !important; }
+    .ws-area ::details-content { animation: none !important; transition: none !important; }
+  }
 }

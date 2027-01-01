@@ -35,7 +35,7 @@
 <svelte:head>
   <title>Themes – {data.wiki?.name}</title>
   <link rel="stylesheet" href="/-/theme/starters.css">
-  {#each data.themes as { versionId } (versionId)}<link rel="stylesheet" href="{themeAddress(versionId)}&sample">{/each}
+  {#each data.themes as { versionId } (versionId)}<link rel="stylesheet" href="{themeAddress(`${versionId}&sample`)}">{/each}
 </svelte:head>
 
 <div class="screen stack">
@@ -51,6 +51,7 @@
         <LiveSample {...wiki} html={data.sample} of={theme.versionId} logo={logoOf(theme.values)} />
         <h3>{theme.name}</h3>
         {#each placesOf(theme.usedBy) as place (place)}<p class="help">{place}</p>{:else}<p class="help">Not used yet</p>{/each}
+        {#if theme.css}<p class="help">Has CSS as well, which the picture leaves out</p>{/if}
         {#if theme.adminsOnly}<p class="help">Only admins can choose it</p>{/if}
         {#if theme.drafts.length > 0}<p class="help">{drafts(theme)}</p>{/if}
         <p class="edit"><a href="/-/themes/{theme.id}">Edit its look<span class="hidden"> ({theme.name})</span></a></p>

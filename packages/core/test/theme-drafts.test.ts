@@ -23,16 +23,16 @@ afterEach(() => world.close())
 const edit = (actor: Actor = ana) => core.themes.edit(actor, wikiId, theme)
 const base = async () => (await edit()).theme.versionId
 const save = async (values: Record<string, string | number | boolean>, saved = 0, actor: Actor = ana) =>
-  (await core.themes.saveDraft(actor, wikiId, theme, { values, base: await base(), saved })).saved
+  (await core.themes.saveDraft(actor, wikiId, theme, { values, css: '', base: await base(), saved })).saved
 const publish = async (values: Record<string, string | number | boolean>, more: { note?: string; base?: string } = {}, actor: Actor = ana) => {
   world.pass({ seconds: 1 })
-  return core.themes.publish(actor, wikiId, theme, { values, base: more.base ?? await base(), note: more.note ?? '' })
+  return core.themes.publish(actor, wikiId, theme, { values, css: '', base: more.base ?? await base(), note: more.note ?? '' })
 }
 
 test('a draft is there for its author until it is published or thrown away', async () => {
-  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {} }, draft: null, newer: null, others: [], images: {} })
+  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {}, css: '' }, draft: null, newer: null, others: [], images: {} })
   const saved = await save({ bodySize: 19, ink: '#001122', corners: 0 })
-  expect((await edit()).draft).toEqual({ values: { bodySize: 19, ink: '#001122' }, base: await base(), saved })
+  expect((await edit()).draft).toEqual({ values: { bodySize: 19, ink: '#001122' }, css: '', base: await base(), saved })
   expect(await save({ bodySize: 20 }, saved)).toBeGreaterThan(saved)
   expect((await core.wikis.open(null, wikiId)).look.css).toBeNull()
 
@@ -77,8 +77,8 @@ test('a theme that is open twice does not overwrite itself', async () => {
 test('wrong values are refused', async () => {
   const version = await base()
   for (const run of [
-    (values: object) => core.themes.saveDraft(ana, wikiId, theme, { values: values as {}, base: version, saved: 0 }),
-    (values: object) => core.themes.publish(ana, wikiId, theme, { values: values as {}, base: version, note: '' }),
+    (values: object) => core.themes.saveDraft(ana, wikiId, theme, { values: values as {}, css: '', base: version, saved: 0 }),
+    (values: object) => core.themes.publish(ana, wikiId, theme, { values: values as {}, css: '', base: version, note: '' }),
   ]) {
     await expect(run({ ink: 'red' })).rejects.toEqual(problem('invalid', { field: 'ink' }))
     await expect(run({ other: 1 })).rejects.toEqual(problem('invalid'))
@@ -86,7 +86,7 @@ test('wrong values are refused', async () => {
   await expect(publish({})).rejects.toEqual(problem('invalid', { field: 'values' }))
   await expect(publish({ bodySize: 20 }, { note: 'x'.repeat(201) })).rejects.toEqual(problem('invalid', { field: 'note' }))
   for (const wrong of ['x', theme]) {
-    await expect(core.themes.saveDraft(ana, wikiId, theme, { values: { bodySize: 20 }, base: wrong, saved: 0 })).rejects.toEqual(problem('no-version'))
+    await expect(core.themes.saveDraft(ana, wikiId, theme, { values: { bodySize: 20 }, css: '', base: wrong, saved: 0 })).rejects.toEqual(problem('no-version'))
     await expect(publish({ bodySize: 20 }, { base: wrong })).rejects.toEqual(problem('no-version'))
   }
 })
@@ -97,7 +97,7 @@ test('someone who started from an older version gets the changes of the other', 
   await publish({ bodySize: 21, ink: '#001122' }, {}, ben)
   expect((await edit()).draft).toMatchObject({ values: { bodySize: 19, corners: 4 }, base: before })
   const newer = {
-    by: 'ben', versionId: await base(), changed: ['ink', 'bodySize'], values: { bodySize: 19, corners: 4, ink: '#001122' },
+    by: 'ben', versionId: await base(), changed: ['ink', 'bodySize'], values: { bodySize: 19, corners: 4, ink: '#001122' }, css: '',
     conflicts: [{ setting: 'bodySize', mine: 19, theirs: 21 }],
   }
   expect((await edit()).newer).toEqual(newer)
@@ -109,7 +109,7 @@ test('someone who started from an older version gets the changes of the other', 
 
 test('of two who publish at the same moment, one wins', async () => {
   const from = await base()
-  expect(await tally(6, (index) => core.themes.publish(index % 2 ? ana : ben, wikiId, theme, { values: { bodySize: 18 + index }, base: from, note: '' }))).toEqual({ ok: 1, 'theme-published': 5 })
+  expect(await tally(6, (index) => core.themes.publish(index % 2 ? ana : ben, wikiId, theme, { values: { bodySize: 18 + index }, css: '', base: from, note: '' }))).toEqual({ ok: 1, 'theme-published': 5 })
   expect((await edit()).theme.number).toBe(2)
 })
 
@@ -122,9 +122,9 @@ test('earlier versions can be seen and brought back', async () => {
   await publish({ bodySize: 20, corners: 5 }, {}, ben)
   expect(await core.themes.versions(ana, wikiId, theme)).toEqual({
     versions: [
-      { id: await base(), number: 3, note: '', at: expect.any(Date), author: expect.objectContaining({ name: 'ben' }), values: { bodySize: 20, corners: 5 }, changed: ['corners'] },
-      { id: expect.any(String), number: 2, note: 'Larger', at: expect.any(Date), author: expect.objectContaining({ name: 'ana' }), values: { bodySize: 20 }, changed: ['bodySize'] },
-      { id: expect.any(String), number: 1, note: '', at: expect.any(Date), author: null, values: {}, changed: [] },
+      { id: await base(), number: 3, note: '', at: expect.any(Date), author: expect.objectContaining({ name: 'ben' }), values: { bodySize: 20, corners: 5 }, css: false, changed: ['corners'] },
+      { id: expect.any(String), number: 2, note: 'Larger', at: expect.any(Date), author: expect.objectContaining({ name: 'ana' }), values: { bodySize: 20 }, css: false, changed: ['bodySize'] },
+      { id: expect.any(String), number: 1, note: '', at: expect.any(Date), author: null, values: {}, css: false, changed: [] },
     ],
     more: false,
   })
@@ -163,13 +163,83 @@ test('a draft goes with its theme and its account, and is out of reach without t
   await expect(edit()).rejects.toEqual(problem('no-theme'))
 })
 
+const saveCss = async (css: string, saved = 0, actor: Actor = ana) => (await core.themes.saveDraft(actor, wikiId, theme, { values: {}, css, base: await base(), saved })).saved
+const publishCss = async (css: string, more: { base?: string; values?: object } = {}, actor: Actor = ana) =>
+  core.themes.publish(actor, wikiId, theme, { values: (more.values ?? {}) as {}, css, base: more.base ?? await base(), note: '' })
+const sheet = async (part?: 'all' | 'controls' | 'sample' | 'preview') => core.themes.css(wikiId, await base(), part)
+
+test('a theme has CSS of its own, which only counts on pages', async () => {
+  const css = '.ws-box { color: red; background: url(sea.png) } h2 { font-family: Fraunces }'
+  await publishCss(css, { values: { bodySize: 20 } })
+  expect((await edit()).theme).toMatchObject({ number: 2, css, values: { bodySize: 20 } })
+  expect(await sheet()).toContain('--ws-body-size: 1.25rem')
+  expect(await sheet()).toContain(':is(.ws-frame,#ws-css) .ws-box{color:red;background:url("/-/theme/image/sea.png")}')
+  expect(await sheet()).toMatch(/@font-face[^}]*WS Fraunces/)
+  expect(await sheet('controls')).toBe('.ws-area { --ws-body-size: 1.25rem; }\n')
+  const id = await base()
+  expect(await sheet('sample')).toBe(`.ws-area.sample-${id} { --ws-body-size: 1.25rem; }\n`)
+  expect(await sheet('preview')).toContain(`:is(.ws-frame.sample-${id},#ws-css) .ws-box{`)
+  expect((await core.wikis.open(null, wikiId)).look).toMatchObject({ css: id, own: true })
+  expect((await core.themes.list(ana, wikiId)).themes[0]).toMatchObject({ css: true })
+  // A theme can have nothing but CSS.
+  await publishCss('p { top: 0 }')
+  expect((await core.wikis.open(null, wikiId)).look).toMatchObject({ css: await base(), own: true })
+  expect(await sheet('controls')).toBe('')
+})
+
+test('CSS with a mistake can be a draft but is not published', async () => {
+  const css = 'p { color: red }\nb { color'
+  const saved = await saveCss(css)
+  expect((await edit()).draft!.css).toBe(css)
+  await expect(publishCss(css)).rejects.toEqual(problem('invalid', { field: 'css', details: { line: 2, column: 3 } }))
+  await expect(publishCss(css)).rejects.toThrow('Line 2: ')
+  expect((await edit()).draft).toMatchObject({ css, saved })
+  for (const wrong of ['x'.repeat(100_001), 'é'.repeat(50_001), 5 as never, undefined as never]) {
+    await expect(saveCss(wrong, saved)).rejects.toEqual(problem('invalid', { field: 'css' }))
+    await expect(publishCss(wrong)).rejects.toEqual(problem('invalid', { field: 'css' }))
+  }
+  // Forms send other line ends, and not every character can be stored.
+  await saveCss('a\r\nb\0\ud800', saved)
+  expect((await edit()).draft!.css).toBe('a\nb\ufffd\ufffd')
+})
+
+test('CSS alone is a change, and blank CSS is none', async () => {
+  const saved = await saveCss('p { top: 0 }')
+  expect(saved).toBeGreaterThan(0)
+  expect(await saveCss(' \r\n ', saved)).toBe(0)
+  await expect(publishCss(' \n')).rejects.toEqual(problem('invalid', { field: 'values' }))
+  await publishCss('p { top: 0 }')
+  expect((await core.themes.versions(ana, wikiId, theme)).versions.map(({ css, changed }) => [css, changed])).toEqual([[true, ['css']], [false, []]])
+  await expect(publishCss('p { top: 0 }')).rejects.toEqual(problem('invalid', { field: 'values' }))
+  expect(await core.themes.bringBack(ana, wikiId, theme, 1)).toEqual({ number: 3 })
+  expect((await edit()).theme.css).toBe('')
+})
+
+test('two people can change the controls and the CSS at the same time', async () => {
+  const before = await base()
+  await save({ bodySize: 19 })
+  await publishCss('p { top: 0 }', {}, ben)
+  expect((await edit()).newer).toMatchObject({ values: { bodySize: 19 }, css: 'p { top: 0 }', changed: ['css'], conflicts: [] })
+  await core.themes.saveDraft(ana, wikiId, theme, { values: {}, css: 'p { top: 1px }', base: before, saved: (await edit()).draft!.saved })
+  expect((await edit()).newer!.conflicts).toEqual([{ setting: 'css', mine: 'p { top: 1px }', theirs: 'p { top: 0 }' }])
+})
+
+test('an earlier version comes back although its CSS is no longer allowed', async () => {
+  await world.db.insert(schema.themeVersions).values({ themeId: theme, number: 2, values: {}, css: '@import "x"; p { top: 0 }' })
+  await publish({ bodySize: 20 }).catch(() => {})
+  await world.db.update(schema.themeVersions).set({ number: 3 }).where(eq(schema.themeVersions.id, await base()))
+  expect(await core.themes.bringBack(ana, wikiId, theme, 2)).toEqual({ number: 4 })
+  expect((await edit()).theme.css).toContain('@import')
+  expect(await sheet()).toBe(':is(.ws-frame,#ws-css) p{top:0}\n')
+})
+
 test('a theme of another wiki is not found', async () => {
   const own = theme
   wikiId = (await core.wikis.create(ben, { name: 'Other', address: 'other', preset: 'open' })).id
   const version = (await core.themes.list(ben, wikiId)).themes[0]!.versionId
   for (const run of [
     () => core.themes.edit(ben, wikiId, own), () => core.themes.versions(ben, wikiId, own), () => core.themes.discardDraft(ben, wikiId, own), () => core.themes.bringBack(ben, wikiId, own, 1),
-    () => core.themes.saveDraft(ben, wikiId, own, { values: {}, base: version, saved: 0 }), () => core.themes.publish(ben, wikiId, own, { values: {}, base: version, note: '' }),
+    () => core.themes.saveDraft(ben, wikiId, own, { values: {}, css: '', base: version, saved: 0 }), () => core.themes.publish(ben, wikiId, own, { values: {}, css: '', base: version, note: '' }),
   ]) await expect(run()).rejects.toEqual(problem('no-theme'))
 })
 

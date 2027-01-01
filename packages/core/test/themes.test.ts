@@ -29,10 +29,10 @@ const themeOf = async (path: string) => {
 
 test('a new wiki has the standard theme, which needs no CSS', async () => {
   expect(await core.themes.list(ana, wikiId)).toEqual({
-    themes: [{ id: expect.any(String), name: 'Standard', adminsOnly: false, versionId: expect.any(String), values: {}, usedBy: { wiki: true, categories: [], pages: 0 }, drafts: [] }],
+    themes: [{ id: expect.any(String), name: 'Standard', adminsOnly: false, versionId: expect.any(String), values: {}, css: false, usedBy: { wiki: true, categories: [], pages: 0 }, drafts: [] }],
     categories: [],
   })
-  expect((await core.wikis.open(null, wikiId)).look).toEqual({ id: expect.any(String), name: 'Standard', css: null, paper: '#ffffff', logo: null })
+  expect((await core.wikis.open(null, wikiId)).look).toEqual({ id: expect.any(String), name: 'Standard', css: null, own: false, paper: '#ffffff', logo: null })
 })
 
 test('a page uses its own theme, then that of its category, then that of the wiki', async () => {
@@ -154,7 +154,7 @@ test('someone who can read one page of a closed wiki learns only the look of tha
   await core.wikis.updateSettings(ana, wikiId, { ...settings, permissions: { ...permissions, view: 'member' } })
   await override(world, wikiId, { page: id }, { view: 'visitor' })
   const found = await core.pages.find(null, wikiId, at('open'))
-  expect(found.kind === 'page' && found.page.look).toEqual({ id: null, name: null, css: expect.any(String), paper: '#1d1a33', logo: null })
+  expect(found.kind === 'page' && found.page.look).toEqual({ id: null, name: null, css: expect.any(String), paper: '#1d1a33', own: false, logo: null })
   const reader = await appoint(world, wikiId, await world.person('bea'), 'member')
   expect(await themeOf('open')).toBe(null)
   const theirs = await core.pages.find(reader, wikiId, at('open'))

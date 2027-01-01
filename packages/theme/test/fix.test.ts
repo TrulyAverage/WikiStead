@@ -1,6 +1,6 @@
 import * as fc from 'fast-check'
 import { expect, test } from 'vitest'
-import { changedSettings, contrast, fixColor, hardToRead, mergeThemes, type Pair, STARTERS, type ThemeValues } from '../src/index.ts'
+import { changedParts, changedSettings, contrast, fixColor, hardToRead, mergeThemes, type Pair, STARTERS, type ThemeValues } from '../src/index.ts'
 import { anyTheme } from './any-theme.ts'
 
 const key = ({ text, behind }: Pair) => `${text} on ${behind}`
@@ -52,27 +52,38 @@ test('only settings that differ count as changed', () => {
   expect(changedSettings({}, { bodySize: 17 })).toEqual([])
 })
 
+const look = (values: ThemeValues, css = '') => ({ values, css })
+
 test('changes to different settings are joined', () => {
   const base = { ink: '#000000', bodySize: 18 }
-  expect(mergeThemes(base, { ...base, corners: 4 }, { ink: '#222222', bodySize: 18 }))
-    .toEqual({ values: { ink: '#222222', bodySize: 18, corners: 4 }, changed: ['ink'], conflicts: [] })
+  expect(mergeThemes(look(base), look({ ...base, corners: 4 }), look({ ink: '#222222', bodySize: 18 })))
+    .toEqual({ ...look({ ink: '#222222', bodySize: 18, corners: 4 }), changed: ['ink'], conflicts: [] })
   // Going back to the default is a change as well.
-  expect(mergeThemes(base, base, { ink: '#000000' })).toEqual({ values: { ink: '#000000' }, changed: ['bodySize'], conflicts: [] })
+  expect(mergeThemes(look(base), look(base), look({ ink: '#000000' }))).toEqual({ ...look({ ink: '#000000' }), changed: ['bodySize'], conflicts: [] })
 })
 
 test('a setting that both changed is mine until someone decides', () => {
-  expect(mergeThemes({}, { bodySize: 20, corners: 3 }, { bodySize: 22, corners: 3 }))
-    .toEqual({ values: { bodySize: 20, corners: 3 }, changed: ['bodySize', 'corners'], conflicts: [{ setting: 'bodySize', mine: 20, theirs: 22 }] })
-  expect(mergeThemes({ bodySize: 20 }, {}, { bodySize: 22 })).toMatchObject({ values: {}, conflicts: [{ setting: 'bodySize', mine: 17, theirs: 22 }] })
+  expect(mergeThemes(look({}), look({ bodySize: 20, corners: 3 }), look({ bodySize: 22, corners: 3 })))
+    .toEqual({ ...look({ bodySize: 20, corners: 3 }), changed: ['bodySize', 'corners'], conflicts: [{ setting: 'bodySize', mine: 20, theirs: 22 }] })
+  expect(mergeThemes(look({ bodySize: 20 }), look({}), look({ bodySize: 22 }))).toMatchObject({ values: {}, conflicts: [{ setting: 'bodySize', mine: 17, theirs: 22 }] })
+})
+
+test('CSS is joined as a whole', () => {
+  expect(changedParts(look({ bodySize: 18 }, 'a'), look({}, 'b'))).toEqual(['bodySize', 'css'])
+  expect(mergeThemes(look({}, 'a'), look({ bodySize: 18 }, 'a'), look({}, 'b'))).toEqual({ ...look({ bodySize: 18 }, 'b'), changed: ['css'], conflicts: [] })
+  expect(mergeThemes(look({}, 'a'), look({}, 'b'), look({ bodySize: 18 }, 'a'))).toEqual({ ...look({ bodySize: 18 }, 'b'), changed: ['bodySize'], conflicts: [] })
+  expect(mergeThemes(look({}, 'a'), look({}, 'b'), look({}, 'c'))).toEqual({ ...look({}, 'b'), changed: ['css'], conflicts: [{ setting: 'css', mine: 'b', theirs: 'c' }] })
+  expect(mergeThemes(look({}, 'a'), look({}, 'b'), look({}, 'b')).conflicts).toEqual([])
 })
 
 test('joining themes never loses a change', async () => {
-  await fc.assert(fc.property(anyTheme, anyTheme, anyTheme, (base, mine, theirs) => {
-    expect(changedSettings(mergeThemes(base, base, theirs).values, theirs)).toEqual([])
-    expect(changedSettings(mergeThemes(base, mine, base).values, mine)).toEqual([])
+  const anyLook = fc.record({ values: anyTheme, css: fc.constantFrom('', 'a', 'b') })
+  await fc.assert(fc.property(anyLook, anyLook, anyLook, (base, mine, theirs) => {
+    expect(changedParts(mergeThemes(base, base, theirs), theirs)).toEqual([])
+    expect(changedParts(mergeThemes(base, mine, base), mine)).toEqual([])
     const [one, other] = [mergeThemes(base, mine, theirs), mergeThemes(base, theirs, mine)]
     expect(one.conflicts).toEqual(other.conflicts.map(({ setting, mine, theirs }) => ({ setting, mine: theirs, theirs: mine })))
-    expect(changedSettings(one.values, other.values)).toEqual(one.conflicts.map(({ setting }) => setting))
+    expect(changedParts(one, other)).toEqual(one.conflicts.map(({ setting }) => setting))
   }))
 })
 

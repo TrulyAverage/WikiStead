@@ -266,7 +266,7 @@ test('a theme costs a page less than 10 ms', async ({ app }) => {
       const theme = await app.core.themes.add(ada, id, { from: 'storybook', name: `Story ${category}` })
       await app.core.themes.choose(ada, id, { category, theme })
       const { versionId, values } = (await app.core.themes.edit(ada, id, theme)).theme
-      await app.core.themes.publish(ada, id, theme, { values: { ...values, bannerImage: 'sea.png', backdropImage: 'sky.png', logo: 'mark.png' }, base: versionId, note: '' })
+      await app.core.themes.publish(ada, id, theme, { values: { ...values, bannerImage: 'sea.png', backdropImage: 'sky.png', logo: 'mark.png' }, css: '', base: versionId, note: '' })
     }
   }
   const times = { 'cost-plain': [] as number[], 'cost-themed': [] as number[] }

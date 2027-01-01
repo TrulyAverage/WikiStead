@@ -7,7 +7,7 @@ async function wiki(app: App, address: string, values?: ThemeValues) {
   const ada = await app.actor('ada')
   const { id } = await app.core.wikis.create(ada, { name: 'Harrow Skerry', address, preset: 'open' })
   const theme = (await app.core.themes.list(ada, id)).themes[0]!
-  if (values) await app.core.themes.publish(ada, id, theme.id, { values, base: theme.versionId, note: '' })
+  if (values) await app.core.themes.publish(ada, id, theme.id, { values, css: '', base: theme.versionId, note: '' })
   await app.write('ada', address, 'tide', 'High at noon.\n\n:::box\nCareful\n:::', { title: 'Tide' })
   return { ada, id, theme: theme.id, url: app.wiki(address), edit: `${app.wiki(address)}/-/themes/${theme.id}` }
 }

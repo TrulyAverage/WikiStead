@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type { ParseResult } from '@wikistead/markup'
+import type { CompiledCss } from '@wikistead/theme'
 import { mergeTags, mergeValue } from './merge.ts'
 import { Problem } from './problem.ts'
 import type { Comparison, Content, Merge } from './versions.ts'
@@ -8,6 +9,8 @@ export interface Heavy {
   parse(markup: string): Promise<ParseResult>
   merge(base: Content, mine: Content, theirs: Content): Promise<Merge>
   compare(before: Content, after: Content): Promise<Comparison>
+  /** See `compileCss`. */
+  css(source: string, frame?: string): Promise<CompiledCss>
   close(): Promise<void>
 }
 
@@ -90,6 +93,7 @@ export function createHeavy(options: { workers: number; timeout: number; queue: 
   return {
     parse: (markup) => run('parse', [markup]),
     compare: (before, after) => run('compare', [before, after]),
+    css: (source, frame) => run('css', [source, frame]),
     async merge(base, mine, theirs) {
       try {
         return await run<Merge>('merge', [base, mine, theirs])

@@ -97,7 +97,7 @@ describe('a restored wiki', () => {
     // Only people with a role and no work come after rex, who is in the log.
     const silent = people.pop()
     expect(json(second, 'people.json')).toEqual([...people, { person: people.length + 1, name: 'rex', role: 'owner' }, { ...silent, person: people.length + 2 }])
-    for (const name of ['themes.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl']) expect(lines(second, name), name).toEqual(lines(files, name))
+    for (const name of ['themes.jsonl', 'theme-css.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl']) expect(lines(second, name), name).toEqual(lines(files, name))
     const log = lines(second, 'log.jsonl')
     expect(log.slice(0, -1)).toEqual(lines(files, 'log.jsonl'))
     expect(log.at(-1)).toEqual({ at: world.context.now().toISOString(), action: 'restored', by: people.length + 1, target: null, page: null, details: { from: 'https://skerry.wikistead.example/', exported: json(files, 'wiki.json').exportedAt } })
@@ -119,9 +119,18 @@ describe('a restored wiki', () => {
     const again = join(folder, 'from-old.zip')
     await writeArchive(world.context, wikiId, again)
     const after = await readZip(again)
-    expect(json(after, 'wiki.json')).toMatchObject({ format: 2, theme: 1, categoryThemes: {}, menu: null, categories: json(before, 'wiki.json').categories })
+    expect(json(after, 'wiki.json')).toMatchObject({ format: 3, theme: 1, categoryThemes: {}, menu: null, categories: json(before, 'wiki.json').categories })
     for (const name of ['pages.jsonl', 'images.jsonl']) expect(lines(after, name), name).toEqual(lines(before, name))
     expect(lines(after, 'history.jsonl').map(({ content, ...rest }) => ({ ...rest, content: 'sameAs' in content ? content : { ...content, theme: undefined } }))).toEqual(lines(before, 'history.jsonl').map((line) => expect.objectContaining(line)))
+  })
+
+  test('has its themes without CSS if the archive is from before there was any', async () => {
+    const old = await pack((parts) => {
+      parts.delete('theme-css.jsonl')
+      parts.set('wiki.json', Buffer.from(JSON.stringify({ ...json(files, 'wiki.json'), format: 2 })))
+    })
+    const { themes } = await core.themes.list(rex, await restore(old))
+    expect(themes.map(({ name, css }) => [name, css])).toEqual([['Standard', false], ['Night 🌙', false], ['Harbour', false], ['Clear', false]])
   })
 
   test('has the theme of a category whose name means something in JavaScript', async () => {

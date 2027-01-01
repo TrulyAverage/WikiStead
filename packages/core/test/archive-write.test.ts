@@ -10,7 +10,7 @@ import { checkTheme, STARTERS } from '@wikistead/theme'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { writeArchive } from '../src/archive/write.ts'
-import { buildFullWiki, type FullWiki } from './full-wiki.ts'
+import { buildFullWiki, type FullWiki, HARBOUR_CSS } from './full-wiki.ts'
 import { at, content, createWorld, picture, problem, type World } from './setup.ts'
 import { json, lines, readZip } from './zip.ts'
 
@@ -44,7 +44,7 @@ describe('an archive', () => {
   test('has the settings of the wiki', async () => {
     const settings = await world.core.wikis.settings(wiki.ana, wiki.wikiId)
     expect(json(files, 'wiki.json')).toEqual({
-      format: 2, exportedAt: world.context.now().toISOString(), from: 'https://skerry.wikistead.example/', name: 'Skerry ⚓', description: 'Rocks & birds',
+      format: 3, exportedAt: world.context.now().toISOString(), from: 'https://skerry.wikistead.example/', name: 'Skerry ⚓', description: 'Rocks & birds',
       settings: { lettering: settings.lettering, license: 'cc-by-4.0', joinPolicy: settings.joinPolicy, approvals: 3, permissions: settings.permissions },
       categories: { staff: { view: 'moderator' }, guide: { edit: 'trusted' } },
       categoryThemes: { guide: 3, tale: 4 }, theme: 2,
@@ -61,6 +61,7 @@ describe('an archive', () => {
     expect(themes[2].versions[1].values).toEqual({ ink: '#001122', menuPlace: 'left' })
     const pages = lines(files, 'pages.jsonl')
     const own = lines(files, 'history.jsonl').filter(({ page }) => pages[page - 1].address === 'tale:crossing')
+    expect(lines(files, 'theme-css.jsonl')).toEqual([{ theme: 3, version: 2, css: HARBOUR_CSS }])
     // The first one had a theme that is gone.
     expect(own.map(({ content }) => content.theme)).toEqual([null, 3])
   })

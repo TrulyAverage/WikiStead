@@ -5,6 +5,7 @@ import {
 import { coreRegistry, type PageDocument } from '@wikistead/document'
 import { renderDocument } from '@wikistead/render'
 import type { Logo } from '@wikistead/theme'
+import { controlsOf } from '#lib/look/theme-address.ts'
 import { pagePath, toolPath } from '#lib/page-path.ts'
 import { core } from './app.ts'
 import { readCookie } from './cookies.ts'
@@ -12,18 +13,21 @@ import { currentWiki, requireActor } from './place.ts'
 
 /** How the look of a wiki or a page reaches its screen. */
 export interface Shown {
-  /** The version of the theme. Null if it needs no CSS. */
+  /** The version of the theme and which part of it, for `themeAddress`. Null if it needs no CSS. */
   css: string | null
+  /** Whether CSS that someone wrote counts here. */
+  own: boolean
   plain: boolean
   logo: Logo | null
 }
 
-/** Makes the answer bring the CSS of a theme, unless this person turned themes off. */
-export function showLook(event: Pick<RequestEvent, 'locals' | 'cookies'>, of: 'page' | 'wiki', look: { css: string | null; logo?: Logo | null } | null): Shown | null {
+/** Makes the answer bring the style sheet of a theme, unless this person turned themes off. CSS that someone wrote only counts on pages. */
+export function showLook(event: Pick<RequestEvent, 'locals' | 'cookies'>, of: 'page' | 'wiki', look: { css: string | null; own: boolean; logo?: Logo | null } | null): Shown | null {
   if (!look) return null
   const plain = readCookie(event.cookies, 'plain') !== undefined
-  event.locals.theme[of] = plain ? null : look.css
-  return { css: look.css, plain, logo: plain ? null : look.logo ?? null }
+  const css = look.own && of === 'wiki' ? controlsOf(look.css!) : look.css
+  event.locals.theme[of] = plain ? null : css
+  return { css, own: look.own && of === 'page', plain, logo: plain ? null : look.logo ?? null }
 }
 
 export interface Rendered {

@@ -58,7 +58,7 @@ export type { SearchResult, SearchResults } from './search.ts'
 export { removeLeftFolders, temporaryFolder } from './temporary.ts'
 export type { Marked } from './words.ts'
 export { checkMenu, type MenuEntry, type MenuLink, MOST_LINKS } from './menu.ts'
-export type { Look, ThemeChoice, ThemeEntry, ThemeOffer } from './themes.ts'
+export type { Look, ThemeChoice, ThemeEntry, ThemeOffer, ThemeSheet } from './themes.ts'
 export { type ImageState, MOST_NOTE, type NewerTheme, type ThemeDraft, type ThemeEdit, type ThemeVersion } from './theme-drafts.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
@@ -119,7 +119,7 @@ export function createCore(options: CoreOptions) {
     operator: createOperator(context, reports),
     transfers,
     search: createSearch(context),
-    themes: createThemes(context),
+    themes: createThemes(context, saving, reading),
     menu: createMenu(context),
     frontPage: () => frontPage(context),
 

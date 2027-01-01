@@ -279,6 +279,8 @@ export const themeVersions = pgTable('theme_versions', {
   number: integer().notNull(),
   /** Only what differs from the look without a theme. */
   values: jsonb().$type<Record<string, string | number | boolean>>().notNull(),
+  /** As it was written. `compileCss` makes it safe each time it is used. */
+  css: text().notNull().default(''),
   note: text().notNull().default(''),
   authorId: uuid().references(() => accounts.id),
   createdAt: createdAt(),
@@ -289,6 +291,7 @@ export const themeDrafts = pgTable('theme_drafts', {
   themeId: uuid().notNull().references(() => themes.id, { onDelete: 'cascade' }),
   accountId: uuid().notNull().references(() => accounts.id, { onDelete: 'cascade' }),
   values: jsonb().$type<Record<string, string | number | boolean>>().notNull(),
+  css: text().notNull().default(''),
   /** The version they started from. */
   baseId: uuid().notNull().references(() => themeVersions.id, { onDelete: 'cascade' }),
   /** Goes up each time it is saved. */

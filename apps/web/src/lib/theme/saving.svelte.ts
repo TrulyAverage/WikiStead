@@ -16,13 +16,13 @@ export class Saving {
   /** What the server knows the draft by. 0 if there is none. */
   saved: number = $state(0)
   #address: string
-  #read: () => Pick<ThemeDraft, 'values' | 'base'>
+  #read: () => Pick<ThemeDraft, 'values' | 'css' | 'base'>
   #took: (images: Record<string, ImageState>) => void
   #timer: ReturnType<typeof setTimeout> | undefined
   #running: Promise<void> | null = null
   #changed = $state(false)
 
-  constructor(address: string, saved: number, read: () => Pick<ThemeDraft, 'values' | 'base'>, took: (images: Record<string, ImageState>) => void) {
+  constructor(address: string, saved: number, read: () => Pick<ThemeDraft, 'values' | 'css' | 'base'>, took: (images: Record<string, ImageState>) => void) {
     this.#address = address
     this.saved = saved
     this.#read = read
