@@ -52,7 +52,7 @@ export type { Marked } from './words.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
-export { type Lettering, LETTERINGS, type License, LICENSES, type WikiRef, type WikiSettings, type WikiView } from './wikis.ts'
+export { type Lettering, LETTERINGS, type License, LICENSES, type WikiRef, type WikiSettings, type WikiStatus, type WikiView } from './wikis.ts'
 
 export type Core = ReturnType<typeof createCore>
 

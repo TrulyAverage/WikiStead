@@ -105,6 +105,35 @@ describe('database', () => {
     expect(await one.db.select().from(schema.pageWords)).toEqual([])
   })
 
+  test('an imported author can never sign in, and a wiki has one export or restore at a time', async () => {
+    const { wiki } = await place('imports')
+    const author = { username: 'imported-1a2b3c4d', email: '', passwordHash: '', deletedAt: new Date(), importedInto: wiki.id, importedName: 'ana' }
+    for (const wrong of [{ deletedAt: null }, { email: 'ana@example.org' }, { passwordHash: 'x' }, { isOperator: true }, { emailVerifiedAt: new Date() }]) {
+      await expect(one.db.insert(schema.accounts).values({ ...author, ...wrong })).rejects.toEqual(violates('accounts_imported'))
+    }
+    await one.db.insert(schema.accounts).values(author)
+    const transfer = { kind: 'export' as const, wikiId: wiki.id, address: 'imports', name: 'Imports' }
+    await one.db.insert(schema.transfers).values({ ...transfer, status: 'ready' })
+    await one.db.insert(schema.transfers).values(transfer)
+    await expect(one.db.insert(schema.transfers).values({ ...transfer, status: 'running' })).rejects.toEqual(violates('transfers_one_at_a_time'))
+  })
+
+  test('imported authors and everything that names them go with their wiki', async () => {
+    const { wiki, page, file, author: live } = await place('moved')
+    const [author] = await one.db.insert(schema.accounts).values({ username: 'imported-00000001', email: '', passwordHash: '', deletedAt: new Date(), importedInto: wiki.id, importedName: 'ana' }).returning()
+    const more = { wikiId: wiki.id, authorId: author!.id, number: 2 }
+    await one.db.insert(schema.revisions).values({ ...more, pageId: page.id, kind: 'edit', contentId: page.contentId, category: '', name: 'tides', summary: '', approvedBy: author!.id })
+    await one.db.insert(schema.fileVersions).values({ ...more, fileId: file.id, kind: 'replace', path: 'x', type: 'png', width: 1, height: 1, bytes: 1, storedBytes: 1, approvedBy: author!.id })
+    await one.db.insert(schema.moderationLog).values({ wikiId: wiki.id, actorId: author!.id, targetId: author!.id, action: 'blocked' })
+    await one.db.insert(schema.transfers).values({ kind: 'export', wikiId: wiki.id, address: 'moved', name: 'Moved' })
+    await one.db.delete(schema.wikis).where(eq(schema.wikis.id, wiki.id))
+    const { revisions, fileVersions, moderationLog, transfers } = schema
+    for (const table of [revisions, fileVersions, moderationLog, transfers]) expect(await one.db.select().from(table).where(eq(table.wikiId, wiki.id))).toEqual([])
+    const left = (await one.db.select({ id: schema.accounts.id }).from(schema.accounts)).map(({ id }) => id)
+    expect(left).toContain(live.id)
+    expect(left).not.toContain(author!.id)
+  })
+
   /** A wiki with an author, a page and an image. */
   async function place(name: string) {
     const [author] = await one.db.insert(schema.accounts).values(account(name)).returning()

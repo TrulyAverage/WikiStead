@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
-  type AnyPgColumn, boolean, check, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  type AnyPgColumn, bigint, boolean, check, customType, date, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core'
 
 const id = () => uuid().primaryKey().defaultRandom()
@@ -11,7 +11,7 @@ const tsvector = customType<{ data: string }>({ dataType: () => 'tsvector' })
 
 export const tokenKind = pgEnum('token_kind', ['verify', 'reset', 'change_email'])
 export const joinPolicy = pgEnum('join_policy', ['automatic', 'request', 'invitation'])
-export const wikiStatus = pgEnum('wiki_status', ['pending', 'active', 'suspended'])
+export const wikiStatus = pgEnum('wiki_status', ['pending', 'active', 'suspended', 'restoring', 'deleted'])
 export const memberRole = pgEnum('member_role', ['member', 'trusted', 'moderator', 'admin', 'owner'])
 
 export const accounts = pgTable('accounts', {
@@ -27,12 +27,22 @@ export const accounts = pgTable('accounts', {
   deletedAt: time(),
   suspendedAt: time(),
   suspendedReason: text(),
+  /**
+   * For authors who came with a wiki from elsewhere. Nobody can sign in as one. They always count as deleted and have a
+   * made-up username, so that nobody is mistaken for them.
+   */
+  importedInto: uuid().references((): AnyPgColumn => wikis.id, { onDelete: 'cascade' }),
+  /** What they were called there. Null if that account was deleted, or if the name was removed since. */
+  importedName: text(),
+  importedRole: memberRole(),
 }, (table) => [
   // An address belongs to an account only once it is confirmed. Until then several accounts may claim it.
   uniqueIndex('accounts_confirmed_email').on(table.email).where(sql`${table.emailVerifiedAt} is not null`),
   index().on(table.email),
   check('accounts_username_lowercase', sql`${table.username} = lower(${table.username})`),
   check('accounts_email_lowercase', sql`${table.email} = lower(${table.email})`),
+  check('accounts_imported', sql`${table.importedInto} is null or (${table.deletedAt} is not null and ${table.email} = '' and ${table.passwordHash} = '' and ${table.emailVerifiedAt} is null and not ${table.isOperator})`),
+  index().on(table.importedInto).where(sql`${table.importedInto} is not null`),
 ])
 
 /** Names of deleted accounts, as hashes, so that nobody can take one and pass as that person. */
@@ -70,6 +80,16 @@ export const wikis = pgTable('wikis', {
   /** How many approved edits someone needs before their work no longer waits. */
   approvals: integer().notNull().default(3),
   frontPagePosition: integer(),
+  /** When a deleted wiki is removed for good, and what it was before. */
+  deleteAt: time(),
+  statusBefore: wikiStatus(),
+  /** Set only if an operator deleted it. */
+  deletedReason: text(),
+  /** Set if an operator does not let the owners export it. */
+  exportRefusedAt: time(),
+  exportRefusedReason: text(),
+  /** When it came here from an archive. */
+  restoredAt: time(),
   createdBy: uuid().references(() => accounts.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 }, (table) => [check('wikis_address_lowercase', sql`${table.address} = lower(${table.address})`)])
@@ -131,7 +151,11 @@ export const moderationLog = pgTable('moderation_log', {
   targetId: uuid().references(() => accounts.id, { onDelete: 'set null' }),
   details: jsonb().$type<Record<string, unknown>>().notNull().default({}),
   createdAt: createdAt(),
-}, (table) => [index().on(table.wikiId, table.createdAt)])
+}, (table) => [
+  index().on(table.wikiId, table.createdAt),
+  // Deleting an account looks for everything that names it.
+  index().on(table.actorId), index().on(table.targetId),
+])
 
 /** People who may not take part in a wiki for some time, or for good if there is no end. */
 export const blocks = pgTable('blocks', {
@@ -218,6 +242,8 @@ export const revisions = pgTable('revisions', {
   index().on(table.wikiId, table.createdAt, table.id),
   index().on(table.contentId),
   index().on(table.authorId),
+  index().on(table.approvedBy).where(sql`${table.approvedBy} is not null`),
+  index().on(table.revertId).where(sql`${table.revertId} is not null`),
 ])
 
 /** Former addresses that lead to a page. */
@@ -284,6 +310,8 @@ export const fileVersions = pgTable('file_versions', {
   index().on(table.wikiId, table.createdAt, table.id),
   index().on(table.path),
   index().on(table.authorId),
+  index().on(table.approvedBy).where(sql`${table.approvedBy} is not null`),
+  index().on(table.revertId).where(sql`${table.revertId} is not null`),
 ])
 
 export const waitingKind = pgEnum('waiting_kind', ['create', 'edit', 'rename', 'upload', 'replace'])
@@ -397,6 +425,39 @@ export const fileRemovals = pgTable('file_removals', {
   path: text().primaryKey(),
   dueAt: time().notNull(),
 }, (table) => [index().on(table.dueAt)])
+
+export const transferKind = pgEnum('transfer_kind', ['export', 'restore'])
+export const transferStatus = pgEnum('transfer_status', ['waiting', 'running', 'ready', 'failed'])
+
+/** Exports and restores, which a worker does one after another. */
+export const transfers = pgTable('transfers', {
+  id: id(),
+  kind: transferKind().notNull(),
+  status: transferStatus().notNull().default('waiting'),
+  /** Null once the wiki is gone. */
+  wikiId: uuid().references(() => wikis.id, { onDelete: 'set null' }),
+  /** What the wiki was called when someone asked for this. */
+  address: text().notNull(),
+  name: text().notNull(),
+  /** Who asked for it. */
+  accountId: uuid().references(() => accounts.id, { onDelete: 'set null' }),
+  /** The archive, if it is stored. */
+  path: text(),
+  bytes: bigint({ mode: 'number' }),
+  done: integer().notNull().default(0),
+  total: integer().notNull().default(0),
+  problem: jsonb().$type<{ code: string; message: string; details: Record<string, unknown> }>(),
+  attempts: integer().notNull().default(0),
+  /** When the worker last showed that it is still at it. */
+  seenAt: time(),
+  createdAt: createdAt(),
+  finishedAt: time(),
+  expiresAt: time(),
+}, (table) => [
+  uniqueIndex('transfers_one_at_a_time').on(table.wikiId).where(sql`${table.status} in ('waiting', 'running')`),
+  index().on(table.status, table.createdAt),
+  index().on(table.accountId),
+])
 
 /** Holds one row with secrets that belong to the installation as a whole. */
 export const installation = pgTable('installation', {

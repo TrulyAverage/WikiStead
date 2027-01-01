@@ -1,6 +1,6 @@
 import { type Queries, schema, type WaitingFile } from '@wikistead/db'
 import { and, asc, count, desc, eq, inArray, isNull, lte, or, type SQL, sql, sum } from 'drizzle-orm'
-import { type Entry, enter, findEntry, holdPerson, isOpen, notAllowed, requireActor, requireOpen, writeLog } from './access.ts'
+import { type Entry, enter, findEntry, holdPerson, isClosed, isOpen, notAllowed, requireActor, requireOpen, writeLog } from './access.ts'
 import {
   applyCreate, applyEdit, applyImage, applyRename, changeAs, conflict, join, mayCreate, mayMove, type Origin, pageAt, pageExists, plain, same, sameAddress, takeAddress, viewersAfter,
 } from './apply.ts'
@@ -556,7 +556,7 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
         const [change] = await tx.select({ wikiId: waitingChanges.wikiId }).from(waitingChanges).where(eq(waitingChanges.id, id))
         const entry = change && await findEntry(tx, actor, change.wikiId)
         // Someone who is blocked may still do this.
-        if (entry?.wiki.status === 'suspended') requireOpen(entry)
+        if (entry && isClosed(entry.wiki.status)) requireOpen(entry)
         if ((await tx.select({ id: waitingChanges.id }).from(waitingChanges).where(own)).length === 0) throw noChange()
         await discardChanges(context, tx, own)
       })

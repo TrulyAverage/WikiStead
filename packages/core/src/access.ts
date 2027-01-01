@@ -32,9 +32,18 @@ export const blocked = ({ reason, until }: Block) =>
 const suspended = ({ wiki, member }: Pick<Entry, 'wiki' | 'member'>) =>
   new Problem('wiki-suspended', 'This wiki is suspended.', { details: { reason: member ? wiki.suspendedReason : null } })
 
+const deleted = ({ wiki, member }: Pick<Entry, 'wiki' | 'member'>) =>
+  new Problem('wiki-deleted', 'This wiki was deleted.', { details: member ? { until: wiki.deleteAt, reason: wiki.deletedReason } : {} })
+const restoring = () => new Problem('wiki-restoring', 'This wiki is still being restored. Come back in a few minutes.')
+
+/** Whether nobody may see anything of a wiki in this state, its members included. */
+export const isClosed = (status: WikiRow['status']): boolean => status !== 'active' && status !== 'pending'
+
 /** Refuses everyone who may not come in, whatever their role would allow. */
 export function requireOpen(entry: Pick<Entry, 'wiki' | 'member'>, { active = false } = {}): void {
   if (entry.wiki.status === 'suspended') throw suspended(entry)
+  if (entry.wiki.status === 'deleted') throw deleted(entry)
+  if (entry.wiki.status === 'restoring') throw restoring()
   if (entry.wiki.status === 'pending' && (!entry.member || active)) throw pending()
 }
 export const isOpen = ({ wiki, member }: Pick<Entry, 'wiki' | 'member'>) => wiki.status === 'active' || (wiki.status === 'pending' && member)

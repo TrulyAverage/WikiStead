@@ -1,6 +1,6 @@
 import { type Queries, schema } from '@wikistead/db'
 import { and, eq, isNull, type SQL, sql } from 'drizzle-orm'
-import { type Entry, findEntry, isOpen, refuse, requireOpen } from './access.ts'
+import { type Entry, findEntry, isClosed, isOpen, refuse, requireOpen } from './access.ts'
 import type { Actor } from './context.ts'
 import type { PageName } from './page-names.ts'
 import { type Action, can, type Overrides, type Permissions, ROLES } from './permissions.ts'
@@ -56,8 +56,8 @@ export async function enterPage(
   queries: Queries, actor: Actor | null, pageId: string, action: Action, options: { lock?: boolean; deleted?: boolean } = {},
 ): Promise<PageEntry> {
   const entry = await findPageEntry(queries, actor, pageId, options)
-  // Whoever knows a page of a suspended wiki is told what happened to it.
-  if (entry?.wiki.status === 'suspended') requireOpen(entry)
+  // Whoever knows a page of a closed wiki is told what happened to it.
+  if (entry && isClosed(entry.wiki.status)) requireOpen(entry)
   if (!entry || !entry.may('view')) throw noPage()
   if (entry.page.deletedAt && !(options.deleted && entry.may('delete'))) throw noPage()
   if (!entry.may(action)) refuse(actor, entry)

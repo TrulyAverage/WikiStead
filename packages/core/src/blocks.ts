@@ -52,6 +52,8 @@ export async function judge(queries: Queries, actor: Actor, wikiId: string, own:
 /** Blocks someone in a transaction that holds them already. */
 export async function addBlock(context: Context, tx: Queries, actor: Actor, wikiId: string, accountId: string, target: Role, { reason, until }: BlockInput): Promise<void> {
   if (target === 'owner') throw notAllowed('An owner cannot be blocked. Give them another role first.')
+  const [account] = await tx.select({ importedInto: accounts.importedInto }).from(accounts).where(eq(accounts.id, accountId))
+  if (account?.importedInto) throw notAllowed('This person has no account here, so there is nobody to block.')
   const at = context.now()
   const block = { reason, expiresAt: until, blockedBy: actor.accountId, createdAt: at }
   await tx.insert(blocks).values({ wikiId, accountId, ...block }).onConflictDoUpdate({ target: [blocks.wikiId, blocks.accountId], set: block })

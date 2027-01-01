@@ -10,7 +10,7 @@ import { checkLine } from './names.ts'
 import { invalid, Problem } from './problem.ts'
 import type { createReports } from './reports.ts'
 import { authorOf } from './revise.ts'
-import type { Lettering } from './wikis.ts'
+import type { Lettering, WikiStatus } from './wikis.ts'
 
 const { accountAddresses, accounts, accountTokens, files, invitations, members, moderationLog, pages, sessions, wikis } = schema
 
@@ -25,7 +25,7 @@ export interface WikiCard {
   id: string
   address: string
   name: string
-  status: 'pending' | 'active' | 'suspended'
+  status: WikiStatus
   suspended: Suspension | null
   createdBy: string | null
   createdAt: Date
@@ -67,7 +67,7 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
   return {
     /** Makes someone an operator, or stops them being one. For the command line only: it does not check who is asking. */
     async appoint(username: string, operator: boolean): Promise<void> {
-      const changed = await db.update(accounts).set({ isOperator: operator }).where(eq(accounts.username, username.trim().toLowerCase())).returning()
+      const changed = await db.update(accounts).set({ isOperator: operator }).where(and(eq(accounts.username, username.trim().toLowerCase()), isNull(accounts.deletedAt))).returning()
       if (changed.length === 0) throw new Problem('no-account', `There is no account named "${username}".`)
     },
 
@@ -122,8 +122,8 @@ export function createOperator(context: Context, reports: ReturnType<typeof crea
       const text = checkLine('reason', reason, { min: 1, max: 300 })
       await db.transaction(async (tx) => {
         const [wiki] = await tx.select().from(wikis).where(eq(wikis.id, wikiId)).for('no key update')
-        if (!wiki || wiki.status === 'pending') throw noWiki()
-        if (wiki.status === 'suspended') throw alreadySuspended()
+        if (wiki?.status === 'suspended') throw alreadySuspended()
+        if (wiki?.status !== 'active') throw noWiki()
         await tx.update(wikis).set({ status: 'suspended', suspendedAt: context.now(), suspendedReason: text }).where(eq(wikis.id, wikiId))
         await write(tx, person, 'wiki-suspended', { details: { ...named(wiki), reason: text } })
         await write(tx, person, 'wiki-suspended', { wikiId, details: { operator: true, reason: text } })

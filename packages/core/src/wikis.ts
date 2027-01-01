@@ -23,11 +23,13 @@ const JOIN_POLICIES: readonly JoinPolicy[] = ['automatic', 'request', 'invitatio
 /** Any number works, as long as nothing else in the database uses it. */
 const ONLY_WIKI_LOCK = 7_291_015
 
+export type WikiStatus = WikiRow['status']
+
 /** What is known about a wiki before checking who is asking. */
 export interface WikiRef {
   id: string
   address: string
-  status: 'pending' | 'active' | 'suspended'
+  status: WikiStatus
   license: License
 }
 

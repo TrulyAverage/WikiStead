@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Readable } from 'node:stream'
 import { type Queries, schema } from '@wikistead/db'
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, type SQL, sql, sum } from 'drizzle-orm'
-import { type Entry, enter, findEntry, holdPerson, refuse, requireOpen, requireVerified } from './access.ts'
+import { type Entry, enter, findEntry, holdPerson, isClosed, refuse, requireOpen, requireVerified } from './access.ts'
 import { type Actor, type Context, HOUR, later } from './context.ts'
 import { type FileAddresses, type Signature } from './file-addresses.ts'
 import { copyPath } from './file-removal.ts'
@@ -328,7 +328,7 @@ export function createFiles(context: Context, { addressOf, isSigned, ofWaiting }
         .innerJoin(files, eq(files.id, fileVersions.fileId)).innerJoin(wikis, eq(wikis.id, files.wikiId))
         .leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
         .where(eq(fileVersions.id, id))
-      if (!row || row.wiki.status === 'suspended' || (copy && !row.version.pageWidth)) return null
+      if (!row || isClosed(row.wiki.status) || (copy && !row.version.pageWidth)) return null
       const open = row.wiki.status === 'active' && !row.file.deletedAt && may('visitor', 'view', row.wiki.permissions as Permissions, row)
       if (!open && !await isSigned(path, query)) return null
       return read(row.version, Boolean(copy), open)
@@ -349,7 +349,7 @@ export function createFiles(context: Context, { addressOf, isSigned, ofWaiting }
     if (!id || !await isSigned(path, query)) return null
     const [row] = await db.select({ file: waitingChanges.file, status: wikis.status }).from(waitingChanges).innerJoin(wikis, eq(wikis.id, waitingChanges.wikiId))
       .where(and(eq(waitingChanges.id, id), eq(waitingChanges.version, Number(version))))
-    if (!row?.file || row.status === 'suspended' || (copy && !row.file.pageWidth)) return null
+    if (!row?.file || isClosed(row.status) || (copy && !row.file.pageWidth)) return null
     return read(row.file, Boolean(copy), false)
   }
 
