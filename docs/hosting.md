@@ -30,10 +30,10 @@ getent ahosts any.wikis.example
 
 ## 3. Install
 
-Sign in to the server and install Git and Docker. The second command is [Docker's own installer](https://docs.docker.com/engine/install/).
+Sign in to the server and install Git, Docker and two small tools this guide uses. The second command is [Docker's own installer](https://docs.docker.com/engine/install/).
 
 ```bash
-apt-get update && apt-get install -y git curl
+apt-get update && apt-get install -y git curl cron openssl
 curl -fsSL https://get.docker.com | sh
 ```
 
