@@ -19,6 +19,7 @@ export const LETTERINGS = ['sturdy', 'narrow', 'wide', 'light', 'airy', 'bookish
 export type Lettering = typeof LETTERINGS[number]
 /** What others may do with the text of a wiki. */
 export const LICENSES = ['cc-by-sa-4.0', 'cc-by-4.0', 'cc0-1.0', 'all-rights-reserved'] as const
+export const MOST_APPROVALS = 50
 export type License = typeof LICENSES[number]
 const JOIN_POLICIES: readonly JoinPolicy[] = ['automatic', 'request', 'invitation']
 
@@ -239,7 +240,7 @@ export function createWikis(context: Context) {
         const joinPolicy = JOIN_POLICIES.find((policy) => policy === input.joinPolicy)
         if (!lettering) throw invalid('lettering', 'Choose one of the styles.')
         if (!joinPolicy) throw invalid('joinPolicy', 'Choose how people join.')
-        if (!Number.isInteger(input.approvals) || input.approvals < 0 || input.approvals > 50) throw invalid('approvals', 'Choose a number from 0 to 50.')
+        if (!Number.isInteger(input.approvals) || input.approvals < 0 || input.approvals > MOST_APPROVALS) throw invalid('approvals', `Choose a number from 0 to ${MOST_APPROVALS}.`)
         const after = {
           name: checkLine('name', input.name, { min: 1, max: 80 }),
           description: checkLine('description', input.description, { min: 0, max: 300 }),

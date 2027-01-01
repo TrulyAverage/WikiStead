@@ -1,0 +1,352 @@
+import type { Context } from '../context.ts'
+import { checkContent, checkSummary, imageName } from '../content.ts'
+import { formatPageName, parseCategory, parsePageName } from '../page-names.ts'
+import { checkOverrides, checkPermissions, type MemberRole, type Overrides } from '../permissions.ts'
+import { Problem } from '../problem.ts'
+import type { PageDocument } from '@wikistead/document'
+import { LETTERINGS, LICENSES, MOST_APPROVALS } from '../wikis.ts'
+import { check, explain, Flaw, flawed, MOST_FLAWS, Oversize } from './flaws.ts'
+import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveWiki, FORMAT } from './format.ts'
+import { TooLong, unzip } from './unzip.ts'
+import { type Fields, get, isFields, orNull, readAction, readChoice, readCount, readDetails, readFields, readFlag, readLine, readText, readTime } from './values.ts'
+
+export interface ArchiveLimits {
+  entries: number
+  /** Bytes of all text together, after unpacking. */
+  text: number
+  line: number
+  people: number
+  pages: number
+  revisions: number
+  /** Bytes of one image, and of all of them. */
+  image: number
+  images: number
+  now(): Date
+}
+
+export const limitsOf = ({ uploadLimit, wikiStorage, now }: Pick<Context, 'uploadLimit' | 'wikiStorage' | 'now'>): ArchiveLimits =>
+  ({ entries: 500_000, text: 8e9, line: 12_000_000, people: 100_000, pages: 500_000, revisions: 5_000_000, image: uploadLimit, images: wikiStorage, now })
+
+/** An archive in which everything was checked. */
+export interface Archive {
+  wiki: ArchiveWiki
+  people: ArchivePerson[]
+  /** `images` counts stored data. Versions that share it count once. */
+  totals: { pages: number; revisions: number; images: number; bytes: number }
+  pages(): AsyncGenerator<ArchivePage>
+  history(): AsyncGenerator<ArchiveRevision>
+  images(): AsyncGenerator<ArchiveImage>
+  log(): AsyncGenerator<ArchiveLogEntry>
+  image(file: string): Promise<Buffer>
+  close(): Promise<void>
+}
+
+const TEXTS = ['wiki.json', 'people.json', 'pages.jsonl', 'history.jsonl', 'images.jsonl', 'log.jsonl']
+const IMAGE_FILE = /^image(s|-versions)\/[^/]{1,300}$/
+const ROLES: MemberRole[] = ['member', 'trusted', 'moderator', 'admin', 'owner']
+const REVISION_KINDS = ['create', 'edit', 'restore', 'rename', 'delete', 'undelete', 'revert'] as const
+const FILE_KINDS = ['upload', 'replace', 'restore', 'delete', 'undelete', 'revert'] as const
+
+const size = (bytes: number) => (bytes >= 1e9 ? `${Number((bytes / 1e9).toFixed(1))} GB` : `${Math.ceil(bytes / 1e6)} MB`)
+
+/** Opens an archive and checks all of it, except for the pictures in the images. Everything in it can be made up. */
+export async function openArchive(path: string, limits: ArchiveLimits): Promise<Archive> {
+  const now = limits.now()
+  const zip = await unzip(path, (name) => TEXTS.includes(name) || IMAGE_FILE.test(name), limits).catch((error) => { throw explain(error) })
+
+  /** Reads a file line by line. Goes on after a mistake, so that people see more than one of them. */
+  async function* read<Value>(name: string, parse: (fields: Fields, index: number) => Value): AsyncGenerator<Value> {
+    const flaws: string[] = []
+    let line = 0
+    let index = 0
+    try {
+      for await (const data of zip.lines(name)) {
+        line++
+        if (data.every((byte) => byte === 0x20 || byte === 0x0d || byte === 0x09)) continue
+        try {
+          yield parse(readFields(parseJson(data)), index++)
+        } catch (error) {
+          flaws.push(describe(error, `${name}, line ${line}`))
+          if (flaws.length === MOST_FLAWS) break
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof TooLong)) throw error
+      flaws.push(`${name}, line ${line + 1}: This line is too long.`)
+    }
+    if (flaws.length > 0) throw flawed(flaws)
+  }
+
+  /** Reads a file that is a single value. */
+  async function readWhole<Value>(name: string, parse: (value: unknown) => Value): Promise<Value> {
+    if (zip.size(name) > limits.line) throw new Oversize(`${name} is too large.`)
+    const data = await zip.read(name)
+    try {
+      return parse(parseJson(data))
+    } catch (error) {
+      throw error instanceof Flaw ? flawed([describe(error, name)]) : error
+    }
+  }
+
+  async function readEverything(): Promise<Archive> {
+    const wiki = await readWhole('wiki.json', (value) => readWiki(readFields(value), now))
+    for (const name of TEXTS) if (!zip.has(name)) throw new Flaw(`${name} is missing.`)
+    if (TEXTS.reduce((sum, name) => sum + zip.size(name), 0) > limits.text) throw new Oversize(`The archive has more text than can be restored. The limit is ${size(limits.text)}.`)
+    const people = await readWhole('people.json', (value) => {
+      if (!Array.isArray(value)) throw new Flaw('This is not a list.')
+      if (value.length > limits.people) throw new Oversize(`The archive names too many people. The limit is ${limits.people.toLocaleString('en-GB')}.`)
+      const flaws: string[] = []
+      const people = value.flatMap((entry, index) => {
+        try {
+          return readPerson(readFields(entry), index)
+        } catch (error) {
+          if (flaws.length < MOST_FLAWS) flaws.push(describe(error, `people.json, entry ${index + 1}`))
+          return []
+        }
+      })
+      if (flaws.length > 0) throw flawed(flaws)
+      return people
+    })
+
+    const someone = (fields: Fields, name: string): number => {
+      const person = readCount(fields, name)
+      if (person > people.length) throw new Flaw(`There is no person ${person}.`, name)
+      return person
+    }
+    /** Where each page is in the end. Filled by the first look at the pages. */
+    const places: { address: string; deleted: boolean }[] = []
+    const pageOf = (fields: Fields, name: string): number => {
+      const page = readCount(fields, name)
+      if (page > places.length) throw new Flaw(`There is no page ${page}.`, name)
+      return page
+    }
+
+    const pages = () => read('pages.jsonl', (fields, index) => readPage(fields, index, now))
+    async function* history(): AsyncGenerator<ArchiveRevision> {
+      let page = 0
+      let last: ArchiveRevision | null = null
+      /** The versions of this page that have a content of their own. */
+      let own = new Set<number>()
+      const finish = () => {
+        if (!last) return
+        const place = places[page - 1]!
+        if (last.address !== place.address) throw new Flaw(`history.jsonl: The last version of page ${page} has another address than the page.`)
+        if (place.deleted && !last.deleted) throw new Flaw(`history.jsonl: Page ${page} is deleted, but its last version is not.`)
+        if (!place.deleted && last.deleted) throw new Flaw(`history.jsonl: The last version of page ${page} is deleted, but the page is not.`)
+      }
+      const ends: string[] = []
+      const end = () => {
+        try { finish() } catch (error) { if (ends.length < MOST_FLAWS) ends.push((error as Flaw).message) }
+      }
+      for await (const revision of read('history.jsonl', (fields) => {
+        const next = readCount(fields, 'page')
+        if (next > places.length) throw new Flaw(`There is no page ${next}.`)
+        if (next !== page) {
+          if (next < page) throw new Flaw(`The versions of page ${next} do not follow each other.`)
+          if (next > page + 1) throw new Flaw(`Page ${page + 1} has no versions.`)
+          end()
+          page = next
+          last = null
+          own = new Set()
+        }
+        const expected: number = (last?.number ?? 0) + 1
+        if (readCount(fields, 'number') !== expected) throw new Flaw(`This page has no version ${expected}.`)
+        const revision = readRevision(fields, now, someone, own)
+        if (!('sameAs' in revision.content)) own.add(revision.number)
+        last = revision
+        return revision
+      })) yield revision
+      end()
+      if (page < places.length) ends.push(`history.jsonl: Page ${page + 1} has no versions.`)
+      if (ends.length > 0) throw flawed(ends)
+    }
+    const images = () => read('images.jsonl', (fields, index) => readImage(fields, index, now, someone, pageOf))
+    const log = () => read('log.jsonl', (fields): ArchiveLogEntry => {
+      const by = get(fields, 'by')
+      const page = get(fields, 'page')
+      const action = readAction(fields)
+      return {
+        at: readTime(fields, 'at', now), action, by: by === 'operator' ? by : orNull(fields, 'by', someone), target: orNull(fields, 'target', someone),
+        page: page === 'removed' ? page : orNull(fields, 'page', pageOf), details: readDetails(fields, action),
+      }
+    })
+
+    // From here on, everything is looked at once before anyone gets it.
+    const live = new Set<string>()
+    const old = new Set<string>()
+    const taken: string[] = []
+    for await (const { page, address, oldAddresses, deletedAt } of pages()) {
+      if (page > limits.pages) throw new Oversize(`The archive has too many pages. The limit is ${limits.pages.toLocaleString('en-GB')}.`)
+      places.push({ address, deleted: deletedAt !== null })
+      const report = (part: string, message: string) => { if (taken.length < MOST_FLAWS) taken.push(`pages.jsonl, line ${page}, ${part}: ${message}`) }
+      if (deletedAt === null) {
+        if (live.has(address)) report('address', 'Another page already has this address.')
+        live.add(address)
+      }
+      for (const address of oldAddresses) {
+        if (old.has(address)) report('oldAddresses', `${address} is there twice.`)
+        old.add(address)
+      }
+    }
+    if (taken.length === 0) {
+      for await (const { page, oldAddresses } of old.size > 0 ? pages() : []) {
+        for (const address of oldAddresses) if (live.has(address)) taken.push(`pages.jsonl, line ${page}, oldAddresses: There is a page at ${address}.`)
+        if (taken.length >= MOST_FLAWS) break
+      }
+    }
+    if (taken.length > 0) throw flawed(taken.slice(0, MOST_FLAWS))
+
+    const totals = { pages: places.length, revisions: 0, images: 0, bytes: 0 }
+    for await (const _ of history()) if (++totals.revisions > limits.revisions) throw new Oversize(`The archive has too many versions of pages. The limit is ${limits.revisions.toLocaleString('en-GB')}.`)
+
+    const names = new Set<string>()
+    const files = new Set<string>()
+    const flaws: string[] = []
+    for await (const { image, name, deletedAt, versions } of images()) {
+      const report = (part: string, message: string) => { if (flaws.length < MOST_FLAWS) flaws.push(`images.jsonl, line ${image}, ${part}: ${message}`) }
+      if (deletedAt === null) {
+        if (names.has(name)) report('name', 'Another image already has this name.')
+        names.add(name)
+      }
+      for (const { file } of versions) {
+        if (typeof file !== 'string') continue
+        if (!zip.has(file)) report('file', `${file} is not in the archive.`)
+        if (files.has(file)) report('file', `${file} already belongs to another version.`)
+        files.add(file)
+        const bytes = zip.size(file)
+        if (bytes > limits.image) throw new Oversize(`The image ${file} is too large. The limit is ${size(limits.image)}.`)
+        totals.images++
+        totals.bytes += bytes
+      }
+    }
+    if (flaws.length > 0) throw flawed(flaws)
+    if (totals.bytes > limits.images) throw new Oversize(`The images need more space than a wiki has here. They take up ${size(totals.bytes)}, and the limit is ${size(limits.images)}.`)
+    for await (const _ of log());
+
+    return { wiki, people, totals, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
+  }
+
+  try {
+    return await readEverything()
+  } catch (error) {
+    zip.close()
+    throw explain(error)
+  }
+}
+
+/** What is wrong, with the place it was found in. */
+function describe(error: unknown, place: string): string {
+  // Values nested without end exhaust the stack of a function that follows them.
+  if (error instanceof RangeError) return `${place}: This is nested too deeply.`
+  if (!(error instanceof Flaw)) throw error
+  return `${place}${error.part ? `, ${error.part}` : ''}: ${error.message}`
+}
+
+const decoder = new TextDecoder('utf-8', { fatal: true })
+function parseJson(data: Buffer): unknown {
+  try {
+    return JSON.parse(decoder.decode(data))
+  } catch {
+    throw new Flaw('This is not JSON.')
+  }
+}
+
+function readWiki(fields: Fields, now: Date): ArchiveWiki {
+  const format = readCount(fields, 'format')
+  if (format > FORMAT) throw new Problem('archive-newer', 'This archive comes from a later version of WikiStead. This website has to be updated before it can restore it.')
+  const settings = readFields(get(fields, 'settings'), 'settings')
+  const approvals = get(settings, 'approvals')
+  if (!Number.isInteger(approvals) || Number(approvals) < 0 || Number(approvals) > MOST_APPROVALS) throw new Flaw(`This has to be a whole number from 0 to ${MOST_APPROVALS}.`, 'approvals')
+  const categories: Record<string, Overrides> = {}
+  for (const [name, overrides] of Object.entries(readFields(get(fields, 'categories'), 'categories'))) {
+    if (parseCategory(name) !== name) throw new Flaw(`"${name.slice(0, 100)}" cannot be a category.`, 'categories')
+    categories[name] = check('categories', () => checkOverrides(overrides))
+  }
+  return {
+    format: FORMAT, exportedAt: readTime(fields, 'exportedAt', now), from: readLine(fields, 'from', { min: 0, max: 300 }),
+    name: readLine(fields, 'name', { min: 1, max: 80 }), description: readLine(fields, 'description', { min: 0, max: 300 }),
+    settings: {
+      lettering: readChoice(settings, 'lettering', LETTERINGS), license: readChoice(settings, 'license', LICENSES), joinPolicy: readChoice(settings, 'joinPolicy', ['automatic', 'request', 'invitation']),
+      approvals: Number(approvals), permissions: check('permissions', () => checkPermissions(get(settings, 'permissions'))),
+    },
+    categories,
+  }
+}
+
+function readPerson(fields: Fields, index: number): ArchivePerson {
+  if (readCount(fields, 'person') !== index + 1) throw new Flaw(`This has to be ${index + 1}.`, 'person')
+  return { person: index + 1, name: orNull(fields, 'name', () => readLine(fields, 'name', { min: 1, max: 100 })), role: orNull(fields, 'role', () => readChoice(fields, 'role', ROLES)) }
+}
+
+function readAddress(text: unknown, part: string): string {
+  const name = typeof text === 'string' ? parsePageName(text) : null
+  if (!name || formatPageName(name) !== text) throw new Flaw('This cannot be the address of a page.', part)
+  return text
+}
+
+function readPage(fields: Fields, index: number, now: Date): ArchivePage {
+  if (readCount(fields, 'page') !== index + 1) throw new Flaw(`This has to be ${index + 1}.`, 'page')
+  const old = get(fields, 'oldAddresses')
+  if (!Array.isArray(old)) throw new Flaw('This is not a list.', 'oldAddresses')
+  return {
+    page: index + 1, address: readAddress(get(fields, 'address'), 'address'), oldAddresses: old.map((address) => readAddress(address, 'oldAddresses')),
+    overrides: check('overrides', () => checkOverrides(get(fields, 'overrides'))), deletedAt: orNull(fields, 'deletedAt', () => readTime(fields, 'deletedAt', now)),
+  }
+}
+
+type Someone = (fields: Fields, name: string) => number
+
+function readRevision(fields: Fields, now: Date, someone: Someone, own: Set<number>): ArchiveRevision {
+  const number = readCount(fields, 'number')
+  const content = readFields(get(fields, 'content'), 'content')
+  return {
+    page: readCount(fields, 'page'), number, kind: readChoice(fields, 'kind', REVISION_KINDS), address: readAddress(get(fields, 'address'), 'address'),
+    by: someone(fields, 'by'), approvedBy: orNull(fields, 'approvedBy', someone), at: readTime(fields, 'at', now),
+    summary: check('summary', () => checkSummary(readText(fields, 'summary'))), summaryHidden: readFlag(fields, 'summaryHidden'),
+    restoredFrom: orNull(fields, 'restoredFrom', (fields, name) => readEarlier(fields, name, number)), deleted: readFlag(fields, 'deleted'),
+    content: get(content, 'sameAs') === undefined ? readContent(content) : { sameAs: readSame(content, own) },
+  }
+}
+
+function readEarlier(fields: Fields, name: string, number: number): number {
+  const earlier = readCount(fields, name)
+  if (earlier >= number) throw new Flaw('This has to be an earlier version.', name)
+  return earlier
+}
+
+function readSame(fields: Fields, own: Set<number>): number {
+  const number = readCount(fields, 'sameAs')
+  if (!own.has(number)) throw new Flaw(`Version ${number} does not come earlier, or has no content of its own.`, 'sameAs')
+  return number
+}
+
+function readContent(fields: Fields): ArchiveContent {
+  const tags = get(fields, 'tags')
+  if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string')) throw new Flaw('This is not a list of texts.', 'tags')
+  const input = { title: readText(fields, 'title'), tags, document: get(fields, 'document') as PageDocument }
+  return { ...check('document', () => checkContent(input)), license: readChoice(fields, 'license', LICENSES), hidden: readFlag(fields, 'hidden') }
+}
+
+function readImage(fields: Fields, index: number, now: Date, someone: Someone, pageOf: Someone): ArchiveImage {
+  if (readCount(fields, 'image') !== index + 1) throw new Flaw(`This has to be ${index + 1}.`, 'image')
+  const name = readText(fields, 'name')
+  if (name.length > 110 || imageName(name) !== name || !/\.(png|jpg|gif|webp|avif)$/.test(name)) throw new Flaw('This cannot be the name of an image.', 'name')
+  const list = get(fields, 'versions')
+  if (!Array.isArray(list) || list.length === 0) throw new Flaw('There has to be at least one.', 'versions')
+  const own = new Set<number>()
+  const versions = list.map((value, place): ArchiveImageVersion => {
+    const version = readFields(value, 'versions')
+    const number = place + 1
+    if (readCount(version, 'number') !== number) throw new Flaw(`This has to be ${number}.`, 'number')
+    const file = get(version, 'file')
+    if (!isFields(file) && (typeof file !== 'string' || !IMAGE_FILE.test(file))) throw new Flaw('This has to be a file in images or image-versions.', 'file')
+    if (!isFields(file)) own.add(number)
+    return {
+      number, kind: readChoice(version, 'kind', FILE_KINDS), by: someone(version, 'by'), approvedBy: orNull(version, 'approvedBy', someone), at: readTime(version, 'at', now),
+      description: readLine(version, 'description', { min: 0, max: 500 }), deleted: readFlag(version, 'deleted'), file: isFields(file) ? { sameAs: readSame(file, own) } : file,
+    }
+  })
+  const deletedAt = orNull(fields, 'deletedAt', () => readTime(fields, 'deletedAt', now))
+  if (versions.at(-1)!.deleted !== (deletedAt !== null)) throw new Flaw('The last version says something else.', 'deletedAt')
+  return { image: index + 1, name, description: readLine(fields, 'description', { min: 0, max: 500 }), page: orNull(fields, 'page', pageOf), deletedAt, versions }
+}
