@@ -39,7 +39,7 @@ export function authorOf({ username, deletedAt, importedInto, importedName }: Au
   return { name: deletedAt ? 'Deleted account' : username, username, deleted: deletedAt !== null, imported: false }
 }
 
-export type StoredContent = Content & { id: string; hidden: boolean }
+export type StoredContent = Content & { id: string; theme: string | null; hidden: boolean }
 
 export async function readContent(queries: Queries, contentId: string): Promise<StoredContent> {
   const [row] = await queries.select().from(pageContents).where(eq(pageContents.id, contentId))
@@ -47,7 +47,7 @@ export async function readContent(queries: Queries, contentId: string): Promise<
 }
 
 export const storedContent = (row: typeof pageContents.$inferSelect): StoredContent =>
-  ({ id: row.id, title: row.title, tags: row.tags, document: row.document as Content['document'], hidden: row.hiddenAt !== null })
+  ({ id: row.id, title: row.title, tags: row.tags, document: row.document as Content['document'], theme: row.themeId, hidden: row.hiddenAt !== null })
 
 export async function findRevision(queries: Queries, pageId: string, number: number) {
   if (!Number.isInteger(number) || number < 1 || number > 2 ** 31 - 1) return null

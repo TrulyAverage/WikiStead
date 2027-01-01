@@ -11,6 +11,7 @@ import { DELETED_FOR } from './removal.ts'
 import { isNew } from './revise.ts'
 import { invalid, Problem } from './problem.ts'
 import { type Standing, standingOf } from './standing.ts'
+import { addFirstTheme, type Look, lookFor } from './themes.ts'
 
 const { accounts, blocks, members, wikis } = schema
 
@@ -68,6 +69,8 @@ export interface WikiView extends WikiRef {
   block: Block | null
   /** Null for people whose work never waits here. */
   standing: Standing | null
+  /** What pages without a theme of their own look like. */
+  look: Look
   can: Record<Action, boolean>
 }
 
@@ -140,6 +143,7 @@ export async function addWiki(context: Context, tx: Queries, { accountId }: Acto
   await requireRoom(context, tx, accountId, values.address)
   const [wiki] = await tx.insert(wikis).values({ ...values, createdBy: accountId, createdAt: context.now() }).onConflictDoNothing({ target: wikis.address }).returning()
   if (!wiki) throw addressTaken()
+  await addFirstTheme(context, tx, wiki.id)
   await tx.insert(members).values({ wikiId: wiki.id, accountId, role: 'owner', joinedAt: context.now() })
   return wiki
 }
@@ -185,6 +189,7 @@ export function createWikis(context: Context) {
       return {
         ...refOf(wiki), name, description, lettering, joinPolicy, role, member, block,
         standing: actor ? await standingOf(db, wiki, role, actor.accountId) : null,
+        look: await lookFor(db, { wiki, role }, { category: '', theme: null }),
         requested: !member && await hasRequested(db, wiki, actor),
         can: Object.fromEntries(ACTIONS.map((action) => [action, can(role, action, wiki.permissions)])) as Record<Action, boolean>,
       }

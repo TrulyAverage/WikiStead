@@ -1,0 +1,178 @@
+import { randomUUID } from 'node:crypto'
+import { type Queries, schema } from '@wikistead/db'
+import { allValues, fontsOf, STARTERS, type StarterName, themeCss, type ThemeValues } from '@wikistead/theme'
+import { fontFaces } from '@wikistead/theme/font-files'
+import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
+import { type Entry, enter, writeLog } from './access.ts'
+import { type Actor, type Context, HOUR } from './context.ts'
+import { checkLine } from './names.ts'
+import { parseCategory } from './page-names.ts'
+import { can } from './permissions.ts'
+import { invalid, Problem, violatedConstraint } from './problem.ts'
+import { countAttempt } from './rate-limits.ts'
+
+const { categories, pageContents, pages, themes, themeVersions, wikis } = schema
+
+export const MOST_THEMES = 50
+export const MOST_THEME_NAME = 60
+
+/** What a page looks like. */
+export interface Look {
+  /** Null for someone who may not see the wiki as a whole. */
+  id: string | null
+  name: string | null
+  /** The version whose CSS belongs to it. Null if it needs none. */
+  css: string | null
+  /** The color behind the text, for telling whether other colors can be read on it. */
+  paper: string
+}
+
+export interface ThemeEntry {
+  id: string
+  name: string
+  adminsOnly: boolean
+  versionId: string
+  values: ThemeValues
+  usedBy: { wiki: boolean; categories: string[]; pages: number }
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+const noTheme = () => new Problem('no-theme', 'There is no such theme here. Someone may have removed it.')
+const nameTaken = (error: unknown) => (violatedConstraint(error) === 'themes_name' ? invalid('name', 'There is already a theme with this name.') : error)
+const checkName = (name: string) => checkLine('name', name, { min: 1, max: MOST_THEME_NAME })
+
+/** Adds a theme. The wiki has to be locked or new. */
+export async function insertTheme(context: Context, tx: Queries, wikiId: string, { name, values, authorId }: { name: string; values: ThemeValues; authorId: string | null }): Promise<string> {
+  const versionId = randomUUID()
+  const [theme] = await tx.insert(themes).values({ wikiId, name, versionId, createdAt: context.now() }).returning({ id: themes.id })
+  await tx.insert(themeVersions).values({ id: versionId, themeId: theme!.id, number: 1, values, authorId, createdAt: context.now() })
+  return theme!.id
+}
+
+/** Gives a new wiki the theme it starts with. */
+export async function addFirstTheme(context: Context, tx: Queries, wikiId: string): Promise<void> {
+  const { label, values } = STARTERS.standard
+  await tx.update(wikis).set({ themeId: await insertTheme(context, tx, wikiId, { name: label, values, authorId: null }) }).where(eq(wikis.id, wikiId))
+}
+
+export async function findTheme(queries: Queries, wikiId: string, id: string): Promise<typeof themes.$inferSelect> {
+  const [theme] = UUID.test(id) ? await queries.select().from(themes).where(and(eq(themes.id, id), eq(themes.wikiId, wikiId))) : []
+  if (!theme) throw noTheme()
+  return theme
+}
+
+/** The theme of a page: its own, or that of its category, or that of the wiki. One that was removed does not count. */
+export async function lookFor(queries: Queries, { wiki, role }: Pick<Entry, 'wiki' | 'role'>, { category, theme }: { category: string; theme: string | null }): Promise<Look> {
+  const [row] = category === '' ? [] : await queries.select({ id: categories.themeId }).from(categories).where(and(eq(categories.wikiId, wiki.id), eq(categories.name, category)))
+  const wanted = [theme, row?.id, wiki.themeId].filter((id) => typeof id === 'string')
+  const found = wanted.length === 0 ? [] : await queries.select({ id: themes.id, name: themes.name, css: themes.versionId, values: themeVersions.values }).from(themes)
+    .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(and(eq(themes.wikiId, wiki.id), inArray(themes.id, wanted)))
+  const chosen = wanted.map((id) => found.find((theme) => theme.id === id)).find((theme) => theme !== undefined)
+  const values = (chosen?.values ?? {}) as ThemeValues
+  const known = chosen && can(role, 'view', wiki.permissions)
+  return { id: known ? chosen.id : null, name: known ? chosen.name : null, css: chosen && themeCss(values) !== '' ? chosen.css : null, paper: String(allValues(values).paper) }
+}
+
+/** Saves what belongs to a category. A category without rules and without a theme needs no row. */
+export async function saveCategory(tx: Queries, wikiId: string, name: string, change: { overrides?: Record<string, string>; themeId?: string | null }): Promise<void> {
+  await tx.insert(categories).values({ wikiId, name, ...change }).onConflictDoUpdate({ target: [categories.wikiId, categories.name], set: change })
+  await tx.delete(categories).where(and(eq(categories.wikiId, wikiId), eq(categories.name, name), isNull(categories.themeId), sql`${categories.overrides} = '{}'::jsonb`))
+}
+
+export function createThemes(context: Context) {
+  const { db } = context
+
+  /** Runs a change to the themes of a wiki. Only one at a time, so that nobody gets past a limit. */
+  const change = <Result>(actor: Actor | null, wikiId: string, run: (tx: Queries, entry: Entry) => Promise<Result>): Promise<Result> =>
+    db.transaction(async (tx) => run(tx, await enter(tx, actor, wikiId, 'manage', { lock: true }))).catch((error) => { throw nameTaken(error) })
+
+  return {
+    /** All themes with what uses them, and every category with its theme. */
+    async list(actor: Actor | null, wikiId: string): Promise<{ themes: ThemeEntry[]; categories: { name: string; theme: string | null }[] }> {
+      const { wiki } = await enter(db, actor, wikiId, 'manage')
+      const [found, chosen, used, own] = await Promise.all([
+        db.select({ id: themes.id, name: themes.name, adminsOnly: themes.adminsOnly, versionId: themes.versionId, values: themeVersions.values }).from(themes)
+          .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(eq(themes.wikiId, wikiId)).orderBy(asc(themes.createdAt), asc(themes.id)),
+        db.select({ name: categories.name, theme: categories.themeId }).from(categories).where(eq(categories.wikiId, wikiId)),
+        db.selectDistinct({ name: pages.category }).from(pages).where(and(eq(pages.wikiId, wikiId), isNull(pages.deletedAt))),
+        db.select({ theme: pageContents.themeId, pages: count() }).from(pages).innerJoin(pageContents, eq(pageContents.id, pages.contentId))
+          .where(and(eq(pages.wikiId, wikiId), isNull(pages.deletedAt), isNotNull(pageContents.themeId))).groupBy(pageContents.themeId),
+      ])
+      const themeOf = new Map([...used.map(({ name }) => [name, null] as const), ...chosen.map(({ name, theme }) => [name, theme] as const)])
+      return {
+        themes: found.map((theme) => ({
+          ...theme, values: theme.values as ThemeValues,
+          usedBy: { wiki: wiki.themeId === theme.id, categories: chosen.filter((category) => category.theme === theme.id).map(({ name }) => name).sort(), pages: own.find((row) => row.theme === theme.id)?.pages ?? 0 },
+        })),
+        categories: [...themeOf].filter(([name]) => name !== '').sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, theme]) => ({ name, theme })),
+      }
+    },
+
+    /** Adds a copy of a finished theme. */
+    async add(actor: Actor | null, wikiId: string, input: { from: string; name: string }): Promise<string> {
+      await enter(db, actor, wikiId, 'manage')
+      const name = checkName(input.name)
+      if (!Object.hasOwn(STARTERS, input.from)) throw invalid('from', 'Choose a theme to start from.')
+      await countAttempt(context, { key: `themes:${actor!.accountId}`, count: 200, period: HOUR })
+      return change(actor, wikiId, async (tx) => {
+        const [found] = await tx.select({ themes: count() }).from(themes).where(eq(themes.wikiId, wikiId))
+        if (found!.themes >= MOST_THEMES) throw new Problem('theme-limit', `A wiki can have ${MOST_THEMES} themes. Remove one that nobody uses first.`)
+        const id = await insertTheme(context, tx, wikiId, { name, values: STARTERS[input.from as StarterName].values, authorId: actor!.accountId })
+        await writeLog(tx, { wikiId, actor, action: 'theme-added', details: { theme: name }, at: context.now() })
+        return id
+      })
+    },
+
+    async change(actor: Actor | null, wikiId: string, themeId: string, input: { name?: string; adminsOnly?: boolean }): Promise<void> {
+      await change(actor, wikiId, async (tx) => {
+        const theme = await findTheme(tx, wikiId, themeId)
+        const after: { name?: string; adminsOnly?: boolean } = {}
+        if (input.name !== undefined && checkName(input.name) !== theme.name) after.name = checkName(input.name)
+        if (input.adminsOnly !== undefined && input.adminsOnly !== theme.adminsOnly) after.adminsOnly = input.adminsOnly
+        if (Object.keys(after).length === 0) return
+        await tx.update(themes).set(after).where(eq(themes.id, themeId))
+        await writeLog(tx, { wikiId, actor, action: 'theme-changed', details: { theme: theme.name, ...after }, at: context.now() })
+      })
+    },
+
+    /** Removes a theme. Pages and categories with it then look like the rest of the wiki. */
+    async remove(actor: Actor | null, wikiId: string, themeId: string): Promise<void> {
+      await change(actor, wikiId, async (tx, { wiki }) => {
+        const theme = await findTheme(tx, wikiId, themeId)
+        if (wiki.themeId === themeId) throw new Problem('theme-in-use', 'The whole wiki uses this theme. Choose another one for it first.')
+        const inCategories = await tx.select({ name: categories.name }).from(categories).where(and(eq(categories.wikiId, wikiId), eq(categories.themeId, themeId)))
+        for (const { name } of inCategories) await saveCategory(tx, wikiId, name, { themeId: null })
+        await tx.delete(themes).where(eq(themes.id, themeId))
+        await writeLog(tx, { wikiId, actor, action: 'theme-removed', details: { theme: theme.name }, at: context.now() })
+      })
+    },
+
+    /** Chooses the theme of a category, or of the whole wiki if `category` is null. Without a theme, a category looks like the wiki. */
+    async choose(actor: Actor | null, wikiId: string, { category, theme: themeId }: { category: string | null; theme: string | null }): Promise<void> {
+      await change(actor, wikiId, async (tx, { wiki }) => {
+        if (category !== null && (category === '' || parseCategory(category) !== category)) throw invalid('category', 'Choose a category.')
+        const theme = themeId === null ? null : await findTheme(tx, wikiId, themeId)
+        if (category === null) {
+          if (!theme) throw invalid('theme', 'Choose a theme.')
+          if (wiki.themeId === theme.id) return
+          await tx.update(wikis).set({ themeId: theme.id }).where(eq(wikis.id, wikiId))
+        } else {
+          const [row] = await tx.select({ theme: categories.themeId }).from(categories).where(and(eq(categories.wikiId, wikiId), eq(categories.name, category)))
+          if ((row?.theme ?? null) === (theme?.id ?? null)) return
+          await saveCategory(tx, wikiId, category, { themeId: theme?.id ?? null })
+        }
+        await writeLog(tx, { wikiId, actor, action: 'theme-chosen', details: { ...(category !== null && { category }), theme: theme?.name ?? null }, at: context.now() })
+      })
+    },
+
+    /** The CSS of one version of a theme, which never changes. Null if the wiki has no such version. */
+    async css(wikiId: string, versionId: string): Promise<string | null> {
+      if (!UUID.test(versionId)) return null
+      const [version] = await db.select({ values: themeVersions.values }).from(themeVersions).innerJoin(themes, eq(themes.id, themeVersions.themeId))
+        .where(and(eq(themeVersions.id, versionId), eq(themes.wikiId, wikiId)))
+      if (!version) return null
+      const values = version.values as ThemeValues
+      return fontsOf(values).map(fontFaces).join('') + themeCss(values)
+    },
+  }
+}

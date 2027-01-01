@@ -170,6 +170,9 @@ describe('database', () => {
       expect(await old.db.select({ deleted: schema.revisions.deleted }).from(schema.revisions).orderBy(schema.revisions.number)).toEqual([{ deleted: false }, { deleted: true }])
       expect(await old.db.select({ deleted: schema.fileVersions.deleted, description: schema.fileVersions.description }).from(schema.fileVersions).orderBy(schema.fileVersions.number))
         .toEqual([{ deleted: false, description: 'A reef' }, { deleted: true, description: 'A reef' }])
+      const themes = await old.db.select({ wiki: schema.wikis.id, name: schema.themes.name, number: schema.themeVersions.number, values: schema.themeVersions.values }).from(schema.wikis)
+        .innerJoin(schema.themes, eq(schema.themes.id, schema.wikis.themeId)).innerJoin(schema.themeVersions, eq(schema.themeVersions.id, schema.themes.versionId))
+      expect(themes).toEqual([{ wiki: ID(2), name: 'Standard', number: 1, values: {} }])
       expect((await old.db.select({ approvals: schema.wikis.approvals }).from(schema.wikis))).toEqual([{ approvals: 3 }])
     } finally {
       await old.close()

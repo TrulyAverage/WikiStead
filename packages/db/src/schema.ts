@@ -90,6 +90,11 @@ export const wikis = pgTable('wikis', {
   exportRefusedReason: text(),
   /** When it came here from an archive. */
   restoredAt: time(),
+  /** The theme of pages that have no other. Null stands for the look without a theme. */
+  themeId: uuid().references((): AnyPgColumn => themes.id, { onDelete: 'set null' }),
+  /** The links in the menu. Null stands for those every wiki starts with. */
+  menu: jsonb().$type<unknown[]>(),
+  menuVersion: integer().notNull().default(1),
   createdBy: uuid().references(() => accounts.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
 }, (table) => [check('wikis_address_lowercase', sql`${table.address} = lower(${table.address})`)])
@@ -210,6 +215,8 @@ export const pageContents = pgTable('page_contents', {
   title: text().notNull(),
   tags: text().array().notNull(),
   document: jsonb().$type<{ version: number; children: unknown[] }>().notNull(),
+  /** The theme chosen for the page. It may be gone by now, so this is no foreign key. */
+  themeId: uuid(),
   /** The license of the wiki when this was written. */
   license: contentLicense().notNull(),
   /** Set when a moderator hid it. This covers title and tags as well. */
@@ -255,10 +262,34 @@ export const redirects = pgTable('redirects', {
 }, (table) => [primaryKey({ columns: [table.wikiId, table.category, table.name] }), index().on(table.pageId)])
 
 /** Categories with their own permissions. Any other category exists only as part of addresses. */
+/** A look for the pages of a wiki. */
+export const themes = pgTable('themes', {
+  id: id(),
+  wikiId: wikiId(),
+  name: text().notNull(),
+  /** Whether only people who manage the wiki can choose it for a page. */
+  adminsOnly: boolean().notNull().default(false),
+  /** The version in use. No foreign key, because each table would then need a row in the other one first. */
+  versionId: uuid().notNull(),
+  createdAt: createdAt(),
+}, (table) => [uniqueIndex('themes_name').on(table.wikiId, sql`lower(${table.name})`)])
+
+export const themeVersions = pgTable('theme_versions', {
+  id: id(),
+  themeId: uuid().notNull().references(() => themes.id, { onDelete: 'cascade' }),
+  number: integer().notNull(),
+  /** Only what differs from the look without a theme. */
+  values: jsonb().$type<Record<string, string | number | boolean>>().notNull(),
+  note: text().notNull().default(''),
+  authorId: uuid().references(() => accounts.id),
+  createdAt: createdAt(),
+}, (table) => [uniqueIndex('theme_versions_number').on(table.themeId, table.number), index().on(table.authorId)])
+
 export const categories = pgTable('categories', {
   wikiId: wikiId(),
   name: text().notNull(),
-  overrides: jsonb().$type<Record<string, string>>().notNull(),
+  overrides: jsonb().$type<Record<string, string>>().notNull().default({}),
+  themeId: uuid().references(() => themes.id, { onDelete: 'set null' }),
 }, (table) => [primaryKey({ columns: [table.wikiId, table.name] })])
 
 export const fileEventKind = pgEnum('file_event_kind', ['upload', 'replace', 'restore', 'delete', 'undelete', 'revert'])
@@ -346,7 +377,7 @@ export const waitingChanges = pgTable('waiting_changes', {
   category: text().notNull().default(''),
   name: text().notNull().default(''),
   keepRedirect: boolean().notNull().default(true),
-  content: jsonb().$type<{ title: string; tags: string[]; document: { version: number; children: unknown[] } }>(),
+  content: jsonb().$type<{ title: string; tags: string[]; theme?: string | null; document: { version: number; children: unknown[] } }>(),
   license: contentLicense(),
   fileId: uuid().references(() => files.id, { onDelete: 'cascade' }),
   file: jsonb().$type<WaitingFile>(),

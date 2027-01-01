@@ -15,6 +15,7 @@ import { createHeavy } from './heavy.ts'
 import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
 import { createSearch, fillWords } from './search.ts'
+import { createThemes } from './themes.ts'
 import { forgetAddresses } from './addresses.ts'
 import { createOperator, frontPage } from './operator.ts'
 import { createModeration } from './moderation.ts'
@@ -55,6 +56,7 @@ export { safePath, type NewSession, type Session } from './sessions.ts'
 export type { SearchResult, SearchResults } from './search.ts'
 export { removeLeftFolders, temporaryFolder } from './temporary.ts'
 export type { Marked } from './words.ts'
+export type { Look, ThemeEntry } from './themes.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart } from './versions.ts'
@@ -114,6 +116,7 @@ export function createCore(options: CoreOptions) {
     operator: createOperator(context, reports),
     transfers,
     search: createSearch(context),
+    themes: createThemes(context),
     frontPage: () => frontPage(context),
 
     /** Which pages exist and where images are, for the editor. What someone may not see is left out. */

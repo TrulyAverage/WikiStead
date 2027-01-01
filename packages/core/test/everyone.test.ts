@@ -13,6 +13,7 @@ const READERS = ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', account, 
 const REPORTERS = ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', blocked, account, wiki]
 const PEOPLE = [out, 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', account, wiki]
 const MODERATORS = [out, no, no, no, 'ok', 'ok', 'ok', no, blocked, account, wiki]
+const ADMINS = [out, no, no, no, no, 'ok', 'ok', no, blocked, account, wiki]
 /** Others do not learn that something waits. */
 const DECIDERS = [out, none, none, none, 'ok', 'ok', 'ok', none, none, account, wiki]
 const WATCHERS = [none, ...DECIDERS.slice(1)]
@@ -27,6 +28,7 @@ const CALLS: [string, (string | undefined)[], (core: Core, actor: Actor | null, 
   ['people.find', READERS, (core, actor, { wiki, vandal }) => core.people.find(actor, wiki, vandal.username)],
   ['reports.send', REPORTERS, (core, actor, { wiki, page }) => core.reports.send(actor, wiki, { about: { page }, text: 'x', ip: '10.1.1.1' })],
   ['moderation.counts', READERS, (core, actor, { wiki }) => core.moderation.counts(actor, wiki)],
+  ['themes.list', ADMINS, (core, actor, { wiki }) => core.themes.list(actor, wiki)],
   ['log.list', MODERATORS, (core, actor, { wiki }) => core.log.list(actor, wiki, {})],
   ['reports.list', MODERATORS, (core, actor, { wiki }) => core.reports.list(actor, wiki, {})],
   ['reports.settle', MODERATORS, (core, actor, { wiki, reports }) => core.reports.settle(actor, wiki, reports, '')],

@@ -22,6 +22,7 @@ import { countAttempt } from './rate-limits.ts'
 import { type Author, authorOf, countChange, findRevision, readContent, revise } from './revise.ts'
 import { type Content, fingerprint } from './versions.ts'
 import { requireStanding, waits } from './standing.ts'
+import { type Look, lookFor, saveCategory } from './themes.ts'
 import { contentOf, describeOwn, discardChanges, dropEdit, dropPage, dropRename, type OwnChange, ownChanges, ownPage, type Seen, submitEdit, submitPage, submitRename, type WaitingPage } from './waiting.ts'
 import type { License } from './wikis.ts'
 
@@ -41,6 +42,7 @@ export interface PageView extends PageRef, Content {
   waiting: OwnChange[]
   /** Whether title, tags and text are those of the person's waiting edit. */
   shown: 'published' | 'waiting'
+  look: Look
   can: Record<'edit' | 'rename' | 'delete' | 'upload' | 'moderate' | 'manage', boolean>
 }
 
@@ -84,8 +86,9 @@ export function createPages(context: Context, heavy: Heavy) {
       db.selectDistinct({ license: pageContents.license, current: eq(pageContents.id, page.contentId).mapWith(Boolean) }).from(pageContents).where(eq(pageContents.pageId, page.id)),
     ])
     const content = edit ? contentOf(edit) : current
+    const look = await lookFor(db, entry, { category: page.category, theme: current.theme })
     return {
-      ...refOf(page), waiting: own.map(describeOwn), shown: edit ? 'waiting' : 'published', title: content.title, tags: content.tags, document: content.document,
+      ...refOf(page), waiting: own.map(describeOwn), shown: edit ? 'waiting' : 'published', title: content.title, tags: content.tags, document: content.document, look,
       revision: page.revision, changedAt: page.changedAt, changedBy: authorOf(revision!.author),
       licenses: [...new Set(licenses.sort((a, b) => Number(b.current) - Number(a.current)).map(({ license }) => license))],
       can: {
@@ -328,8 +331,7 @@ export function createPages(context: Context, heavy: Heavy) {
         const current = await categoryOverrides(tx, wikiId, category)
         const overrides = checkAccess(role, current, before, after)
         if (!overrides) return
-        if (Object.keys(overrides).length === 0) await tx.delete(categories).where(and(eq(categories.wikiId, wikiId), eq(categories.name, category)))
-        else await tx.insert(categories).values({ wikiId, name: category, overrides }).onConflictDoUpdate({ target: [categories.wikiId, categories.name], set: { overrides } })
+        await saveCategory(tx, wikiId, category, { overrides })
         await writeLog(tx, { wikiId, actor: actor!, action: 'category-access', details: { category, before: current, after: overrides }, at: context.now() })
       })
     },

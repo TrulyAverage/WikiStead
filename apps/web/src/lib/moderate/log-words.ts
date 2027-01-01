@@ -103,6 +103,13 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   'wiki-kept': ({ details }) => [details.wiki ? `brought back the deleted wiki ${details.name} at ${details.wiki}` : 'brought this wiki back after it was deleted'],
   'wiki-removed': ({ details }) => [`The deleted wiki ${details.name} at ${details.wiki} was removed for good`],
   restored: ({ details }) => [`restored this wiki from an archive of ${details.from} made on ${DATE.format(new Date(String(details.exported)))}`],
+  'theme-added': ({ details }) => [`added the theme ${details.theme}`],
+  'theme-changed': ({ details: { theme, name, adminsOnly } }) => [[
+    name === undefined ? '' : `renamed the theme ${theme} to ${name}`,
+    adminsOnly === undefined ? '' : `${adminsOnly ? 'kept' : 'opened'} the theme ${name ?? theme} ${adminsOnly ? 'for admins only' : 'to everyone who edits'}`,
+  ].filter((part) => part !== '').join(' and ') || `changed the theme ${theme}`],
+  'theme-removed': ({ details }) => [`removed the theme ${details.theme}`],
+  'theme-chosen': ({ details: { category, theme } }) => [theme === null ? `let the category ${category} look like the rest of the wiki` : `chose the theme ${theme} for ${category === undefined ? 'the whole wiki' : `the category ${category}`}`],
   'author-forgotten': (_, target) => ['removed the name of an author, who is now shown as ', target],
   'export-refused': ({ details }) => [`refused exports of the wiki ${details.name} at ${details.wiki}`, ...withReason(details.reason)],
   'export-allowed': ({ details }) => [`allowed exports of the wiki ${details.name} at ${details.wiki} again`],

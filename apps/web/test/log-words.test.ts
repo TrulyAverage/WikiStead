@@ -26,6 +26,11 @@ test('entries read as sentences', () => {
   expect(say('hide-revision', { page: 'tides', pageId: 'x', number: 3, content: [false, true], reason: 'An address' })).toBe('hid the text of version 3 of tides: An address')
   expect(say('approved', { kind: 'create', page: 'tides' })).toBe('approved the new page tides by fen')
   expect(say('declined-all', { changes: 1 })).toBe('declined 1 waiting change by fen')
+  expect(say('theme-changed', { theme: 'Night', name: 'Dark' })).toBe('renamed the theme Night to Dark')
+  expect(say('theme-changed', { theme: 'Night', adminsOnly: true })).toBe('kept the theme Night for admins only')
+  expect(say('theme-chosen', { theme: 'Night' })).toBe('chose the theme Night for the whole wiki')
+  expect(say('theme-chosen', { theme: 'Night', category: 'tale' })).toBe('chose the theme Night for the category tale')
+  expect(say('theme-chosen', { theme: null, category: 'tale' })).toBe('let the category tale look like the rest of the wiki')
   expect(say('reports-settled', { reports: 2, page: 'tides' }, { target: null })).toBe('settled 2 reports about tides')
 })
 

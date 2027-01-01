@@ -57,6 +57,13 @@
       "when": 1798765455082,
       "tag": "0007_transfers",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798780436048,
+      "tag": "0008_themes",
+      "breakpoints": true
     }
   ]
 }
