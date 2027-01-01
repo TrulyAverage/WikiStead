@@ -29,6 +29,10 @@
     const text = list(parts)
     return text && `${text.charAt(0).toUpperCase()}${text.slice(1)} ${categories.length + number === 1 ? 'uses' : 'use'} it and will look like the rest of the wiki.`
   }
+  function drafts({ drafts }: ThemeEntry): string {
+    const people = drafts.map((name) => (name === data.person?.username ? 'you' : name)).sort((a, b) => Number(b === 'you') - Number(a === 'you'))
+    return `Draft by ${list(people)}`
+  }
 </script>
 
 <svelte:head>
@@ -51,6 +55,8 @@
         <h3>{theme.name}</h3>
         {#each places(theme) as place (place)}<p class="help">{place}</p>{:else}<p class="help">Not used yet</p>{/each}
         {#if theme.adminsOnly}<p class="help">Only admins can choose it</p>{/if}
+        {#if theme.drafts.length > 0}<p class="help">{drafts(theme)}</p>{/if}
+        <p class="edit"><a href="/-/themes/{theme.id}">Edit its look<span class="hidden"> ({theme.name})</span></a></p>
         <details open={wrong?.problem !== undefined}>
           <summary>Change</summary>
           <form class="stack" method="post" action="?/change" {@attach submit({ keep: true })}>
@@ -122,6 +128,7 @@
   .themes { display: grid; grid-template-columns: repeat(auto-fill, 288px); gap: 36px 40px; margin-block: 24px 0; padding: 0; list-style: none; }
   .themes h3 { margin-top: 12px; }
   .themes .help { margin: 2px 0 0; }
+  .edit { margin-top: 8px; }
   summary { width: fit-content; margin-top: 8px; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .16em; }
   details[open] { padding-bottom: 8px; }
   details form { margin-top: 12px; }

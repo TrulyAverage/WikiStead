@@ -30,7 +30,7 @@ const publish = async (values: Record<string, string | number | boolean>, more: 
 }
 
 test('a draft is there for its author until it is published or thrown away', async () => {
-  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {} }, draft: null, others: [], images: {} })
+  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {} }, draft: null, newer: null, others: [], images: {} })
   const saved = await save({ bodySize: 19, ink: '#001122', corners: 0 })
   expect((await edit()).draft).toEqual({ values: { bodySize: 19, ink: '#001122' }, base: await base(), saved })
   expect(await save({ bodySize: 20 }, saved)).toBeGreaterThan(saved)
@@ -63,7 +63,7 @@ test('a draft without changes is removed', async () => {
 test('a theme that is open twice does not overwrite itself', async () => {
   const first = await save({ bodySize: 19 })
   await save({ bodySize: 20 }, first)
-  await expect(save({ bodySize: 21 }, first)).rejects.toEqual(problem('draft-changed'))
+  await expect(save({ bodySize: 21 }, first)).rejects.toEqual(problem('draft-changed', { details: { saved: (await edit()).draft!.saved } }))
   await expect(save({ bodySize: 21 })).rejects.toEqual(problem('draft-changed'))
   expect((await edit()).draft!.values).toEqual({ bodySize: 20 })
   // Someone who starts again gets another number, so a window from before is still told apart.
@@ -94,12 +94,13 @@ test('someone who started from an older version gets the changes of the other', 
   await save({ bodySize: 19, corners: 4 })
   await publish({ bodySize: 21, ink: '#001122' }, {}, ben)
   expect((await edit()).draft).toMatchObject({ values: { bodySize: 19, corners: 4 }, base: before })
-  await expect(publish({ bodySize: 19, corners: 4 }, { base: before })).rejects.toEqual(problem('theme-published', {
-    details: {
-      by: 'ben', versionId: await base(), changed: ['ink', 'bodySize'], values: { bodySize: 19, corners: 4, ink: '#001122' },
-      conflicts: [{ setting: 'bodySize', mine: 19, theirs: 21 }],
-    },
-  }))
+  const newer = {
+    by: 'ben', versionId: await base(), changed: ['ink', 'bodySize'], values: { bodySize: 19, corners: 4, ink: '#001122' },
+    conflicts: [{ setting: 'bodySize', mine: 19, theirs: 21 }],
+  }
+  expect((await edit()).newer).toEqual(newer)
+  expect((await edit(ben)).newer).toBeNull()
+  await expect(publish({ bodySize: 19, corners: 4 }, { base: before })).rejects.toEqual(problem('theme-published', { details: newer }))
   expect((await edit()).theme.number).toBe(2)
   expect(await publish({ bodySize: 19, corners: 4, ink: '#001122' })).toEqual({ number: 3 })
 })
@@ -119,9 +120,9 @@ test('earlier versions can be seen and brought back', async () => {
   await publish({ bodySize: 20, corners: 5 }, {}, ben)
   expect(await core.themes.versions(ana, wikiId, theme)).toEqual({
     versions: [
-      { number: 3, note: '', at: expect.any(Date), author: expect.objectContaining({ name: 'ben' }), values: { bodySize: 20, corners: 5 }, changed: ['corners'] },
-      { number: 2, note: 'Larger', at: expect.any(Date), author: expect.objectContaining({ name: 'ana' }), values: { bodySize: 20 }, changed: ['bodySize'] },
-      { number: 1, note: '', at: expect.any(Date), author: null, values: {}, changed: [] },
+      { id: await base(), number: 3, note: '', at: expect.any(Date), author: expect.objectContaining({ name: 'ben' }), values: { bodySize: 20, corners: 5 }, changed: ['corners'] },
+      { id: expect.any(String), number: 2, note: 'Larger', at: expect.any(Date), author: expect.objectContaining({ name: 'ana' }), values: { bodySize: 20 }, changed: ['bodySize'] },
+      { id: expect.any(String), number: 1, note: '', at: expect.any(Date), author: null, values: {}, changed: [] },
     ],
     more: false,
   })

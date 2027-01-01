@@ -1,0 +1,130 @@
+import type { Page } from '@playwright/test'
+import type { ThemeValues } from '@wikistead/theme'
+import { type App, checkScreen, expect, test } from './app.ts'
+
+async function wiki(app: App, address: string, values?: ThemeValues) {
+  const ada = await app.actor('ada')
+  const { id } = await app.core.wikis.create(ada, { name: 'Harrow Skerry', address, preset: 'open' })
+  const theme = (await app.core.themes.list(ada, id)).themes[0]!
+  if (values) await app.core.themes.publish(ada, id, theme.id, { values, base: theme.versionId, note: '' })
+  await app.write('ada', address, 'tide', 'High at noon.\n\n:::box\nCareful\n:::', { title: 'Tide' })
+  return { ada, id, theme: theme.id, url: app.wiki(address), edit: `${app.wiki(address)}/-/themes/${theme.id}` }
+}
+const open = async (page: Page, { url, edit }: { url: string; edit: string }, more = '') => page.goto(`${url}/-/enter?to=${encodeURIComponent(new URL(edit).pathname + more)}`)
+const css = (page: Page, selector: string, property: string) => page.locator(selector).first().evaluate((element, property) => getComputedStyle(element).getPropertyValue(property), property)
+
+test('a theme is changed without JavaScript, and readers see nothing of it', async ({ app, browser, person }) => {
+  const place = await wiki(app, 'editor-plain')
+  const page = await person('ada', { javaScript: false })
+  await page.goto(`${place.url}/-/enter?to=/-/themes`)
+  await page.getByRole('link', { name: 'Edit its look (Standard)' }).click()
+  await expect(page.getByRole('heading', { name: 'Standard', level: 1 })).toBeVisible()
+  await expect(page.getByText('A box', { exact: true })).toBeVisible()
+
+  await page.getByRole('textbox', { name: 'Page', exact: true }).fill('#10181c')
+  await page.getByLabel('Text, chosen from all colors', { exact: true }).fill('#e8e8e8')
+  await page.getByLabel('Size of text').fill('20')
+  await page.getByLabel('Font of text').selectOption('Literata')
+  await page.getByLabel('On the left', { exact: true }).check()
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect(page.getByText('Your draft is saved.')).toBeVisible()
+  expect(await css(page, '.ws-page', 'background-color')).toBe('rgb(16, 24, 28)')
+  expect(await css(page, '.ws-page', 'color')).toBe('rgb(232, 232, 232)')
+  expect(await css(page, '.ws-page > p', 'font-size')).toBe('20px')
+  expect(await css(page, '.ws-page > p', 'font-family')).toContain('WS Literata')
+  await expect(page.getByLabel('On the left', { exact: true })).toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Text', exact: true })).toHaveValue('#e8e8e8')
+  // Headings follow the text until they get a color of their own.
+  await expect(page.getByLabel('Color of headings', { exact: true })).toHaveValue('#e8e8e8')
+  // The bar at the top keeps its look.
+  expect(await css(page, 'body', 'background-color')).toBe('rgb(255, 255, 255)')
+
+  await page.getByLabel('Page to show').selectOption('A page of the wiki')
+  await page.getByLabel('Its address').fill('tide')
+  await page.getByLabel('Size of text').fill('21')
+  await page.getByRole('button', { name: 'Save and show' }).click()
+  await expect(page.getByText('High at noon.')).toBeVisible()
+  expect(await css(page, '.ws-page > p', 'font-size')).toBe('21px')
+  await page.getByLabel('Page to show').selectOption('A list')
+  await page.getByRole('button', { name: 'Save and show' }).click()
+  await expect(page.getByText('People and places')).toBeVisible()
+  await page.goto(`${place.edit}?show=page&page=nowhere`)
+  await expect(page.getByText('There is no page at this address that you can read.')).toBeVisible()
+
+  const reader = await browser.newPage()
+  await reader.goto(`${place.url}/tide`)
+  expect(await css(reader, '.ws-page', 'background-color')).toBe('rgb(255, 255, 255)')
+  await reader.close()
+  await page.goto(`${place.url}/-/themes`)
+  await expect(page.getByText('Draft by you')).toBeVisible()
+
+  await page.goto(place.edit)
+  await page.getByText('Discard draft').click()
+  await page.getByRole('button', { name: 'Discard it' }).click()
+  await expect(page.getByLabel('Size of text')).toHaveValue('17')
+})
+
+test('a wrong value is named at its setting, and the others stay as typed', async ({ app, person }) => {
+  const page = await person('ada', { javaScript: false })
+  await open(page, await wiki(app, 'editor-wrong'))
+  await page.getByLabel('Links', { exact: true }).fill('blue')
+  await page.getByLabel('Size of text').fill('99')
+  await page.getByLabel('Round corners of the page').fill('12')
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await expect(page.getByRole('alert')).toContainText('Some settings need another value.')
+  const link = page.getByLabel('Links', { exact: true })
+  await expect(link).toHaveValue('blue')
+  await expect(link).toHaveAttribute('aria-invalid', 'true')
+  await expect(link).toHaveAccessibleDescription(/^Links must be a code/)
+  await expect(page.getByLabel('Size of text')).toHaveAccessibleDescription(/must be a whole number from 14 to 24/)
+  await expect(page.getByLabel('Round corners of the page')).toHaveValue('12')
+  await link.fill('#0000aa')
+  await page.getByLabel('Size of text').fill('19')
+  // Enter saves. It does not press the first button among the settings.
+  await page.getByLabel('Size of text').press('Enter')
+  await expect(page.getByText('Your draft is saved.')).toBeVisible()
+  await expect(page.getByLabel('Size of text')).toHaveValue('19')
+  await expect(page.getByLabel('Round corners of the page')).toHaveValue('12')
+})
+
+test('a setting goes back to what readers see, and then to the default', async ({ app, person }) => {
+  const page = await person('ada', { javaScript: false })
+  await open(page, await wiki(app, 'editor-back', { bodySize: 18, menuPlace: 'top' }))
+  const size = page.getByLabel('Size of text')
+  await size.fill('22')
+  await page.getByLabel('Space between lines').fill('150')
+  await page.getByRole('button', { name: 'Save draft' }).click()
+  await page.getByRole('button', { name: 'Back to 18 for Size of text' }).click()
+  await expect(size).toHaveValue('18')
+  await expect(page.getByLabel('Space between lines')).toHaveValue('150')
+  await page.getByRole('button', { name: 'Back to 17 for Size of text' }).click()
+  await expect(size).toHaveValue('17')
+  await page.getByRole('button', { name: 'Back to Beside the name for Place of the menu' }).click()
+  await expect(page.getByLabel('Beside the name').last()).toBeChecked()
+})
+
+test('the editor is for people who manage the wiki', async ({ app, person }) => {
+  const place = await wiki(app, 'editor-closed')
+  const page = await person('ben')
+  await open(page, place)
+  await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Standard')
+  const cookie = (await page.context().cookies(place.url)).map(({ name, value }) => `${name}=${value}`).join('; ')
+  expect((await app.send(`${place.edit}/draft.css`, { headers: { cookie } })).status).toBe(403)
+  expect((await app.send(`${place.edit}/draft.css`)).status).toBe(401)
+})
+
+for (const scripts of ['with', 'without']) {
+  test(`the editor can be used on every screen ${scripts} scripts`, async ({ app, person }) => {
+    const place = await wiki(app, `editor-screen-${scripts}`, { paper: '#10181c', ink: '#e8e8e8', softInk: '#b0b8bc', link: '#8cc4ff', missing: '#ff9a8a', codePaper: '#1c262b' })
+    const page = await person('ada')
+    // The check itself needs JavaScript, so here only the scripts of the website are missing.
+    if (scripts === 'without') await page.route(/\.js$/, (route) => route.abort())
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 900 })
+      await open(page, place)
+      await page.screenshot({ path: `test-results/editor-${scripts}-${width}.png` })
+      await checkScreen(page, `editor at ${width}`)
+      await expect(page.locator('.ws-area:not(.draft)')).toHaveCount(0)
+    }
+  })
+}

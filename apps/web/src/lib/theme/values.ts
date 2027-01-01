@@ -1,0 +1,61 @@
+import { checkTheme, FONTS, type FontName, type ThemePart, themeSettings, type ThemeValue, type ThemeValues } from '@wikistead/theme'
+
+export const PART_NAMES: Record<ThemePart, string> = { colors: 'Colors', text: 'Text', background: 'Background', header: 'Header', menu: 'Menu', page: 'Page', elements: 'Elements' }
+export const settingsOf = (part: ThemePart): string[] => Object.keys(themeSettings).filter((name) => themeSettings[name]!.part === part)
+
+type Field = (name: string) => string
+
+/** A color has two fields, one to pick it and one for its code. Without scripts only one of them changes. */
+function readColor(name: string, field: Field): string {
+  const [code, picked, was] = [`set:${name}`, `pick:${name}`, `was:${name}`].map((key) => field(key).trim().toLowerCase())
+  const full = /^[0-9a-f]{6}$/.test(code!) ? `#${code}` : code!
+  if (full !== was) return full
+  if (picked && picked !== was) return picked
+  return field(`same:${name}`) === 'on' ? '' : full
+}
+
+function readValue(name: string, field: Field): unknown {
+  const text = field(`set:${name}`)
+  switch (themeSettings[name]!.kind) {
+    case 'color': return readColor(name, field)
+    case 'number': return text.trim() === '' ? null : Number(text)
+    case 'toggle': return text === 'on'
+    default: return text.trim()
+  }
+}
+
+/** Reads a theme from a form, with a message for each setting whose value is not allowed. */
+export function readTheme(field: Field): { values: ThemeValues; wrong: Record<string, string> } {
+  const given = Object.fromEntries(Object.keys(themeSettings).map((name) => [name, readValue(name, field)]))
+  const result = checkTheme(given)
+  if (result.ok) return { values: result.values, wrong: {} }
+  const wrong = Object.fromEntries(result.problems.map(({ setting, message }) => [setting, message]))
+  const rest = checkTheme(Object.fromEntries(Object.entries(given).filter(([name]) => !(name in wrong))))
+  return { values: rest.ok ? rest.values : {}, wrong }
+}
+
+export const valueOf = (values: ThemeValues, name: string): ThemeValue => values[name] ?? themeSettings[name]!.default
+
+/** What a setting goes back to: first to what readers see, and from there to the default. Null if it is at both. */
+export function backTo(name: string, value: ThemeValue, published: ThemeValues): ThemeValue | null {
+  const usual = themeSettings[name]!.default
+  return [valueOf(published, name), usual].find((other) => other !== value) ?? null
+}
+
+/** Puts one value into a theme, which only holds what differs from the defaults. */
+export function withValue(values: ThemeValues, name: string, value: ThemeValue): ThemeValues {
+  const { [name]: _, ...rest } = values
+  return value === themeSettings[name]!.default ? rest : { ...rest, [name]: value }
+}
+
+export function inWords(name: string, value: ThemeValue): string {
+  const setting = themeSettings[name]!
+  switch (setting.kind) {
+    case 'color': return value === '' ? `same as ${themeSettings[setting.follows!]!.label}` : String(value)
+    case 'number': return `${value}${setting.unit === '%' ? '%' : ''}`
+    case 'choice': return setting.options.find((option) => option.value === value)?.label ?? String(value)
+    case 'toggle': return value ? 'on' : 'off'
+    case 'font': return value === '' ? 'same as around it' : FONTS[value as FontName].label
+    case 'image': return value === '' ? 'none' : String(value)
+  }
+}

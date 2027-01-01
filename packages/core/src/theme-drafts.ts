@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { changedSettings, checkTheme, mergeThemes, themeSettings, type ThemeValues } from '@wikistead/theme'
+import { changedSettings, checkTheme, mergeThemes, type ThemeMerge, themeSettings, type ThemeValues } from '@wikistead/theme'
 import { and, asc, desc, eq, inArray, isNull, lt } from 'drizzle-orm'
 import { type Entry, enter, writeLog } from './access.ts'
 import { imageName } from './content.ts'
@@ -34,9 +34,17 @@ export interface ThemeDraft {
 /** Whether everyone who can see the wiki sees an image. */
 export type ImageState = 'ok' | 'missing' | 'limited'
 
+/** A version someone else published, joined with what the person changed. */
+export interface NewerTheme extends ThemeMerge {
+  by: string | null
+  versionId: string
+}
+
 export interface ThemeEdit {
   theme: { id: string; name: string; versionId: string; number: number; values: ThemeValues }
   draft: ThemeDraft | null
+  /** What someone else published since the draft was started. */
+  newer: NewerTheme | null
   /** Who else has a draft. */
   others: { username: string; at: Date }[]
   /** Every image in the theme or the draft. */
@@ -44,6 +52,7 @@ export interface ThemeEdit {
 }
 
 export interface ThemeVersion {
+  id: string
   number: number
   note: string
   at: Date
@@ -85,6 +94,12 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
     return { ...version, values: version.values as ThemeValues }
   }
 
+  async function joined(queries: Queries, baseId: string, current: Awaited<ReturnType<typeof findVersion>>, values: ThemeValues): Promise<NewerTheme> {
+    const base = await findVersion(queries, current.themeId, { id: baseId })
+    const [author] = current.authorId ? await queries.select(authorColumns).from(accounts).where(eq(accounts.id, current.authorId)) : []
+    return { by: author ? authorOf(author).name : null, versionId: current.id, ...mergeThemes(base.values, values, current.values) }
+  }
+
   async function statesOf(entry: Entry, names: string[]): Promise<Record<string, ImageState>> {
     if (names.length === 0) return {}
     const stored = new Map(names.map((name) => [name, imageName(name)]))
@@ -119,6 +134,7 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
       return {
         theme: { id: theme.id, name: theme.name, versionId: version.id, number: version.number, values: version.values },
         draft: draft ? { values: draft.values, base: draft.baseId, saved: draft.saved } : null,
+        newer: draft && draft.baseId !== version.id ? await joined(db, draft.baseId, version, draft.values) : null,
         others: drafts.filter((row) => row.themeId === themeId && row.accountId !== actor!.accountId).map(({ username, at }) => ({ username, at })),
         images: await statesOf(entry, imagesIn(version.values, draft?.values ?? {})),
       }
@@ -139,7 +155,7 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
         const [[draft], base, current] = await Promise.all([
           tx.select({ saved: themeDrafts.saved }).from(themeDrafts).where(own), findVersion(tx, themeId, { id: input.base }), findVersion(tx, themeId, { id: theme.versionId }),
         ])
-        if ((draft?.saved ?? 0) !== input.saved) throw new Problem('draft-changed', 'You changed this theme in another window in the meantime. Load this page again to continue from there.')
+        if ((draft?.saved ?? 0) !== input.saved) throw new Problem('draft-changed', 'You changed this theme in another window in the meantime. Save again to keep what is here, or load this page again to continue from there.', { details: { saved: draft?.saved ?? 0 } })
         if ([base, current].some((version) => changedSettings(version.values, values).length === 0)) {
           await tx.delete(themeDrafts).where(own)
           return { saved: 0 }
@@ -168,10 +184,7 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
         const theme = await findTheme(tx, wikiId, themeId)
         const [base, current] = await Promise.all([findVersion(tx, themeId, { id: input.base }), findVersion(tx, themeId, { id: theme.versionId })])
         if (base.id !== current.id) {
-          const [author] = current.authorId ? await tx.select(authorColumns).from(accounts).where(eq(accounts.id, current.authorId)) : []
-          throw new Problem('theme-published', 'Someone else published this theme in the meantime.', {
-            details: { by: author ? authorOf(author).name : null, versionId: current.id, ...mergeThemes(base.values, values, current.values) },
-          })
+          throw new Problem('theme-published', 'Someone else published this theme in the meantime.', { details: { ...await joined(tx, base.id, current, values) } })
         }
         if (changedSettings(current.values, values).length === 0) throw invalid('values', 'Nothing is different from what readers see now.')
         const result = await addVersion(tx, actor, theme, current.number, values, note)
@@ -189,7 +202,7 @@ export function createThemeDrafts(context: Context, change: ThemeChange, findThe
         .orderBy(desc(themeVersions.number)).limit(PAGE_SIZE + 1)
       return {
         versions: rows.slice(0, PAGE_SIZE).map(({ version, author }, index) => ({
-          number: version.number, note: version.note, at: version.createdAt, author: author && authorOf(author), values: version.values,
+          id: version.id, number: version.number, note: version.note, at: version.createdAt, author: author && authorOf(author), values: version.values,
           changed: rows[index + 1] ? changedSettings(rows[index + 1]!.version.values, version.values) : [],
         })),
         more: rows.length > PAGE_SIZE,
