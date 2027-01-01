@@ -114,7 +114,7 @@ The second command says how many files it copied. If it stops halfway, run it ag
 
 ## 8. Backups
 
-A backup has three parts: the file `.env`, the database and the images. The database comes before the images, so that every image it mentions is in the backup too.
+A backup has the file `.env`, the database, the images and the version of WikiStead they belong to. The database comes before the images, so that every image it mentions is in the backup too.
 
 This makes a script that puts a backup into `/var/backups/wikistead` and removes those older than 14 days:
 
@@ -123,13 +123,17 @@ cat > /etc/cron.daily/wikistead <<'END'
 #!/bin/sh
 set -eu
 umask 077
-folder=/var/backups/wikistead/$(date +%F)
-mkdir -p "$folder"
+backups=/var/backups/wikistead
+folder=$backups/$(date +%F-%H%M%S)
+rm -rf "$backups/unfinished"
+mkdir -p "$backups/unfinished"
 cd /opt/wikistead
-cp .env "$folder/settings"
-docker compose exec -T database pg_dump -U wikistead -Fc wikistead > "$folder/database"
-docker compose exec -T app tar -cf - -C /data . > "$folder/files.tar"
-find /var/backups/wikistead -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -r {} +
+cp .env "$backups/unfinished/settings"
+git rev-parse HEAD > "$backups/unfinished/version"
+docker compose exec -T database pg_dump -U wikistead -Fc wikistead > "$backups/unfinished/database"
+docker compose exec -T app sh -c 'tar -cf - -C /data . || [ $? -eq 1 ]' > "$backups/unfinished/files.tar"
+mv "$backups/unfinished" "$folder"
+find "$backups" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -r {} +
 END
 chmod +x /etc/cron.daily/wikistead
 ```
@@ -141,7 +145,7 @@ The server runs it every night. Run it once by hand now:
 ls -lh /var/backups/wikistead/*
 ```
 
-You should see three files, and `database` and `files.tar` should not be empty. If `tar` says that a file was removed while it was reading, that image was deleted at that moment and the backup is fine.
+You should see a folder with the date and the time, and four files in it that are not empty. A folder named `unfinished` means that something went wrong, and the message says what. If `tar` says that a file was removed while it was reading, that image was deleted at that moment and the backup is fine.
 
 If the images are with an S3 service, `files.tar` has nothing in it. Turn on versions for the bucket, or have the service copy it.
 
@@ -151,11 +155,11 @@ A backup on the same disk is lost together with it. Copy the folder to another p
 
 > **Warning:** `docker compose down --volumes` deletes all wikis and accounts that are on the server now. On a new server there is nothing to delete.
 
-On a new server, do steps 2 and 3 first, up to making the file `.env`. Put your backup in `/var/backups/wikistead`. Then, with the date of the backup you want:
+On a new server, do steps 2 and 3 first, up to making the file `.env`. Put your backup in `/var/backups/wikistead`. Then, with the name of the backup you want:
 
 ```bash
 cd /opt/wikistead
-backup=/var/backups/wikistead/2027-01-31
+backup=/var/backups/wikistead/2027-01-31-062501
 cp "$backup/settings" .env
 docker compose down --volumes
 docker compose up -d --wait database
@@ -173,7 +177,6 @@ Make a backup first. An update can change the database, and only a backup brings
 ```bash
 cd /opt/wikistead
 /etc/cron.daily/wikistead
-git rev-parse HEAD > /var/backups/wikistead/version-before
 git pull
 docker compose build --pull
 docker compose up -d --wait
@@ -181,10 +184,10 @@ docker compose up -d --wait
 
 The website is away for some seconds. Visitors see a message that asks them to try again in a minute.
 
-To go back, return to the version you had and then [restore the backup](#restore-a-backup):
+To go back, return to the version the backup was made with, and then [restore the backup](#restore-a-backup):
 
 ```bash
-git checkout "$(cat /var/backups/wikistead/version-before)"
+git checkout "$(cat /var/backups/wikistead/2027-01-31-062501/version)"
 docker compose build
 ```
 
@@ -244,18 +247,20 @@ services:
     image: wikistead-proxy
     environment:
       DOMAIN: ${DOMAIN}
-      DNS_TOKEN: ${DNS_TOKEN}
+    env_file: .env.proxy
     volumes: ["./Caddyfile.proxy:/etc/caddy/Caddyfile:ro"]
 END
 ```
 
-Create a token at your provider that may change the records of this domain only. Add it to `.env` as `DNS_TOKEN=` and start again:
+Create a token at your provider that may change the records of this domain only. Put it into a file of its own, which only the proxy reads, and start again:
 
 ```bash
+echo 'DNS_TOKEN=your-token' > .env.proxy
+chmod 600 .env.proxy
 docker compose up -d --build --wait
 ```
 
-Docker reads `compose.override.yaml` by itself. Git does not know these three files, so updates leave them alone.
+Docker reads `compose.override.yaml` by itself. Updates leave these four files alone. The backup does not have them, so keep a copy.
 
 ## 12. When something goes wrong
 
@@ -277,7 +282,7 @@ docker compose logs --tail 50 proxy
 
 **No mail arrives.** The app's log says `Mail could not be sent` with the reason. Many companies that rent out servers block the ports for mail until you ask them. If the log shows nothing, the mail was sent, so look in the spam folder and at [the records for mail](#6-mail-that-arrives).
 
-**The disk is full.** `docker system df` shows what uses it. `docker image prune` removes what old updates left behind. A wiki can only be exported if there is room for its archive, also if images are with an S3 service.
+**The disk is full.** `docker system df` shows what uses it. `docker image prune` removes what old updates left behind. Exports and restores are refused when they would leave less than 1 GB free, so that the database can go on writing.
 
 **Someone deleted pages or images by mistake.** That does not need a backup. Moderators can bring them back on the wiki.
 
