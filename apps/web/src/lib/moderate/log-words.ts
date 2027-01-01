@@ -103,6 +103,7 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   'wiki-kept': ({ details }) => [details.wiki ? `brought back the deleted wiki ${details.name} at ${details.wiki}` : 'brought this wiki back after it was deleted'],
   'wiki-removed': ({ details }) => [`The deleted wiki ${details.name} at ${details.wiki} was removed for good`],
   restored: ({ details }) => [`restored this wiki from an archive of ${details.from} made on ${DATE.format(new Date(String(details.exported)))}`],
+  menu: () => ['changed the menu'],
   'theme-added': ({ details }) => [`added the theme ${details.theme}`],
   'theme-changed': ({ details: { theme, name, adminsOnly } }) => [[
     name === undefined ? '' : `renamed the theme ${theme} to ${name}`,

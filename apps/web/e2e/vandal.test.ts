@@ -5,7 +5,7 @@ import { type App, expect, type Page, test } from './app.ts'
 const picture = (color: string) => sharp({ create: { width: 40, height: 30, channels: 3, background: color } }).png().toBuffer()
 const path = (name: string) => ({ category: name.includes(':') ? name.split(':')[0]! : '', name: name.split(':').at(-1)! })
 const written = (text: string, more: { title?: string; tags?: string[] } = {}) =>
-  ({ title: 'Untitled', tags: [], summary: '', ...more, document: { version: 1 as const, children: [{ type: 'paragraph', children: [{ type: 'text' as const, text }] }] } })
+  ({ title: 'Untitled', tags: [], theme: null, summary: '', ...more, document: { version: 1 as const, children: [{ type: 'paragraph', children: [{ type: 'text' as const, text }] }] } })
 const numbers = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)
 
 /** A wiki with 34 pages and 8 images. One of each is deleted. */

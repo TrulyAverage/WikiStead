@@ -129,6 +129,11 @@
     <button class="button">Save settings</button>
   </form>
 
+  <h2>Look</h2>
+  <ul>
+    <li><a href="/-/menu">Menu</a></li>
+  </ul>
+
   {#if data.wiki?.role === 'owner'}
     <h2>The whole wiki</h2>
     <p>Only owners can do this. You may have to sign in again on the main website.</p>

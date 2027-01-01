@@ -28,6 +28,7 @@ export const CHANGES: Call[] = [
   ['pages.delete', (core, actor, { page }) => core.pages.delete(actor, page, '')],
   ['pages.setAccess', (core, actor, { page }) => core.pages.setAccess(actor, page, {}, { edit: 'admin' })],
   ['pages.setCategoryAccess', (core, actor, { wikiId }) => core.pages.setCategoryAccess(actor, wikiId, 'staff', {}, { edit: 'admin' })],
+  ['menu.save', (core, actor, { wikiId }) => core.menu.save(actor, wikiId, [], 1)],
   ['themes.add', (core, actor, { wikiId }) => core.themes.add(actor, wikiId, { from: 'night', name: 'Night' })],
   ['themes.change', (core, actor, { wikiId, page }) => core.themes.change(actor, wikiId, page, { name: 'Dark' })],
   ['themes.remove', (core, actor, { wikiId, page }) => core.themes.remove(actor, wikiId, page)],

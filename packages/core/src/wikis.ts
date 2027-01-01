@@ -3,6 +3,7 @@ import { and, asc, count, eq, sql } from 'drizzle-orm'
 import { confirmPassword } from './accounts.ts'
 import { type Block, blocked, blockIsOn, type Entry, enter, findEntry, hasRequested, requireOpen, notAllowed, requireActor, requireVerified, signedOut, type WikiRow, writeLog } from './access.ts'
 import { type Actor, type Context, DAY, later } from './context.ts'
+import { type MenuEntry, menuOf } from './menu.ts'
 import { checkAddress, checkLine } from './names.ts'
 import { addStarterPages } from './pages.ts'
 import { type Action, ACTIONS, can, checkPermissions, type JoinPolicy, type MemberRole, type Permissions, PRESETS, type Role } from './permissions.ts'
@@ -71,6 +72,7 @@ export interface WikiView extends WikiRef {
   standing: Standing | null
   /** What pages without a theme of their own look like. */
   look: Look
+  menu: MenuEntry[]
   can: Record<Action, boolean>
 }
 
@@ -190,6 +192,7 @@ export function createWikis(context: Context) {
         ...refOf(wiki), name, description, lettering, joinPolicy, role, member, block,
         standing: actor ? await standingOf(db, wiki, role, actor.accountId) : null,
         look: (await chooseLook(db, { wiki, role }, { category: '', theme: null })).look,
+        menu: menuOf(wiki),
         requested: !member && await hasRequested(db, wiki, actor),
         can: Object.fromEntries(ACTIONS.map((action) => [action, can(role, action, wiki.permissions)])) as Record<Action, boolean>,
       }

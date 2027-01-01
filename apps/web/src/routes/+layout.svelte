@@ -5,6 +5,7 @@
   import Day from '#lib/look/Day.svelte'
   import Menu from '#lib/look/Menu.svelte'
   import Notice from '#lib/look/Notice.svelte'
+  import WikiMenu from '#lib/look/WikiMenu.svelte'
   import { submit } from '#lib/submit.ts'
   import type { LayoutData } from './$types'
 
@@ -25,10 +26,8 @@
 <header>
   {#if wiki}
     <a class="lettering {wiki.lettering} name" href="/">{wiki.name}</a>
-    <nav aria-label="Wiki">
-      <a href="/-/pages" aria-current={current('/-/pages')}>Pages</a>
-      <a href="/-/changes" aria-current={current('/-/changes')}>Recent changes</a>
-      <a href="/-/members" aria-current={current('/-/members')}>Members</a>
+    <WikiMenu entries={wiki.menu} />
+    <nav aria-label="This wiki">
       {#if counts}
         <Menu label={numbered('Moderate', counts.waiting + counts.reports)}>
           <li><a href="/-/waiting" aria-current={current('/-/waiting')}>{numbered('Waiting', counts.waiting)}</a></li>
