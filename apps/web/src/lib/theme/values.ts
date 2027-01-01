@@ -59,3 +59,7 @@ export function inWords(name: string, value: ThemeValue): string {
     case 'image': return value === '' ? 'none' : String(value)
   }
 }
+
+/** The names of the images in a theme. */
+export const imagesOf = (values: ThemeValues): string[] =>
+  Object.keys(themeSettings).flatMap((name) => (themeSettings[name]!.kind === 'image' && values[name] ? [String(values[name])] : []))

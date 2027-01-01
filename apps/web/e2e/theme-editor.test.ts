@@ -122,9 +122,154 @@ for (const scripts of ['with', 'without']) {
     for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 900 })
       await open(page, place)
-      await page.screenshot({ path: `test-results/editor-${scripts}-${width}.png` })
+      if (scripts === 'with') await live(page)
+      if (process.env.PICTURES) await page.screenshot({ path: `${process.env.PICTURES}/editor-${scripts}-${width}.png` })
       await checkScreen(page, `editor at ${width}`)
       await expect(page.locator('.ws-area:not(.draft)')).toHaveCount(0)
     }
   })
 }
+
+const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
+const live = (page: Page) => expect(tab(page, 'Colors')).toBeVisible()
+const setSlider = (page: Page, name: string, value: string) => page.getByRole('slider', { name }).fill(value)
+
+test('the page changes with every input, and the draft saves itself', async ({ app, person }) => {
+  const page = await person('ada')
+  await open(page, await wiki(app, 'editor-live'))
+  await live(page)
+  await tab(page, 'Text').click()
+  await setSlider(page, 'Size of text', '22')
+  expect(await css(page, '.ws-page > p', 'font-size')).toBe('22px')
+  await expect(page.getByText('Not saved yet')).toBeVisible()
+  await expect(page.getByLabel('Size of text', { exact: true })).toHaveValue('22')
+  // A wrong value leaves the page as it was.
+  await page.getByLabel('Size of text', { exact: true }).fill('99')
+  await expect(page.getByLabel('Size of text', { exact: true })).toHaveAccessibleDescription(/whole number from 14 to 24/)
+  expect(await css(page, '.ws-page > p', 'font-size')).toBe('22px')
+  await page.getByRole('button', { name: 'Back to 17 for Size of text' }).click()
+  await expect(page.getByLabel('Size of text', { exact: true })).toBeFocused()
+  expect(await css(page, '.ws-page > p', 'font-size')).toBe('17px')
+  await setSlider(page, 'Size of text', '21')
+  await page.getByRole('textbox', { name: 'Color of headings', exact: true }).fill('#aa0000')
+  await expect(page.getByText(/^Draft saved at/)).toBeVisible()
+  await page.getByLabel('Page to show').selectOption('A page of the wiki')
+  await page.getByLabel('Its address').fill('tide')
+  await page.getByRole('button', { name: 'Show', exact: true }).click()
+  await expect(page.getByText('High at noon.')).toBeVisible()
+  expect(await css(page, '.ws-page > p', 'font-size')).toBe('21px')
+  await page.reload()
+  await live(page)
+  expect(await css(page, '.ws-page > p', 'font-size')).toBe('21px')
+  expect(await css(page, '.ws-sheet h1', 'color')).toBe('rgb(170, 0, 0)')
+})
+
+test('a click on the page leads to the controls of that part', async ({ app, person }) => {
+  const page = await person('ada')
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await open(page, await wiki(app, 'editor-click', { menuPlace: 'top' }))
+  await live(page)
+  const click = async (selector: string, at?: { x: number; y: number }) => {
+    const target = page.locator(selector).first()
+    await target.scrollIntoViewIfNeeded()
+    const box = (await target.boundingBox())!
+    await page.mouse.move(box.x + (at?.x ?? 8), box.y + (at?.y ?? 8))
+    await expect(page.locator('.around')).toBeVisible()
+    await page.mouse.click(box.x + (at?.x ?? 8), box.y + (at?.y ?? 8))
+  }
+  await click('.ws-header', { x: 400, y: 20 })
+  await expect(tab(page, 'Header')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('#set-bannerImage')).toBeFocused()
+  await click('.ws-menu')
+  await expect(page.getByLabel('On top', { exact: true })).toBeFocused()
+  await click('.ws-page > p')
+  await expect(page.getByLabel('Font of text')).toBeFocused()
+  await click('.ws-box')
+  await expect(tab(page, 'Elements')).toHaveAttribute('aria-selected', 'true')
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('set-boxFill')
+})
+
+test('the tabs work with the keyboard', async ({ app, person }) => {
+  const page = await person('ada')
+  await open(page, await wiki(app, 'editor-keys'))
+  await live(page)
+  await tab(page, 'Colors').focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(tab(page, 'Elements')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await expect(tab(page, 'Text')).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Font of text')).toBeFocused()
+})
+
+test('without a connection, the draft is saved as soon as it is back', async ({ app, person }) => {
+  const place = await wiki(app, 'editor-offline')
+  const page = await person('ada')
+  await open(page, place)
+  await live(page)
+  await tab(page, 'Text').click()
+  await page.context().setOffline(true)
+  await setSlider(page, 'Size of text', '23')
+  await expect(page.getByRole('alert')).toContainText('Your draft is not saved.')
+  // Leaving would lose it.
+  let asked = ''
+  page.once('dialog', (dialog) => { asked = dialog.message(); void dialog.dismiss() })
+  await page.getByRole('link', { name: 'All themes' }).click()
+  await expect.poll(() => asked).toContain('Leave without saving?')
+  await page.context().setOffline(false)
+  await expect(page.getByText(/^Draft saved at/)).toBeVisible()
+  expect((await app.core.themes.edit(place.ada, place.id, place.theme)).draft!.values).toEqual({ bodySize: 23 })
+})
+
+test('a second window does not overwrite the draft', async ({ app, person }) => {
+  const place = await wiki(app, 'editor-twice')
+  const first = await person('ada')
+  await open(first, place)
+  await live(first)
+  const second = await first.context().newPage()
+  await second.goto(place.edit)
+  await live(second)
+  const change = async (page: Page, size: string) => {
+    await tab(page, 'Text').click()
+    await setSlider(page, 'Size of text', size)
+  }
+  const stored = async () => (await app.core.themes.edit(place.ada, place.id, place.theme)).draft!.values
+  await change(first, '20')
+  await expect(first.getByText(/^Draft saved at/)).toBeVisible()
+  await change(second, '15')
+  await expect(second.getByRole('alert')).toContainText('You changed this theme in another window')
+  expect(await stored()).toEqual({ bodySize: 20 })
+  await second.getByRole('button', { name: 'Keep what is here' }).click()
+  await expect(second.getByText(/^Draft saved at/)).toBeVisible()
+  expect(await stored()).toEqual({ bodySize: 15 })
+  await setSlider(first, 'Size of text', '24')
+  await expect(first.getByRole('alert')).toBeVisible()
+  await first.getByRole('button', { name: 'Load the other draft' }).click()
+  await expect(first.getByLabel('Size of text', { exact: true })).toHaveValue('15')
+})
+
+test('changes show without a delay', async ({ app, person }) => {
+  const page = await person('ada')
+  await open(page, await wiki(app, 'editor-fast'))
+  await live(page)
+  await tab(page, 'Text').click()
+  const times = await page.getByRole('slider', { name: 'Size of text' }).evaluate(async (slider: HTMLInputElement) => {
+    const times: number[] = []
+    for (let change = 0; change < 50; change++) {
+      await new Promise((done) => requestAnimationFrame(done))
+      const start = performance.now()
+      slider.value = String(14 + (change % 11))
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+      await Promise.resolve()
+      // Reading a size makes the browser lay out the whole page.
+      void document.querySelector('.ws-page')!.getBoundingClientRect().height
+      times.push(performance.now() - start)
+    }
+    return times.sort((a, b) => a - b)
+  })
+  test.info().annotations.push({ type: 'times', description: `half ${times[25]!.toFixed(1)}, all ${times[49]!.toFixed(1)}` })
+  console.log(test.info().annotations[0]!.description)
+  expect(times[25]!).toBeLessThan(16)
+  expect(times[49]!).toBeLessThan(50)
+})

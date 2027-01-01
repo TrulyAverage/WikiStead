@@ -1,12 +1,16 @@
 <script lang="ts">
-  import { logoOf, type ThemePart, type ThemeValues } from '@wikistead/theme'
-  import { untrack } from 'svelte'
+  import { checkTheme, logoOf, type ThemePart, themeSettings, type ThemeValue, type ThemeValues } from '@wikistead/theme'
+  import { onMount, tick, untrack } from 'svelte'
+  import { beforeNavigate, goto } from '$app/navigation'
+  import PreviewFrame from '#lib/edit/PreviewFrame.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import type { FormResult } from '#lib/server/forms.ts'
   import Controls from '#lib/theme/Controls.svelte'
   import ThemePreview from '#lib/theme/ThemePreview.svelte'
-  import { readTheme } from '#lib/theme/values.ts'
+  import { focusSetting, liveSheet } from '#lib/theme/live.ts'
+  import { Saving } from '#lib/theme/saving.svelte.ts'
+  import { readTheme, withValue } from '#lib/theme/values.ts'
   import type { PageProps } from './$types'
 
   let { data, form }: PageProps = $props()
@@ -30,12 +34,75 @@
   const saved = $derived(result?.problem?.code === 'draft-changed' ? Number(result.problem.details.saved) : draft?.saved ?? 0)
   let show = $state(untrack(() => result?.values?.show ?? data.show))
   let address = $state(untrack(() => result?.values?.page ?? data.address))
+
+  /** Whether scripts run. From then on the page changes with every input, and the draft saves itself. */
+  let live = $state(false)
+  const own = untrack(() => base)
+  let images = $state.raw(untrack(() => data.images))
+  const saving = untrack(() => new Saving(`/-/themes/${theme.id}/draft`, saved, () => ({ values, base: own }), (found) => { images = { ...images, ...found } }))
+  let sheet: ReturnType<typeof liveSheet> | undefined
+  onMount(() => {
+    sheet = liveSheet()
+    sheet.show(values)
+    live = true
+    if (result?.problem) saving.touch()
+    const retry = () => { if (saving.state === 'failed') void saving.flush() }
+    window.addEventListener('online', retry)
+    return () => { window.removeEventListener('online', retry); sheet?.remove(); saving.stop() }
+  })
+
+  function change(name: string, value: unknown, text: string): void {
+    const checked = checkTheme({ [name]: value })
+    if (!checked.ok) {
+      typed[name] = text
+      wrong[name] = checked.problems[0]!.message
+      return
+    }
+    delete typed[name]
+    delete wrong[name]
+    const next = withValue(values, name, checked.values[name] ?? themeSettings[name]!.default as ThemeValue)
+    values = next
+    sheet?.show(next)
+    saving.touch()
+  }
+
+  async function goTo(setting: string): Promise<void> {
+    part = themeSettings[setting]!.part
+    await tick()
+    focusSetting(setting)
+  }
+
+  async function showPage(): Promise<void> {
+    const query = new URLSearchParams(show === 'page' ? { show, page: address.trim() } : show ? { show } : {})
+    await goto(`/-/themes/${theme.id}${query.size > 0 ? `?${query}` : ''}`, { replace: true, reset: false })
+  }
+
+  let suggested: { address: string; title: string }[] = $state.raw([])
+  async function suggest(text: string): Promise<void> {
+    const response = await fetch(`/-/pages/suggest?text=${encodeURIComponent(text)}`).catch(() => null)
+    if (response?.ok && text === address) suggested = (await response.json() as { pages: typeof suggested }).pages
+  }
+
+  async function publish(event: MouseEvent): Promise<void> {
+    if (!live) return
+    event.preventDefault()
+    const mistake = Object.keys(wrong)[0]
+    if (mistake) return goTo(mistake)
+    if (await saving.flush()) await goto(`/-/themes/${theme.id}/publish`)
+  }
+
+  const unsaved = $derived(saving.pending)
+  beforeNavigate(({ cancel, to, willUnload }) => {
+    if (!unsaved || (!willUnload && to?.url.pathname === location.pathname)) return
+    if (willUnload || !confirm('Leave without saving? Your last changes to the theme will be gone.')) cancel()
+  })
+  const time = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' })
 </script>
 
 <svelte:head>
   <title>{theme.name} – {data.wiki?.name}</title>
   <link rel="stylesheet" href="/-/theme/fonts.css">
-  <link rel="stylesheet" href="/-/themes/{theme.id}/draft.css?{draft?.saved ?? theme.versionId}">
+  {#if !live}<link rel="stylesheet" href="/-/themes/{theme.id}/draft.css?{draft?.saved ?? theme.versionId}">{/if}
 </svelte:head>
 
 <div class="screen">
@@ -44,7 +111,7 @@
   <header>
     <h1>{theme.name}</h1>
     <div class="actions">
-      <button class="button" form="theme" formaction="?/publish">Publish…</button>
+      <button class="button" form="theme" formaction="?/publish" onclick={publish}>Publish…</button>
       <a class="button quiet" href="/-/themes/{theme.id}/versions">Versions</a>
       <a class="button quiet" href="/-/themes">All themes</a>
     </div>
@@ -54,24 +121,27 @@
     {#if data.others.length > 0}
       <p class="help">{new Intl.ListFormat('en-GB').format(data.others.map(({ username }) => username))} {data.others.length === 1 ? 'has a draft' : 'have drafts'} of this theme as well.</p>
     {/if}
-    <Problem {result} />
+    {#if !live || result?.problem?.code !== 'invalid'}<Problem {result} />{/if}
     <div class="bar">
       <div class="shown">
         <label for="show">Page to show</label>
-        <select class="select" id="show" name="show" form="theme" bind:value={show}>
+        <select class="select" id="show" name="show" form="theme" bind:value={show} onchange={() => { if (live && show !== 'page') void showPage() }}>
           <option value="" selected={show === ''}>All elements</option>
           <option value="list" selected={show === 'list'}>A list</option>
           <option value="page" selected={show === 'page'}>A page of the wiki</option>
         </select>
-        <label for="address">Its address</label>
-        <input class="input" id="address" name="page" form="theme" bind:value={address} maxlength={200} autocomplete="off" autocapitalize="none" spellcheck="false">
-        <button class="button quiet" form="theme">Save and show</button>
+        {#if !live || show === 'page'}
+          <label for="address">Its address</label>
+          <input class="input" id="address" name="page" form="theme" bind:value={address} oninput={() => void suggest(address)} list="pages" maxlength={200} autocomplete="off" autocapitalize="none" spellcheck="false">
+          <datalist id="pages">{#each suggested as { address, title } (address)}<option value={address}>{title}</option>{/each}</datalist>
+          <button class="button quiet" form="theme">{live ? 'Show' : 'Save and show'}</button>
+        {/if}
       </div>
-      {#if draft}
-        <p>Your draft is saved. Readers still see version {theme.number}.</p>
+      {#if live ? saving.saved > 0 : draft}
+        {#if !live}<p>Your draft is saved. Readers still see version {theme.number}.</p>{/if}
         <details>
           <summary>Discard draft</summary>
-          <form class="stack" method="post" action="?/discard">
+          <form class="stack" method="post" action="?/discard" onsubmit={() => saving.stop()}>
             <p>What you changed since version {theme.number} will be gone.</p>
             <button class="button quiet">Discard it</button>
           </form>
@@ -81,15 +151,32 @@
   </header>
 
   <div class="sides">
-    <form id="theme" method="post" action="?/save" novalidate>
+    <form id="theme" method="post" action="?/save" novalidate onsubmit={(event) => { if (!live) return; event.preventDefault(); void saving.flush(); if (show === 'page') void showPage() }}>
       <input type="hidden" name="base" value={base}>
       <input type="hidden" name="saved" value={saved}>
       <datalist id="theme-images">{#each data.names as name (name)}<option value={name}></option>{/each}</datalist>
-      <Controls {values} published={theme.values} {typed} {wrong} live={false} bind:part change={() => {}} />
-      <div class="save"><button class="button">Save draft</button></div>
+      <Controls {values} published={theme.values} {typed} {wrong} {live} bind:part {change} />
+      <div class="save">
+        <a class="down" href="#look">See the page</a>
+        {#if !live}<button class="button">Save draft</button>
+        {:else if saving.state === 'failed'}<p class="wrong" role="alert">Your draft is not saved. {saving.message}</p>
+        {:else if saving.state === 'elsewhere'}
+          <div role="alert">
+            <p class="wrong">You changed this theme in another window in the meantime. Nothing from here is saved any more.</p>
+            <div class="actions">
+              <button type="button" class="button quiet" onclick={() => void saving.keep()}>Keep what is here</button>
+              <button type="button" class="button quiet" onclick={() => { saving.stop(); location.reload() }}>Load the other draft</button>
+            </div>
+          </div>
+        {:else if unsaved}<p class="help">Not saved yet</p>
+        {:else if saving.at && saving.saved === 0}<p class="help">This is what readers see, so there is no draft.</p>
+        {:else if saving.at}<p class="help">Draft saved at {time.format(saving.at)}. Readers still see version {theme.number}.</p>
+        {:else if draft}<p class="help">This is your draft. Readers still see version {theme.number}.</p>
+        {:else}<p class="help">This is what readers see. Your changes become a draft.</p>{/if}
+      </div>
     </form>
-    <section aria-label="What it looks like">
-      {#if data.shown && data.wiki}<ThemePreview wiki={data.wiki} logo={logoOf(values)} shown={data.shown} of="draft" />
+    <section id="look" aria-label="What it looks like">
+      {#if data.shown && data.wiki}<PreviewFrame><ThemePreview wiki={data.wiki} logo={logoOf(values)} shown={data.shown} of="draft" choose={live ? goTo : undefined} /></PreviewFrame>
       {:else}<p>There is no page at this address that you can read.</p>{/if}
     </section>
   </div>
@@ -105,9 +192,11 @@
   summary { width: fit-content; padding: 4px 0; cursor: pointer; text-decoration: underline; text-underline-offset: .16em; }
   .sides { display: grid; gap: 32px; }
   .sides > * { min-width: 0; }
+  .save .wrong { margin: 0 0 8px; }
   .save { position: sticky; bottom: 0; margin-top: 28px; padding: 12px 0; background: var(--paper); }
-  section { border: 1px solid var(--line); }
+  .down { float: right; margin-left: 16px; }
   @media (min-width: 900px) {
+    .down { display: none; }
     .sides { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
     section { grid-area: 1 / 1; }
     #theme { position: sticky; top: 0; grid-area: 1 / 2; max-height: 100dvh; overflow-y: auto; padding: 4px 4px 0 24px; border-left: 1px solid var(--line); }

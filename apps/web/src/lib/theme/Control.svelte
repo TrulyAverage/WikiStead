@@ -2,6 +2,7 @@
   import { allValues, FONTS, themeSettings, type ThemeValues } from '@wikistead/theme'
   import type { Snippet } from 'svelte'
   import Swatch from './Swatch.svelte'
+  import { focusSetting } from './live.ts'
   import { backTo, inWords, valueOf } from './values.ts'
 
   /** The control for one setting of a theme. It works in a plain form, and tells `change` about every input once scripts run. */
@@ -38,7 +39,7 @@
     event.preventDefault()
     change(name, back, String(back))
     // The button may be gone now.
-    document.getElementById(id)?.focus()
+    focusSetting(name)
   }
 </script>
 
