@@ -10,6 +10,7 @@ import { parseCategory } from './page-names.ts'
 import { can } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { countAttempt } from './rate-limits.ts'
+import { createThemeDrafts, draftsOn } from './theme-drafts.ts'
 import type { Comparison, Content, Merge, ThemeRef } from './versions.ts'
 
 const { categories, pageContents, pages, themes, themeVersions, wikis } = schema
@@ -36,6 +37,8 @@ export interface ThemeEntry {
   versionId: string
   values: ThemeValues
   usedBy: { wiki: boolean; categories: string[]; pages: number }
+  /** Who has changes that are not published. */
+  drafts: string[]
 }
 
 /** A theme that someone can choose for a page. */
@@ -142,30 +145,37 @@ export async function saveCategory(tx: Queries, wikiId: string, name: string, ch
   await tx.delete(categories).where(and(eq(categories.wikiId, wikiId), eq(categories.name, name), isNull(categories.themeId), sql`${categories.overrides} = '{}'::jsonb`))
 }
 
+/** Runs a change to the themes of a wiki. */
+export type ThemeChange = <Result>(actor: Actor | null, wikiId: string, run: (tx: Queries, entry: Entry) => Promise<Result>) => Promise<Result>
+
 export function createThemes(context: Context) {
   const { db } = context
 
-  /** Runs a change to the themes of a wiki. Only one at a time, so that nobody gets past a limit. */
-  const change = <Result>(actor: Actor | null, wikiId: string, run: (tx: Queries, entry: Entry) => Promise<Result>): Promise<Result> =>
+  /** Only one change at a time, so that nobody gets past a limit. */
+  const change: ThemeChange = (actor, wikiId, run) =>
     db.transaction(async (tx) => run(tx, await enter(tx, actor, wikiId, 'manage', { lock: true }))).catch((error) => { throw nameTaken(error) })
 
   return {
+    ...createThemeDrafts(context, change, findTheme),
+
     /** All themes with what uses them, and every category with its theme. */
     async list(actor: Actor | null, wikiId: string): Promise<{ themes: ThemeEntry[]; categories: { name: string; theme: string | null }[] }> {
       const { wiki } = await enter(db, actor, wikiId, 'manage')
-      const [found, chosen, used, own] = await Promise.all([
+      const [found, chosen, used, own, drafts] = await Promise.all([
         db.select({ id: themes.id, name: themes.name, adminsOnly: themes.adminsOnly, versionId: themes.versionId, values: themeVersions.values }).from(themes)
           .innerJoin(themeVersions, eq(themeVersions.id, themes.versionId)).where(eq(themes.wikiId, wikiId)).orderBy(asc(themes.createdAt), asc(themes.id)),
         db.select({ name: categories.name, theme: categories.themeId }).from(categories).where(eq(categories.wikiId, wikiId)),
         db.selectDistinct({ name: pages.category }).from(pages).where(and(eq(pages.wikiId, wikiId), isNull(pages.deletedAt))),
         db.select({ theme: pageContents.themeId, pages: count() }).from(pages).innerJoin(pageContents, eq(pageContents.id, pages.contentId))
           .where(and(eq(pages.wikiId, wikiId), isNull(pages.deletedAt), isNotNull(pageContents.themeId))).groupBy(pageContents.themeId),
+        draftsOn(db, wikiId),
       ])
       const themeOf = new Map([...used.map(({ name }) => [name, null] as const), ...chosen.map(({ name, theme }) => [name, theme] as const)])
       return {
         themes: found.map((theme) => ({
           ...theme, values: theme.values as ThemeValues,
           usedBy: { wiki: wiki.themeId === theme.id, categories: chosen.filter((category) => category.theme === theme.id).map(({ name }) => name).sort(), pages: own.find((row) => row.theme === theme.id)?.pages ?? 0 },
+          drafts: drafts.filter(({ themeId }) => themeId === theme.id).map(({ username }) => username),
         })),
         categories: [...themeOf].filter(([name]) => name !== '').sort(([a], [b]) => a.localeCompare(b, 'en')).map(([name, theme]) => ({ name, theme })),
       }

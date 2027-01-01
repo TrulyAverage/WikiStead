@@ -13,7 +13,7 @@ import { otherSessions } from './sessions.ts'
 import { createToken, hashToken } from './tokens.ts'
 import { discardChanges } from './waiting.ts'
 
-const { accounts, accountTokens, invitations, joinRequests, members, retiredUsernames, sessions, waitingChanges, wikis } = schema
+const { accounts, accountTokens, invitations, joinRequests, members, retiredUsernames, sessions, themeDrafts, waitingChanges, wikis } = schema
 
 type Account = typeof accounts.$inferSelect
 type TokenKind = typeof accountTokens.$inferSelect['kind']
@@ -262,6 +262,7 @@ export function createAccounts(context: Context) {
         await tx.delete(sessions).where(eq(sessions.accountId, id))
         await tx.delete(joinRequests).where(eq(joinRequests.accountId, id))
         await tx.delete(invitations).where(or(eq(invitations.invitedBy, id), account.emailVerifiedAt ? eq(invitations.email, account.email) : undefined))
+        await tx.delete(themeDrafts).where(eq(themeDrafts.accountId, id))
         await discardChanges(context, tx, eq(waitingChanges.authorId, id))
         for (const { wikiId, role } of await tx.delete(members).where(eq(members.accountId, id)).returning()) {
           await writeLog(tx, { wikiId, actor, action: 'left', details: { from: role }, at: context.now() })

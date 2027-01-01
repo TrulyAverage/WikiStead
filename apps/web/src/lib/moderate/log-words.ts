@@ -109,6 +109,7 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
     name === undefined ? '' : `renamed the theme ${theme} to ${name}`,
     adminsOnly === undefined ? '' : `${adminsOnly ? 'kept' : 'opened'} the theme ${name ?? theme} ${adminsOnly ? 'for admins only' : 'to everyone who edits'}`,
   ].filter((part) => part !== '').join(' and ') || `changed the theme ${theme}`],
+  'theme-published': ({ details }) => [`published version ${details.number} of the theme ${details.theme}`, ...withReason(details.note)],
   'theme-removed': ({ details }) => [`removed the theme ${details.theme}`],
   'theme-chosen': ({ details: { category, theme } }) => [theme === null ? `let the category ${category} look like the rest of the wiki` : `chose the theme ${theme} for ${category === undefined ? 'the whole wiki' : `the category ${category}`}`],
   'author-forgotten': (_, target) => ['removed the name of an author, who is now shown as ', target],

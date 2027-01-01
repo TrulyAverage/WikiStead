@@ -10,14 +10,20 @@ export function contrast(first: string, second: string): number {
   return (high! + 0.05) / (low! + 0.05)
 }
 
-const parts = (color: string) => [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16))
+const parts = (color: string): [number, number, number] => {
+  const number = Number.parseInt(color.slice(1), 16)
+  return [number >> 16, (number >> 8) & 255, number & 255]
+}
+
+/** How much light each of the 256 steps of a color gives. */
+const LIGHT = Array.from({ length: 256 }, (_, value) => {
+  const part = value / 255
+  return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
+})
 
 function luminance(color: string): number {
-  const [red, green, blue] = parts(color).map((value) => {
-    const part = value / 255
-    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
-  })
-  return 0.2126 * red! + 0.7152 * green! + 0.0722 * blue!
+  const [red, green, blue] = parts(color)
+  return 0.2126 * LIGHT[red]! + 0.7152 * LIGHT[green]! + 0.0722 * LIGHT[blue]!
 }
 
 /** The same as `color-mix(in srgb, first percent%, second)` in CSS. */
@@ -111,8 +117,9 @@ export function onImage(values: ThemeValues): ('header' | 'menu')[] {
 }
 
 function closest(color: string, behind: string, needed: number): string {
+  const ends = ['#000000', '#ffffff'].filter((end) => contrast(end, behind) >= needed)
   for (let percent = 1; percent < 100; percent++) {
-    for (const end of ['#000000', '#ffffff']) {
+    for (const end of ends) {
       const moved = mix(end, color, percent)
       if (contrast(moved, behind) >= needed) return moved
     }

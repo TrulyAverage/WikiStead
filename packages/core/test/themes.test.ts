@@ -29,7 +29,7 @@ const themeOf = async (path: string) => {
 
 test('a new wiki has the standard theme, which needs no CSS', async () => {
   expect(await core.themes.list(ana, wikiId)).toEqual({
-    themes: [{ id: expect.any(String), name: 'Standard', adminsOnly: false, versionId: expect.any(String), values: {}, usedBy: { wiki: true, categories: [], pages: 0 } }],
+    themes: [{ id: expect.any(String), name: 'Standard', adminsOnly: false, versionId: expect.any(String), values: {}, usedBy: { wiki: true, categories: [], pages: 0 }, drafts: [] }],
     categories: [],
   })
   expect((await core.wikis.open(null, wikiId)).look).toEqual({ id: expect.any(String), name: 'Standard', css: null, paper: '#ffffff', logo: null })

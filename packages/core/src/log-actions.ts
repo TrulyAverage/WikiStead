@@ -3,7 +3,7 @@ export const LOG_ACTIONS = {
   role: 'people', removed: 'people', left: 'people', invited: 'people', 'invitation-cancelled': 'people', 'invitation-accepted': 'people', 'request-accepted': 'people', 'request-declined': 'people', 'author-forgotten': 'people',
   'hide-revision': 'pages', 'remove-page': 'pages', 'page-access': 'pages', 'category-access': 'pages', 'old-address-removed': 'pages',
   settings: 'settings', 'wiki-suspended': 'settings', 'wiki-resumed': 'settings', 'wiki-deleted': 'settings', 'wiki-kept': 'settings', restored: 'settings',
-  'theme-added': 'settings', 'theme-changed': 'settings', 'theme-removed': 'settings', 'theme-chosen': 'settings', menu: 'settings',
+  'theme-added': 'settings', 'theme-changed': 'settings', 'theme-published': 'settings', 'theme-removed': 'settings', 'theme-chosen': 'settings', menu: 'settings',
   approved: 'moderation', declined: 'moderation', 'declined-all': 'moderation', reverted: 'moderation', 'revert-undone': 'moderation', blocked: 'moderation', unblocked: 'moderation', 'reports-settled': 'moderation',
   'wiki-approved': 'operator', 'wiki-declined': 'operator', 'wiki-removed': 'operator', 'export-refused': 'operator', 'export-allowed': 'operator', 'account-suspended': 'operator', 'account-resumed': 'operator',
 } as const

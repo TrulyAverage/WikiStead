@@ -28,6 +28,7 @@ test('entries read as sentences', () => {
   expect(say('declined-all', { changes: 1 })).toBe('declined 1 waiting change by fen')
   expect(say('theme-changed', { theme: 'Night', name: 'Dark' })).toBe('renamed the theme Night to Dark')
   expect(say('theme-changed', { theme: 'Night', adminsOnly: true })).toBe('kept the theme Night for admins only')
+  expect(say('theme-published', { theme: 'Night', number: 3, note: 'Larger text' })).toBe('published version 3 of the theme Night: Larger text')
   expect(say('theme-chosen', { theme: 'Night' })).toBe('chose the theme Night for the whole wiki')
   expect(say('theme-chosen', { theme: 'Night', category: 'tale' })).toBe('chose the theme Night for the category tale')
   expect(say('theme-chosen', { theme: null, category: 'tale' })).toBe('let the category tale look like the rest of the wiki')

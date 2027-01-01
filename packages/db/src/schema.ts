@@ -261,7 +261,6 @@ export const redirects = pgTable('redirects', {
   pageId: pageId(),
 }, (table) => [primaryKey({ columns: [table.wikiId, table.category, table.name] }), index().on(table.pageId)])
 
-/** Categories with their own permissions. Any other category exists only as part of addresses. */
 /** A look for the pages of a wiki. */
 export const themes = pgTable('themes', {
   id: id(),
@@ -285,6 +284,19 @@ export const themeVersions = pgTable('theme_versions', {
   createdAt: createdAt(),
 }, (table) => [uniqueIndex('theme_versions_number').on(table.themeId, table.number), index().on(table.authorId)])
 
+/** Changes to a theme that only the person who makes them can see. */
+export const themeDrafts = pgTable('theme_drafts', {
+  themeId: uuid().notNull().references(() => themes.id, { onDelete: 'cascade' }),
+  accountId: uuid().notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  values: jsonb().$type<Record<string, string | number | boolean>>().notNull(),
+  /** The version they started from. */
+  baseId: uuid().notNull().references(() => themeVersions.id, { onDelete: 'cascade' }),
+  /** Goes up each time it is saved. */
+  saved: integer().notNull(),
+  updatedAt: timestamp({ withTimezone: true }).notNull(),
+}, (table) => [primaryKey({ columns: [table.themeId, table.accountId] }), index().on(table.accountId), index().on(table.baseId)])
+
+/** Categories with their own permissions or look. Any other category exists only as part of addresses. */
 export const categories = pgTable('categories', {
   wikiId: wikiId(),
   name: text().notNull(),
