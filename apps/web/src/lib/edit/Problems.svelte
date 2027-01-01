@@ -1,18 +1,20 @@
 <script lang="ts">
   import type { Found } from './check.ts'
 
-  /** Mistakes in the text. `goTo` is missing until the editor runs. */
-  let { problems, goTo }: { problems: Found[]; goTo?: (problem: Found) => void } = $props()
+  /** Mistakes in the text, or in what `place` says. `goTo` is missing until the editor runs. */
+  let { problems, goTo, place = 'the text', anchor }: { problems: Found[]; goTo?: (problem: Found) => void; place?: string; anchor?: string } = $props()
+  /** The first mistake of each line can be linked to. */
+  const idOf = (problem: Found, index: number) => (anchor && problems.findIndex(({ line }) => line === problem.line) === index ? `${anchor}-${problem.line}` : undefined)
   const line = (problem: Found) => (problem.line ? `Line ${problem.line}: ` : '')
 </script>
 
 <div role="status">
-  {#if problems.length > 0}<p class="wrong">{problems.length === 1 ? 'One mistake in the text' : `${problems.length} mistakes in the text`}</p>{/if}
+  {#if problems.length > 0}<p class="wrong">{problems.length === 1 ? `One mistake in ${place}` : `${problems.length} mistakes in ${place}`}</p>{/if}
 </div>
 {#if problems.length > 0}
   <ul>
     {#each problems as problem, index (index)}
-      <li>
+      <li id={idOf(problem, index)}>
         {#if goTo}<button type="button" class="button link" onclick={() => goTo(problem)}>{line(problem)}{problem.message}</button>
         {:else}<p>{line(problem)}{problem.message}</p>{/if}
       </li>

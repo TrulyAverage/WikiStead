@@ -1,10 +1,12 @@
-import type { ImageState, ThemeDraft } from '@wikistead/core'
+import type { ThemeDraft, ThemeEdit } from '@wikistead/core'
 
 const PAUSE = 2000
 const RETRY = 10_000
 const LOST = 'The website cannot be reached. It is saved as soon as the connection is back.'
 
-type Answer = { saved: number; images: Record<string, ImageState> } | { code: string; message: string; details: { saved?: number } }
+/** What the server knows about the images of a theme. */
+export type Images = Pick<ThemeEdit, 'images' | 'cssImages'>
+type Answer = ({ saved: number } & Images) | { code: string; message: string; details: { saved?: number } }
 
 /** Saves the draft of a theme a moment after each change. */
 export class Saving {
@@ -17,12 +19,12 @@ export class Saving {
   saved: number = $state(0)
   #address: string
   #read: () => Pick<ThemeDraft, 'values' | 'css' | 'base'>
-  #took: (images: Record<string, ImageState>) => void
+  #took: (found: Images) => void
   #timer: ReturnType<typeof setTimeout> | undefined
   #running: Promise<void> | null = null
   #changed = $state(false)
 
-  constructor(address: string, saved: number, read: () => Pick<ThemeDraft, 'values' | 'css' | 'base'>, took: (images: Record<string, ImageState>) => void) {
+  constructor(address: string, saved: number, read: () => Pick<ThemeDraft, 'values' | 'css' | 'base'>, took: (found: Images) => void) {
     this.#address = address
     this.saved = saved
     this.#read = read
@@ -73,7 +75,7 @@ export class Saving {
         this.at = new Date()
         this.message = ''
         this.state = this.#changed ? 'waiting' : 'saved'
-        this.#took(answer.images)
+        this.#took(answer)
       }
     } catch {
       this.#changed = true

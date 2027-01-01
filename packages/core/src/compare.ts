@@ -1,5 +1,5 @@
 import { coreRegistry, type ElementNode, isText, type PageNode, type SettingValue } from '@wikistead/document'
-import { diffArrays, diffWordsWithSpace } from 'diff'
+import { diffArrays, diffLines, diffWordsWithSpace } from 'diff'
 import { type Comparison, type ComparisonRow, type Content, fingerprint, type SettingChange } from './versions.ts'
 
 /** One element of a page without the elements inside it. */
@@ -130,4 +130,33 @@ function change(before: Line, after: Line): ComparisonRow | null {
     }
   }
   return { kind: 'changed', label: after.label, settings, words, formatting: before.format !== after.format && before.text === after.text }
+}
+
+/** A line that changes, or one that stays and stands next to such a line. */
+export interface LineChange {
+  kind: 'same' | 'added' | 'removed'
+  /** Counted from 1, in the new text unless it was removed from the old one. */
+  line: number
+  text: string
+}
+
+const MOST_LINES = 400
+const AROUND = 2
+
+/** Lists the lines in which two texts differ. Null if that are too many to be of use. */
+export function compareLines(before: string, after: string): LineChange[] | null {
+  const parts = diffLines(before, after, { maxEditLength: 2 * MOST_LINES, ignoreNewlineAtEof: true })
+  if (!parts) return null
+  const all: LineChange[] = []
+  const next = { old: 1, new: 1 }
+  for (const { value, added, removed } of parts) {
+    const kind = added ? 'added' : removed ? 'removed' : 'same'
+    for (const text of value.replace(/\n$/, '').split('\n')) {
+      all.push({ kind, line: removed ? next.old : next.new, text })
+      if (!added) next.old++
+      if (!removed) next.new++
+    }
+  }
+  if (all.filter(({ kind }) => kind !== 'same').length > MOST_LINES) return null
+  return all.filter((_, index) => all.slice(Math.max(0, index - AROUND), index + AROUND + 1).some(({ kind }) => kind !== 'same'))
 }

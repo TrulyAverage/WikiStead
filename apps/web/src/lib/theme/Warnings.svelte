@@ -15,6 +15,7 @@
   }
   let { warnings, open, fix, controls = '' }: Props = $props()
 
+  const placeOf = ({ part, label }: Warning) => (part ? `${PART_NAMES[part]}, ${label}` : label)
   const act = (event: MouseEvent, setting: string, how?: (setting: string) => void) => {
     if (!how) return
     event.preventDefault()
@@ -28,10 +29,10 @@
   <details class="warnings" open>
     <summary>{warnings.length === 1 ? '1 warning' : `${warnings.length} warnings`}</summary>
     <ul>
-      {#each warnings as warning (`${warning.setting} ${warning.fix === null}`)}
+      {#each warnings as warning (`${warning.setting} ${warning.words}`)}
         <li>
-          {#if controls === null}<strong>{PART_NAMES[warning.part]}, {warning.label}:</strong>
-          {:else}<a href="{controls}#set-{warning.setting}" onclick={(event) => act(event, warning.setting, open)}>{PART_NAMES[warning.part]}, {warning.label}</a>:{/if}
+          {#if controls === null}<strong>{placeOf(warning)}:</strong>
+          {:else}<a href="{controls}#set-{warning.setting}" onclick={(event) => act(event, warning.setting, open)}>{placeOf(warning)}</a>:{/if}
           {warning.words}
           {#if controls === '' && warning.fix}
             <button class="button quiet" form="theme" name="fix" value={warning.setting} formnovalidate onclick={(event) => act(event, warning.setting, fix)}>

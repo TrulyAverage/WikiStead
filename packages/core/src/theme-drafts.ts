@@ -1,8 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { changedParts, checkTheme, isTooLong, mergeThemes, type ThemeContent, type ThemeMerge, tidyCss, TOO_LONG, themeSettings, type ThemeValues } from '@wikistead/theme'
+import { changedParts, checkTheme, type CssProblem, isTooLong, mergeThemes, type ThemeContent, type ThemeMerge, tidyCss, TOO_LONG, themeCss, themeSettings, type ThemeValues } from '@wikistead/theme'
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, sql } from 'drizzle-orm'
 import { type Entry, enter, writeLog } from './access.ts'
+import type { LineChange } from './compare.ts'
 import { imageName } from './content.ts'
 import { type Actor, type Context, HOUR } from './context.ts'
 import { visibleFiles } from './files.ts'
@@ -20,6 +21,8 @@ const { accounts, categories, files, members, pages, themeDrafts, themes, themeV
 export const MOST_NOTE = 200
 const PAGE_SIZE = 50
 const MOST_SAVES = 1500
+/** How many images of one theme are looked up. */
+const MOST_IMAGES = 200
 /** Room to count up from, within what the database can store. */
 const MOST_START = 1_000_000_000
 
@@ -47,8 +50,18 @@ export interface ThemeEdit {
   newer: NewerTheme | null
   /** Who else has a draft. */
   others: { username: string; at: Date }[]
-  /** Every image in the theme or the draft. */
+  /** Every image in the theme or the draft, and in the CSS of the draft. */
   images: Record<string, ImageState>
+  /** Mistakes in the CSS of the draft, or in that of the theme without one. */
+  problems: CssProblem[]
+  /** The images that this CSS names. */
+  cssImages: string[]
+}
+
+/** What publishing a draft would change. */
+export interface ThemeReview extends ThemeEdit {
+  /** The lines of the CSS that change, with what is around them. Null if too much is different. */
+  lines: LineChange[] | null
 }
 
 export interface ThemeVersion {
@@ -134,27 +147,63 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     return { number }
   }
 
-  return {
-    /** A theme with what the person changed in it so far. */
-    async edit(actor: Actor | null, wikiId: string, themeId: string): Promise<ThemeEdit> {
-      const entry = await enter(db, actor, wikiId, 'manage')
-      const theme = await findTheme(db, wikiId, themeId)
-      const [version, [draft], drafts] = await Promise.all([
-        findVersion(db, themeId, { id: theme.versionId }),
-        db.select().from(themeDrafts).where(and(eq(themeDrafts.themeId, themeId), eq(themeDrafts.accountId, actor!.accountId))),
-        draftsOn(db, wikiId),
-      ])
-      return {
+  const readCss = async (css: string, frame?: string) => (css === '' ? { css: '', problems: [], images: [] } : heavy.css(css, frame))
+
+  /** A theme with what the person changed in it so far. */
+  async function find(actor: Actor | null, wikiId: string, themeId: string) {
+    const entry = await enter(db, actor, wikiId, 'manage')
+    const theme = await findTheme(db, wikiId, themeId)
+    const [version, [draft], drafts] = await Promise.all([
+      findVersion(db, themeId, { id: theme.versionId }),
+      db.select().from(themeDrafts).where(and(eq(themeDrafts.themeId, themeId), eq(themeDrafts.accountId, actor!.accountId))),
+      draftsOn(db, wikiId),
+    ])
+    return {
+      entry,
+      found: {
         theme: { id: theme.id, name: theme.name, versionId: version.id, number: version.number, values: version.values, css: version.css },
         draft: draft ? { values: draft.values, css: draft.css, base: draft.baseId, saved: draft.saved } : null,
         newer: draft && draft.baseId !== version.id ? await joined(db, draft.baseId, version, draft) : null,
         others: drafts.filter((row) => row.themeId === themeId && row.accountId !== actor!.accountId).map(({ username, at }) => ({ username, at })),
-        images: await statesOf(entry, imagesIn(version.values, draft?.values ?? {})),
-      }
+      },
+    }
+  }
+
+  /** Adds what there is to say about the CSS of `content`, and about all images. */
+  async function check({ entry, found }: Awaited<ReturnType<typeof find>>, content: ThemeContent): Promise<ThemeEdit> {
+    const { problems, images } = await readCss(content.css)
+    return { ...found, problems, cssImages: images, images: await statesOf(entry, [...new Set([...imagesIn(found.theme.values, content.values), ...images])].slice(0, MOST_IMAGES)) }
+  }
+
+  return {
+    /** A theme with what the person changed in it so far. */
+    async edit(actor: Actor | null, wikiId: string, themeId: string): Promise<ThemeEdit> {
+      const all = await find(actor, wikiId, themeId)
+      return check(all, all.found.draft ?? all.found.theme)
     },
 
-    async images(actor: Actor | null, wikiId: string, names: string[]): Promise<Record<string, ImageState>> {
-      return statesOf(await enter(db, actor, wikiId, 'manage'), names.slice(0, 10))
+    /** What publishing the draft would change, together with what someone else published in the meantime. */
+    async review(actor: Actor | null, wikiId: string, themeId: string): Promise<ThemeReview> {
+      const all = await find(actor, wikiId, themeId)
+      const { theme, draft, newer } = all.found
+      const content = newer ?? draft ?? theme
+      const [edit, lines] = await Promise.all([check(all, content), content.css === theme.css ? [] : heavy.lines(theme.css, content.css)])
+      return { ...edit, lines }
+    },
+
+    /** The style sheet of someone's own draft, or of the theme if they have none. It counts for the class `draft` only. */
+    async draftCss(actor: Actor | null, wikiId: string, themeId: string): Promise<string> {
+      const { draft, theme } = (await find(actor, wikiId, themeId)).found
+      const { values, css } = draft ?? theme
+      return themeCss(values, 'draft') + (await readCss(css, 'draft')).css
+    },
+
+    /** Looks up the images of a theme that is being changed. */
+    async images(actor: Actor | null, wikiId: string, input: ThemeContent): Promise<Pick<ThemeEdit, 'images' | 'cssImages'>> {
+      const entry = await enter(db, actor, wikiId, 'manage')
+      const { values, css } = checkContent(input)
+      const { images } = await readCss(css)
+      return { cssImages: images, images: await statesOf(entry, [...new Set([...imagesIn(values), ...images])].slice(0, MOST_IMAGES)) }
     },
 
     /** Keeps what someone changed. Returns what to give next time as `saved`. */
@@ -222,6 +271,13 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
         })),
         more: rows.length > PAGE_SIZE,
       }
+    },
+
+    /** The CSS that someone wrote for one version. */
+    async versionCss(actor: Actor | null, wikiId: string, themeId: string, number: number): Promise<string> {
+      await enter(db, actor, wikiId, 'manage')
+      await findTheme(db, wikiId, themeId)
+      return (await findVersion(db, themeId, { number })).css
     },
 
     /** Publishes an earlier version again. CSS in it that is no longer allowed stays there, without reaching a page. Drafts stay as they are. */

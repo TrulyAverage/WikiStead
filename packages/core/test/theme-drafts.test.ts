@@ -24,13 +24,16 @@ const edit = (actor: Actor = ana) => core.themes.edit(actor, wikiId, theme)
 const base = async () => (await edit()).theme.versionId
 const save = async (values: Record<string, string | number | boolean>, saved = 0, actor: Actor = ana) =>
   (await core.themes.saveDraft(actor, wikiId, theme, { values, css: '', base: await base(), saved })).saved
-const publish = async (values: Record<string, string | number | boolean>, more: { note?: string; base?: string } = {}, actor: Actor = ana) => {
+/** Saves a draft with CSS over the one before. */
+const write = async (css: string, values: Record<string, string | number | boolean> = {}) =>
+  core.themes.saveDraft(ana, wikiId, theme, { values, css, base: await base(), saved: (await edit()).draft?.saved ?? 0 })
+const publish = async (values: Record<string, string | number | boolean>, more: { note?: string; base?: string; css?: string } = {}, actor: Actor = ana) => {
   world.pass({ seconds: 1 })
-  return core.themes.publish(actor, wikiId, theme, { values, css: '', base: more.base ?? await base(), note: more.note ?? '' })
+  return core.themes.publish(actor, wikiId, theme, { values, css: more.css ?? '', base: more.base ?? await base(), note: more.note ?? '' })
 }
 
 test('a draft is there for its author until it is published or thrown away', async () => {
-  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {}, css: '' }, draft: null, newer: null, others: [], images: {} })
+  expect(await edit()).toEqual({ theme: { id: theme, name: 'Standard', versionId: expect.any(String), number: 1, values: {}, css: '' }, draft: null, newer: null, others: [], images: {}, problems: [], cssImages: [] })
   const saved = await save({ bodySize: 19, ink: '#001122', corners: 0 })
   expect((await edit()).draft).toEqual({ values: { bodySize: 19, ink: '#001122' }, css: '', base: await base(), saved })
   expect(await save({ bodySize: 20 }, saved)).toBeGreaterThan(saved)
@@ -233,6 +236,36 @@ test('an earlier version comes back although its CSS is no longer allowed', asyn
   expect(await sheet()).toBe(':is(.ws-frame,#ws-css) p{top:0}\n')
 })
 
+test('someone who writes CSS gets its mistakes, its images and its style sheet', async () => {
+  const css = '.ws-page { background: url(never.png);\n  color: url(http://x/); top: 0 }'
+  await write(css, { bodySize: 20 })
+  const { problems, cssImages, images } = await edit()
+  expect(problems).toEqual([{ line: 2, column: expect.any(Number), message: expect.any(String) }])
+  expect(cssImages).toEqual(['never.png'])
+  expect(images).toEqual({ 'never.png': 'missing' })
+  const own = await core.themes.draftCss(ana, wikiId, theme)
+  expect(own).toContain('.ws-area.draft')
+  expect(own).toMatch(/:is\(\.ws-frame\.draft,#ws-css\) \.ws-page\{[^}]*top:0/)
+  await expect(core.themes.draftCss(null, wikiId, theme)).rejects.toThrow()
+  expect(await core.themes.draftCss(ben, wikiId, theme)).not.toContain('never.png')
+})
+
+test('the screen for publishing shows which lines change', async () => {
+  const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => `.a${from + index} { top: 0 }`).join('\n')
+  await publish({}, { css: `${lines(1, 20)}\n` })
+  await write(`${lines(1, 9)}\n.b { top: 0 }\n${lines(11, 20)}\n`)
+  expect((await core.themes.review(ana, wikiId, theme)).lines).toEqual([
+    { kind: 'same', line: 8, text: '.a8 { top: 0 }' }, { kind: 'same', line: 9, text: '.a9 { top: 0 }' },
+    { kind: 'removed', line: 10, text: '.a10 { top: 0 }' }, { kind: 'added', line: 10, text: '.b { top: 0 }' },
+    { kind: 'same', line: 11, text: '.a11 { top: 0 }' }, { kind: 'same', line: 12, text: '.a12 { top: 0 }' },
+  ])
+  await write(`${lines(1, 20)}\n`, { bodySize: 20 })
+  expect((await core.themes.review(ana, wikiId, theme)).lines).toEqual([])
+  // Two texts with nothing in common are shown as a whole.
+  await write(lines(1000, 2500))
+  expect((await core.themes.review(ana, wikiId, theme)).lines).toBeNull()
+})
+
 test('a theme of another wiki is not found', async () => {
   const own = theme
   wikiId = (await core.wikis.create(ben, { name: 'Other', address: 'other', preset: 'open' })).id
@@ -252,7 +285,9 @@ test('images say whether all readers see them', async () => {
   await save({ bannerImage: 'closed.png', logo: 'gone.png', backdropImage: 'never.png' })
   const expected = { 'sky.png': 'ok', 'closed.png': 'limited', 'gone.png': 'missing', 'never.png': 'missing' }
   expect((await edit()).images).toEqual(expected)
-  expect(await core.themes.images(ana, wikiId, Object.keys(expected))).toEqual(expected)
+  const css = '.ws-area { background: url(never.png) }'
+  const values = { bannerImage: 'closed.png', logo: 'gone.png', backdropImage: 'sky.png' }
+  expect(await core.themes.images(ana, wikiId, { values, css })).toEqual({ images: expected, cssImages: ['never.png'] })
   // On a closed wiki it counts who can see the wiki.
   await world.db.update(schema.wikis).set({ permissions: { ...(await world.db.select().from(schema.wikis).where(eq(schema.wikis.id, wikiId)))[0]!.permissions, view: 'member' } as never }).where(eq(schema.wikis.id, wikiId))
   expect((await edit()).images['closed.png']).toBe('ok')

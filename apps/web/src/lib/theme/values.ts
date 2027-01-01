@@ -66,10 +66,6 @@ export function inWords(name: string, value: ThemeValue): string {
   }
 }
 
-/** The names of the images in a theme. */
-export const imagesOf = (values: ThemeValues): string[] =>
-  Object.keys(themeSettings).flatMap((name) => (themeSettings[name]!.kind === 'image' && values[name] ? [String(values[name])] : []))
-
 /** Where a theme is used, in lines. */
 export const placesOf = (usedBy: { wiki: boolean; categories: string[]; pages: number }): string[] => [
   ...(usedBy.wiki ? ['The whole wiki'] : []), ...usedBy.categories.map((name) => `Category ${name}`),

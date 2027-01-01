@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { checkTheme, logoOf, type ThemePart, themeSettings, type ThemeValue, type ThemeValues } from '@wikistead/theme'
+  import { checkTheme, type CssProblem, logoOf, type ThemePart, themeSettings, type ThemeValue, type ThemeValues } from '@wikistead/theme'
   import { onMount, tick, untrack } from 'svelte'
   import { beforeNavigate, goto } from '$app/navigation'
   import Images from '#lib/edit/Images.svelte'
@@ -8,6 +8,8 @@
   import Problem from '#lib/look/Problem.svelte'
   import type { FormResult } from '#lib/server/forms.ts'
   import Controls from '#lib/theme/Controls.svelte'
+  import CssField from '#lib/theme/CssField.svelte'
+  import Tabs from '#lib/theme/Tabs.svelte'
   import ThemePreview from '#lib/theme/ThemePreview.svelte'
   import { focusSetting, liveSheet } from '#lib/theme/live.ts'
   import { Saving } from '#lib/theme/saving.svelte.ts'
@@ -22,17 +24,22 @@
   const { theme, draft } = $derived(data)
 
   /** A form that came back holds more than the draft: what was typed, allowed or not. */
-  function start(): { values: ThemeValues; typed: Record<string, string>; wrong: Record<string, string> } {
+  function start(): { values: ThemeValues; css: string; typed: Record<string, string>; wrong: Record<string, string> } {
     const sent = result?.problem && result.values?.base ? result.values : null
-    if (!sent) return { values: draft?.values ?? theme.values, typed: {}, wrong: {} }
+    if (!sent) return { values: (draft ?? theme).values, css: (draft ?? theme).css, typed: {}, wrong: {} }
     const { values, wrong } = readTheme((name) => sent[name] ?? '')
-    return { values, wrong, typed: Object.fromEntries(Object.keys(wrong).map((name) => [name, sent[`set:${name}`] ?? ''])) }
+    return { values, wrong, css: sent.css ?? '', typed: Object.fromEntries(Object.keys(wrong).map((name) => [name, sent[`set:${name}`] ?? ''])) }
   }
   const first = untrack(start)
   let values = $state.raw(first.values)
   let typed: Record<string, string> = $state(first.typed)
   let wrong: Record<string, string> = $state(first.wrong)
+  let css = $state(first.css)
+  let problems: CssProblem[] = $state.raw(untrack(() => (first.css === (draft ?? theme).css ? data.problems : [])))
   let part: ThemePart = $state('colors')
+  /** Which half of a theme is open once scripts run. */
+  let side = $state('look')
+  let field: ReturnType<typeof CssField> | undefined = $state.raw()
   const base = $derived(draft?.base ?? theme.versionId)
   const saved = $derived(result?.problem?.code === 'draft-changed' ? Number(result.problem.details.saved) : draft?.saved ?? 0)
   let show = $state(untrack(() => result?.values?.show ?? data.show))
@@ -42,12 +49,15 @@
   let live = $state(false)
   const own = untrack(() => base)
   let images = $state.raw(untrack(() => data.images))
-  const saving = untrack(() => new Saving(`/-/themes/${theme.id}/draft`, saved, () => ({ values, css: (draft ?? theme).css, base: own }), (found) => { images = { ...images, ...found } }))
+  let cssImages = $state.raw(untrack(() => data.cssImages))
+  const saving = untrack(() => new Saving(`/-/themes/${theme.id}/draft`, saved, () => ({ values, css, base: own }), (found) => { images = { ...images, ...found.images }; cssImages = found.cssImages }))
   let sheet: ReturnType<typeof liveSheet> | undefined
   onMount(() => {
     sheet = liveSheet()
-    sheet.show(values)
+    problems = sheet.show({ values, css })
     live = true
+    const line = /^#css-(\d+)$/.exec(location.hash)?.[1]
+    if (line) void goToLine(problems.find((problem) => problem.line === Number(line)) ?? { line: Number(line) })
     if (result?.problem) saving.touch()
     const retry = () => { if (saving.state === 'failed') void saving.flush() }
     window.addEventListener('online', retry)
@@ -68,18 +78,23 @@
 
   function take(next: ThemeValues): void {
     values = next
-    sheet?.show(next)
+    sheet?.show({ values, css })
+    saving.touch()
+  }
+  function write(next: string): void {
+    css = next
+    problems = sheet?.show({ values, css }) ?? []
     saving.touch()
   }
 
-  let warnings = $state.raw(untrack(() => warningsOf(values, data.images)))
+  let warnings = $state.raw(untrack(() => warningsOf(values, data.images, data.cssImages)))
   $effect(() => {
-    const [now, known] = [values, images]
+    const [now, known, named] = [values, images, cssImages]
     let timer: ReturnType<typeof setTimeout>
     const look = () => {
       // A warning that appears moves what is below it, which must not happen under someone's finger.
       if (document.querySelector('#theme [type="range"]:active')) timer = setTimeout(look, 300)
-      else warnings = warningsOf(now, known)
+      else warnings = warningsOf(now, known, named)
     }
     timer = setTimeout(look, 300)
     return () => clearTimeout(timer)
@@ -99,7 +114,14 @@
     void goTo(setting)
   })
 
+  async function goToLine(place: { line?: number; column?: number }): Promise<void> {
+    side = 'css'
+    await tick()
+    field?.goTo(place)
+  }
   async function goTo(setting: string): Promise<void> {
+    if (setting === 'css') return goToLine({})
+    side = 'look'
     part = themeSettings[setting]!.part
     await tick()
     focusSetting(setting)
@@ -121,6 +143,8 @@
     event.preventDefault()
     const mistake = Object.keys(wrong)[0]
     if (mistake) return goTo(mistake)
+    // Whoever has to choose between two texts can still choose the other one.
+    if (problems[0] && !data.newer) return goToLine(problems[0])
     if (await saving.flush()) await goto(`/-/themes/${theme.id}/publish`)
   }
 
@@ -198,14 +222,22 @@
     </div>
   </header>
 
-  <div class="sides">
+  <div class={['sides', live && side === 'css' && 'code']}>
     <form id="theme" method="post" action="?/save" novalidate onsubmit={(event) => { if (!live) return; event.preventDefault(); void saving.flush(); if (show === 'page') void showPage() }}>
       <input type="hidden" name="base" value={base}>
       <input type="hidden" name="saved" value={saved}>
       <datalist id="theme-images">{#each data.names as name (name)}<option value={name}></option>{/each}</datalist>
       <Warnings {warnings} open={live ? goTo : undefined} fix={live ? fix : undefined} />
-      <Controls {values} published={theme.values} {typed} {wrong} {live} bind:part {change} images={live ? image : undefined} />
-      {#if !live && data.mayUpload}<p class="add"><a href="/-/upload" target="_blank">Add an image to the wiki</a></p>{/if}
+      {#if live}
+        <Tabs label="Look or CSS" bind:selected={side} tabs={[{ name: 'look', label: 'Look', mistake: Object.keys(wrong).length > 0 }, { name: 'css', label: 'CSS', mistake: problems.length > 0 }]} />
+      {/if}
+      <div id="part-look" role={live ? 'tabpanel' : undefined} aria-labelledby={live ? 'tab-look' : undefined} hidden={live && side !== 'look'}>
+        <Controls {values} published={theme.values} {typed} {wrong} {live} bind:part {change} images={live ? image : undefined} />
+        {#if !live && data.mayUpload}<p class="add"><a href="/-/upload" target="_blank">Add an image to the wiki</a></p>{/if}
+      </div>
+      <div id="part-css" class="css" role={live ? 'tabpanel' : undefined} aria-labelledby={live ? 'tab-css' : undefined} hidden={live && side !== 'css'}>
+        <CssField bind:this={field} {css} {problems} {live} change={write} />
+      </div>
       <div class="save">
         <a class="down" href="#look">See the page</a>
         {#if !live}<button class="button">Save draft</button>
@@ -247,12 +279,15 @@
   .image { display: grid; gap: 6px; margin: 0 0 10px; overflow-wrap: anywhere; }
   .image img { max-width: 100%; max-height: 7rem; margin-right: auto; background: var(--soft); }
   .add { margin-top: 28px; }
+  .css { margin-top: 48px; }
+  [role='tabpanel'].css { margin-top: 0; }
   .save .wrong { margin: 0 0 8px; }
   .save { position: sticky; bottom: 0; margin-top: 28px; padding: 12px 0; background: var(--paper); }
   .down { float: right; margin-left: 16px; }
   @media (min-width: 900px) {
     .down { display: none; }
     .sides { grid-template-columns: minmax(0, 1fr) 22rem; align-items: start; }
+    .sides.code { grid-template-columns: minmax(0, 1fr) minmax(22rem, 44%); }
     section { grid-area: 1 / 1; }
     #theme { position: sticky; top: 0; grid-area: 1 / 2; max-height: 100dvh; overflow-y: auto; padding: 4px 4px 0 24px; border-left: 1px solid var(--line); }
   }

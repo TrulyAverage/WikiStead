@@ -29,5 +29,6 @@
     {/if}
     <a class="button quiet" href="/-/themes/{theme.id}/versions">All versions</a>
   </div>
+  {#if data.css}<details><summary>Its CSS</summary><pre>{data.css}</pre></details>{/if}
   {#if data.wiki}<PreviewFrame><ThemePreview wiki={data.wiki} logo={logoOf(version.values)} shown={data.shown} of="sample-{version.id}" /></PreviewFrame>{/if}
 </div>

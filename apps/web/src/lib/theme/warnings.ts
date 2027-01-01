@@ -6,7 +6,8 @@ export interface Warning {
   /** The setting that has to change. */
   setting: string
   label: string
-  part: ThemePart
+  /** Null for the CSS. */
+  part: ThemePart | null
   words: string
   /** What a button sets it to: a color, or `true` for the plain color behind a part. Null if nothing can be offered. */
   fix: string | true | null
@@ -30,8 +31,8 @@ function placesOf(behind: string[]): string {
   return list(places)
 }
 
-/** What not everyone can read or see with a theme. `images` has the images that were looked up. */
-export function warningsOf(values: ThemeValues, images: Record<string, ImageState>): Warning[] {
+/** What not everyone can read or see with a theme. `images` has the images that were looked up, and `cssImages` names those in its CSS. */
+export function warningsOf(values: ThemeValues, images: Record<string, ImageState>, cssImages: string[] = []): Warning[] {
   const found: Warning[] = []
   const add = (setting: string, words: string, fix: Warning['fix'] = null) => found.push({ setting, label: themeSettings[setting]!.label, part: themeSettings[setting]!.part, words, fix })
   const unknown = onImage(values)
@@ -51,6 +52,10 @@ export function warningsOf(values: ThemeValues, images: Record<string, ImageStat
     const image = kind === 'image' ? String(values[name] ?? '') : ''
     const state = Object.hasOwn(images, image) ? images[image]! : 'ok'
     if (state !== 'ok') add(name, IMAGES[state])
+  }
+  for (const name of cssImages) {
+    const state = Object.hasOwn(images, name) ? images[name]! : 'ok'
+    if (state !== 'ok') found.push({ setting: 'css', label: 'CSS', part: null, words: IMAGES[state].replace('this image', `“${name}”`).replace('this name', `the name “${name}”`), fix: null })
   }
   return found
 }

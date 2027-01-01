@@ -11,8 +11,9 @@ export const load: PageServerLoad = async (event) => {
   const [{ theme }, { versions }] = await Promise.all([core.themes.edit(actor, id, event.params.id), core.themes.versions(actor, id, event.params.id, { before: number + 1 })])
   const version = versions[0]
   if (version?.number !== number) error(404, { message: 'There is no such version of this theme.', code: 'no-version' })
+  const css = version.css ? await core.themes.versionCss(actor, id, event.params.id, number) : ''
   event.locals.pageCss = everything.css || null
-  return { theme, version, shown: everything }
+  return { theme, version, css, shown: everything }
 }
 
 export const actions: Actions = { default: bringBack }

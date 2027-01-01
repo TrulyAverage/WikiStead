@@ -1,5 +1,4 @@
 import { Problem } from '@wikistead/core'
-import { themeCss } from '@wikistead/theme'
 import { core } from '#lib/server/app.ts'
 import { statusOf } from '#lib/server/forms.ts'
 import { currentWiki, requireHere } from '#lib/server/place.ts'
@@ -9,8 +8,8 @@ import type { RequestHandler } from './$types'
 export const GET: RequestHandler = async (event) => {
   requireHere(event)
   try {
-    const { draft, theme } = await core.themes.edit(event.locals.actor, (await currentWiki(event)).id, event.params.id)
-    return new Response(themeCss(draft?.values ?? theme.values, 'draft'), { headers: { 'content-type': 'text/css; charset=utf-8' } })
+    const css = await core.themes.draftCss(event.locals.actor, (await currentWiki(event)).id, event.params.id)
+    return new Response(css, { headers: { 'content-type': 'text/css; charset=utf-8' } })
   } catch (error) {
     if (error instanceof Problem) return new Response(error.message, { status: statusOf(error), headers: { 'content-type': 'text/plain' } })
     throw error

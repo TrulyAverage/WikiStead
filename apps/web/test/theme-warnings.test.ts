@@ -55,3 +55,10 @@ test('images that are not there for everyone are named', () => {
   expect(words(values, { 'mark.png': 'missing', 'sea.png': 'limited' })).toEqual(['Some readers of this wiki cannot see this image.', 'There is no image with this name any more.'])
   expect(warningsOf(values, { 'mark.png': 'missing' })).toMatchObject([{ setting: 'logo', label: 'Logo', part: 'header', fix: null }])
 })
+
+test('images in the CSS of a theme take part', () => {
+  expect(warningsOf({}, { 'sea.png': 'missing', 'dock.png': 'limited', 'sky.png': 'ok' }, ['sea.png', 'dock.png', 'sky.png', 'new.png'])).toEqual([
+    { setting: 'css', label: 'CSS', part: null, fix: null, words: 'There is no image with the name “sea.png” any more.' },
+    { setting: 'css', label: 'CSS', part: null, fix: null, words: 'Some readers of this wiki cannot see “dock.png”.' },
+  ])
+})

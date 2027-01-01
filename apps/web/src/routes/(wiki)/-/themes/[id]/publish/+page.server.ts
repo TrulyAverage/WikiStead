@@ -10,7 +10,7 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types'
 export const load: PageServerLoad = async (event) => {
   const actor = requireActor(event)
   const { id } = await currentWiki(event)
-  const [edit, { themes }] = await Promise.all([core.themes.edit(actor, id, event.params.id), core.themes.list(actor, id)])
+  const [edit, { themes }] = await Promise.all([core.themes.review(actor, id, event.params.id), core.themes.list(actor, id)])
   return { ...edit, usedBy: themes.find((theme) => theme.id === event.params.id)!.usedBy }
 }
 
