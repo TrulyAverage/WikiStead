@@ -48,3 +48,10 @@ test('every setting changes the CSS, and every property it sets is used', () => 
     }
   }
 })
+
+test('a sample has rules of its own', () => {
+  const css = themeCss({ ink: '#222222', menuPlace: 'left', boxLine: 'thin' }, 'sample-x')
+  const selectors = [...css.matchAll(/^([^@{}\n]+) \{/gm)].map(([, selector]) => selector!)
+  expect(selectors.length).toBeGreaterThan(3)
+  for (const selector of selectors) expect(selector).toMatch(/^\.ws-area\.sample-x/)
+})

@@ -239,13 +239,13 @@ export function createThemes(context: Context) {
     },
 
     /** The CSS of one version of a theme, which never changes. Null if the wiki has no such version. */
-    async css(wikiId: string, versionId: string): Promise<string | null> {
+    async css(wikiId: string, versionId: string, sample = false): Promise<string | null> {
       if (!UUID.test(versionId)) return null
       const [version] = await db.select({ values: themeVersions.values }).from(themeVersions).innerJoin(themes, eq(themes.id, themeVersions.themeId))
         .where(and(eq(themeVersions.id, versionId), eq(themes.wikiId, wikiId)))
       if (!version) return null
       const values = version.values as ThemeValues
-      return fontsOf(values).map(fontFaces).join('') + themeCss(values)
+      return fontsOf(values).map(fontFaces).join('') + themeCss(values, sample ? `sample-${versionId}` : undefined)
     },
   }
 }

@@ -53,7 +53,8 @@ const PROPERTIES: Record<string, Write> = {
 
 const OWN_LINE = ':not(.ws-border-thin, .ws-border-thick)'
 const BAR_COLOR = `color-mix(in srgb, var(--ws-accent) ${BAR}%, var(--ws-paper))`
-const barAbove = (gap: string) => `margin: calc(-1 * ${gap}) calc(-1 * ${gap}) ${gap}; padding: 0.4rem max(0.75rem, ${gap}); background: ${BAR_COLOR}; border-radius: var(--ws-corners, 0px) var(--ws-corners, 0px) 0 0`
+/** Titles are paragraphs, which are kept short enough to read. Their bars and lines are not. */
+const barAbove = (gap: string) => `max-width: none; margin: calc(-1 * ${gap}) calc(-1 * ${gap}) ${gap}; padding: 0.4rem max(0.75rem, ${gap}); background: ${BAR_COLOR}; border-radius: var(--ws-corners, 0px) var(--ws-corners, 0px) 0 0`
 
 /** What a chosen option adds: declarations for the area itself, or rules for what is in it. */
 const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
@@ -74,7 +75,7 @@ const OPTIONS: Record<string, Record<string, Record<string, string>>> = {
   },
   boxTitle: {
     bar: { '.ws-box > .ws-title': barAbove('var(--ws-gap)') },
-    under: { '.ws-box > .ws-title': 'padding-bottom: 0.35rem; border-bottom: 1px solid var(--ws-accent)' },
+    under: { '.ws-box > .ws-title': 'max-width: none; padding-bottom: 0.35rem; border-bottom: 1px solid var(--ws-accent)' },
   },
   infoLine: {
     thin: { [`.ws-infobox${OWN_LINE}`]: 'border: 1px solid var(--ws-accent)' },
@@ -120,8 +121,12 @@ const WIDE: Record<string, Record<string, string>> = {
   },
 }
 
-/** The CSS of a theme, which only contains what differs from the look without one. `values` must be checked. */
-export function themeCss(values: ThemeValues): string {
+/**
+ * The CSS of a theme, which only contains what differs from the look without one. `values` must be checked. With the
+ * class of a sample it counts for that sample only, so that several themes can be shown next to each other.
+ */
+export function themeCss(values: ThemeValues, sample?: string): string {
+  const root = sample ? `.ws-area.${sample}` : '.ws-area'
   const area: string[] = []
   const rules: string[] = []
   for (const [name, setting] of Object.entries(themeSettings)) {
@@ -129,7 +134,7 @@ export function themeCss(values: ThemeValues): string {
     if (value === undefined || value === setting.default) continue
     for (const [property, text] of Object.entries(PROPERTIES[name]?.(value as never) ?? {})) area.push(`${property}: ${text}`)
     for (const [selector, declarations] of Object.entries(OPTIONS[name]?.[String(value)] ?? {})) {
-      if (selector) rules.push(`.ws-area.ws-area ${selector} { ${declarations} }`)
+      if (selector) rules.push(`${root}.ws-area ${selector} { ${declarations} }`)
       else area.push(declarations)
     }
   }
@@ -139,6 +144,6 @@ export function themeCss(values: ThemeValues): string {
     for (const [property, name] of Object.entries({ '--pink': 'red', '--yellow': 'yellow', '--green': 'green', '--blue': 'blue', '--river': 'teal' })) area.push(`${property}: ${mix(all[name]!, all.paper!, BAR)}`)
   }
   const wide = WIDE[String(values.menuPlace)]
-  if (wide) rules.push(`@container ws-area (min-width: 800px) {\n${Object.entries(wide).map(([selector, declarations]) => `.ws-area.ws-area ${selector} { ${declarations} }`).join('\n')}\n}`)
-  return [...(area.length > 0 ? [`.ws-area { ${area.join('; ')}; }`] : []), ...rules].map((rule) => `${rule}\n`).join('')
+  if (wide) rules.push(`@container ws-area (min-width: 800px) {\n${Object.entries(wide).map(([selector, declarations]) => `${root}.ws-area ${selector} { ${declarations} }`).join('\n')}\n}`)
+  return [...(area.length > 0 ? [`${root} { ${area.join('; ')}; }`] : []), ...rules].map((rule) => `${rule}\n`).join('')
 }

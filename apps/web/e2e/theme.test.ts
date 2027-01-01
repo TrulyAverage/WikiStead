@@ -100,10 +100,11 @@ test('screens for running a wiki use no theme', async ({ app, person }) => {
   const { url } = await wiki(app, 'look-office')
   const page = await person('ada')
   await open(page, url, '/-/settings')
-  for (const path of ['settings', 'menu', 'reports', 'waiting', 'log', 'blocks', 'access', 'deleted', 'report', 'revert/ada']) {
+  for (const path of ['settings', 'menu', 'themes', 'reports', 'waiting', 'log', 'blocks', 'access', 'deleted', 'report', 'revert/ada']) {
     await page.goto(`${url}/-/${path}`)
-    await expect(page.locator('.ws-area'), path).toHaveCount(0)
-    await expect(page.locator('link[href*="/-/theme/"]'), path).toHaveCount(0)
+    // Samples are pictures in the middle of a screen.
+    await expect(page.locator('.ws-area:not(.sample > *)'), path).toHaveCount(0)
+    await expect(page.locator('#theme-css'), path).toHaveCount(0)
   }
   await page.goto(`${url}/dark`)
   await page.getByRole('banner').getByRole('link', { name: 'Settings' }).click()

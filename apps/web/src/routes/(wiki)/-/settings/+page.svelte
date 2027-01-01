@@ -132,6 +132,7 @@
 
   <h2>Look</h2>
   <ul>
+    <li><a href="/-/themes">Themes</a></li>
     <li><a href="/-/menu">Menu</a></li>
   </ul>
 
