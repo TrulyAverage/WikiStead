@@ -27,6 +27,16 @@ test('a narrow range of colors is found, and nothing where there is none', () =>
   expect(fixColor({ ...values, codePaper: '#b0b0b0' }, 'link')).toBeNull()
 })
 
+test('a gray helps where no lighter or darker shade of the color does', () => {
+  const values: ThemeValues = {
+    softInk: '#610cb3', paper: '#d9e3f8', line: '#00000c', link: '#5c7af5', red: '#fffffe', yellow: '#fffff0', green: '#fffff0', teal: '#122069', blue: '#ce8966', purple: '#0ce9ce', pink: '#c44c17', gray: '#8b04d4', headingInk: '#000002', tint: 16, boxTitle: 'bar',
+  }
+  expect(solves(values, 'purple', '#787878')).toBe(true)
+  const fixed = fixColor(values, 'purple')
+  expect(fixed).not.toBeNull()
+  expect(solves(values, 'purple', fixed!)).toBe(true)
+})
+
 test('a fix solves its setting and causes nothing new', async () => {
   await fc.assert(fc.property(anyTheme, fc.nat(), (values, at) => {
     const settings = [...new Set(hardToRead(values).map(({ text }) => text))]

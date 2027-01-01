@@ -96,13 +96,21 @@ export function fixColor(values: ThemeValues, setting: string): string | null {
   const before = meetings(all)
   const own = before.filter(({ text }) => text === setting)
   const broken = new Set(before.filter((meeting) => fails(all, meeting)).map(({ text, behind }) => `${text} ${behind}`))
+  const solves = (color: string) => {
+    if (own.some(({ behindColor, needed }) => contrast(color, behindColor) < needed)) return false
+    const after = allValues({ ...values, [setting]: color }) as Record<string, string>
+    return meetings(after).every((meeting) => !fails(after, meeting) || (meeting.text !== setting && broken.has(`${meeting.text} ${meeting.behind}`)))
+  }
   for (let step = 0; step <= STEPS; step++) {
     for (const end of ['#000000', '#ffffff']) {
       const color = mix(end, all[setting]!, (step * 100) / STEPS)
-      if (own.some(({ behindColor, needed }) => contrast(color, behindColor) < needed)) continue
-      const after = allValues({ ...values, [setting]: color }) as Record<string, string>
-      if (meetings(after).every((meeting) => !fails(after, meeting) || (meeting.text !== setting && broken.has(`${meeting.text} ${meeting.behind}`)))) return color
+      if (solves(color)) return color
     }
+  }
+  // A strong color can tint its box too much in every shade. Then a gray can still do.
+  for (let value = 0; value < 256; value++) {
+    const gray = `#${value.toString(16).padStart(2, '0').repeat(3)}`
+    if (solves(gray)) return gray
   }
   return null
 }
