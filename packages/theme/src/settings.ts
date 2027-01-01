@@ -1,6 +1,7 @@
 import { FONTS, type FontName } from './fonts.ts'
 
-export type ThemeValues = Record<string, string | number | boolean>
+export type ThemeValue = string | number | boolean
+export type ThemeValues = Record<string, ThemeValue>
 export type ThemePart = 'colors' | 'text' | 'background' | 'header' | 'menu' | 'page' | 'elements'
 export type ThemeOption = { value: string; label: string }
 

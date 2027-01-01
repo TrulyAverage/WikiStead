@@ -43,12 +43,18 @@ export interface Pair {
 export const BAR = 25
 const PALETTE = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray']
 
-/** Finds everything in a theme that is hard to read. */
-export function hardToRead(values: ThemeValues): Pair[] {
-  const all = allValues(values) as Record<string, string>
+interface Meeting {
+  text: string
+  behind: string
+  behindColor: string
+  needed: number
+}
+
+/** Every color of text or a line with each color it can stand on. */
+function meetings(all: Record<string, string>): Meeting[] {
   const bars = all.boxTitle === 'bar' || all.infoTitle === 'bar' || all.tabStyle === 'filled'
-  const pairs: [text: string, behind: string, color: string, needed: number][] = []
-  const add = (text: string, behind: string, needed = READABLE, color = all[behind]!) => pairs.push([text, behind, color, needed])
+  const found: Meeting[] = []
+  const add = (text: string, behind: string, needed = READABLE, behindColor = all[behind]!) => found.push({ text, behind, behindColor, needed })
 
   for (const text of ['ink', 'softInk', 'link', 'missing', 'headingInk']) add(text, 'paper')
   for (const text of ['ink', 'link', 'missing']) add(text, 'codePaper')
@@ -60,10 +66,39 @@ export function hardToRead(values: ThemeValues): Pair[] {
     for (const text of ['ink', 'softInk', 'link', 'missing', 'headingInk']) add(text, name, READABLE, tinted)
     if (bars) add('ink', name, READABLE, mix(all[name]!, all.paper!, BAR))
   }
-  return pairs.flatMap(([text, behind, behindColor, needed]) => {
-    const ratio = contrast(all[text]!, behindColor)
-    return ratio >= needed ? [] : [{ text, behind, behindColor, ratio, needed, closest: closest(all[text]!, behindColor, needed) }]
-  })
+  return found
+}
+
+const fails = (all: Record<string, string>, { text, behindColor, needed }: Meeting) => contrast(all[text]!, behindColor) < needed
+
+/** Finds everything in a theme that is hard to read. */
+export function hardToRead(values: ThemeValues): Pair[] {
+  const all = allValues(values) as Record<string, string>
+  return meetings(all).filter((meeting) => fails(all, meeting)).map(({ text, behind, behindColor, needed }) => (
+    { text, behind, behindColor, ratio: contrast(all[text]!, behindColor), needed, closest: closest(all[text]!, behindColor, needed) }))
+}
+
+/** From a color to black and to white, in steps too small to jump over a narrow range. */
+const STEPS = 400
+
+/**
+ * The closest color for a setting with which it can be read everywhere, and which makes nothing else hard to read. Null
+ * if there is none.
+ */
+export function fixColor(values: ThemeValues, setting: string): string | null {
+  const all = allValues(values) as Record<string, string>
+  const before = meetings(all)
+  const own = before.filter(({ text }) => text === setting)
+  const broken = new Set(before.filter((meeting) => fails(all, meeting)).map(({ text, behind }) => `${text} ${behind}`))
+  for (let step = 0; step <= STEPS; step++) {
+    for (const end of ['#000000', '#ffffff']) {
+      const color = mix(end, all[setting]!, (step * 100) / STEPS)
+      if (own.some(({ behindColor, needed }) => contrast(color, behindColor) < needed)) continue
+      const after = allValues({ ...values, [setting]: color }) as Record<string, string>
+      if (meetings(after).every((meeting) => !fails(after, meeting) || (meeting.text !== setting && broken.has(`${meeting.text} ${meeting.behind}`)))) return color
+    }
+  }
+  return null
 }
 
 /** Parts whose text stands directly on an image, because the plain color behind it is turned off. Nobody can tell whether it can be read. */

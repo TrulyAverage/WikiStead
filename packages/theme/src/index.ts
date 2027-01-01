@@ -1,5 +1,6 @@
-export { BAR, contrast, hardToRead, mix, onImage, type Pair, VISIBLE } from './colors.ts'
+export { BAR, contrast, fixColor, hardToRead, mix, onImage, type Pair, VISIBLE } from './colors.ts'
 export { themeCss } from './css.ts'
 export { FONTS, type Font, type FontName } from './fonts.ts'
-export { allValues, checkTheme, fontsOf, type Logo, logoOf, type ThemeOption, type ThemePart, type ThemeSetting, type ThemeValues, themeSettings } from './settings.ts'
+export { changedSettings, mergeThemes, type ThemeConflict, type ThemeMerge } from './merge.ts'
+export { allValues, checkTheme, fontsOf, type Logo, logoOf, type ThemeOption, type ThemePart, type ThemeSetting, type ThemeValue, type ThemeValues, themeSettings } from './settings.ts'
 export { STARTERS, type StarterName } from './starters.ts'
