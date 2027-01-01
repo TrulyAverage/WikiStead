@@ -125,7 +125,7 @@ const WIDE: Record<string, Record<string, string>> = {
   },
 }
 
-const address = (name: string) => `url("/-/theme/image/${encodeURIComponent(name)}")`
+export const address = (name: string) => `url("/-/theme/image/${encodeURIComponent(name)}")`
 const FILLS: Record<string, string> = { tile: '0 0 repeat', cover: 'center / cover no-repeat fixed', once: 'top center no-repeat' }
 const SURFACE = 'padding: 0.3em 0.6em'
 

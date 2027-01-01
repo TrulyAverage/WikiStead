@@ -112,7 +112,7 @@ export const themeSettings: Record<string, ThemeSetting> = {
 
 const isColor = (value: unknown): value is string => typeof value === 'string' && value.length === 7 && /^#[0-9a-f]{6}$/i.test(value)
 /** Names with a slash or only dots would lead to another address. */
-const isFileName = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 150 && value.trim() === value && value.isWellFormed()
+export const isFileName = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 150 && value.trim() === value && value.isWellFormed()
   && !/[/\\\p{Cc}]/u.test(value) && !/^\.+$/.test(value)
 
 function check(setting: ThemeSetting, value: unknown): string | null {
