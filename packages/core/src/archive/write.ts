@@ -10,7 +10,7 @@ import { wikiUrl, type TransferContext } from '../context.ts'
 import { Problem } from '../problem.ts'
 import type { License } from '../wikis.ts'
 import { createFileNames } from './file-names.ts'
-import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveWiki, FORMAT } from './format.ts'
+import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeVersion, type ArchiveWiki, FORMAT } from './format.ts'
 
 const { accounts, categories, fileVersions, members, wikis } = schema
 
@@ -27,6 +27,8 @@ const isoTime = (column: string) => sql.raw(`to_char(${column} at time zone 'UTC
 const address = (table: string) => sql.raw(`case when ${table}.category = '' then ${table}.name else ${table}.category || ':' || ${table}.name end`)
 /** The pages of a wiki with their numbers in the archive. */
 const numbered = (wikiId: string) => sql`(select *, row_number() over (order by created_at, id)::int as page from pages where wiki_id = ${wikiId})`
+
+const numberedThemes = (wikiId: string) => sql`(select *, row_number() over (order by created_at, id)::int as theme from themes where wiki_id = ${wikiId})`
 
 /** Writes a wiki to a file. What is in it is described in `docs/archive-format.md`. */
 export async function writeArchive(context: TransferContext, wikiId: string, target: string, { progress = () => {}, signal }: ArchiveOptions = {}): Promise<void> {
@@ -60,10 +62,14 @@ async function writeRows(context: TransferContext, tx: Queries, wikiId: string, 
   const from = wikiUrl(context, wiki.address)
   await zip.add('README.txt', [readme(wiki.name, from, context.now())])
   const rules = await tx.select().from(categories).where(eq(categories.wikiId, wikiId))
+  const themeNumbers = new Map((await tx.execute<{ id: string; theme: number }>(sql`select t.id, t.theme from ${numberedThemes(wikiId)} t`)).map(({ id, theme }) => [id, theme]))
   await zip.add('wiki.json', [pretty({
     format: FORMAT, exportedAt: context.now().toISOString(), from, name: wiki.name, description: wiki.description,
     settings: { lettering: wiki.lettering, license: wiki.contentLicense, joinPolicy: wiki.joinPolicy, approvals: wiki.approvals, permissions: wiki.permissions },
-    categories: Object.fromEntries(rules.map(({ name, overrides }) => [name, overrides])),
+    // A category with only a theme has no rules.
+    categories: Object.fromEntries(rules.filter(({ overrides }) => Object.keys(overrides).length > 0).map(({ name, overrides }) => [name, overrides])),
+    categoryThemes: Object.fromEntries(rules.flatMap(({ name, themeId }) => (themeId ? [[name, themeNumbers.get(themeId)!]] : []))),
+    theme: themeNumbers.get(wiki.themeId!)!, menu: wiki.menu,
   } as ArchiveWiki)])
 
   const fileName = createFileNames()
@@ -75,6 +81,7 @@ async function writeRows(context: TransferContext, tx: Queries, wikiId: string, 
     await zip.add(fileName(['pages', ...(category ? [category] : [])], name, '.md'), [head + serializeMarkup(document, coreRegistry)])
   }
 
+  await zip.add('themes.jsonl', readThemes(tx, wikiId, personOrNone))
   await zip.add('pages.jsonl', readRows<ArchivePage & Record<string, unknown>>(tx, ROWS, sql`
     select p.page, ${address('p')} as address, coalesce((select jsonb_agg(${address('r')} order by r.category, r.name) from redirects r where r.page_id = p.id), '[]') as "oldAddresses",
       p.overrides, ${isoTime('p.deleted_at')} as "deletedAt" from ${numbered(wikiId)} p order by p.page`))
@@ -89,19 +96,28 @@ async function writeRows(context: TransferContext, tx: Queries, wikiId: string, 
   return images
 }
 
+async function* readThemes(tx: Queries, wikiId: string, personOrNone: (id: string | null) => number | null): AsyncGenerator<ArchiveTheme> {
+  type Row = Omit<ArchiveTheme, 'versions'> & { versions: (Omit<ArchiveThemeVersion, 'by'> & { by: string | null })[] }
+  const rows = readRows<Row>(tx, 1, sql`
+    select t.theme, t.name, t.admins_only as "adminsOnly",
+      (select jsonb_agg(jsonb_build_object('number', v.number, 'by', v.author_id, 'at', ${isoTime('v.created_at')}, 'note', v.note, 'values', v."values") order by v.number) from theme_versions v where v.theme_id = t.id) as versions
+    from ${numberedThemes(wikiId)} t order by t.theme`)
+  for await (const { theme, name, adminsOnly, versions } of rows) yield { theme, name, adminsOnly, versions: versions.map(({ number, by, at, note, values }) => ({ number, by: personOrNone(by), at, note, values })) }
+}
+
 async function* readHistory(tx: Queries, wikiId: string, person: (id: string) => number, personOrNone: (id: string | null) => number | null, step: () => void): AsyncGenerator<ArchiveRevision> {
-  type Row = Omit<ArchiveRevision, 'by' | 'approvedBy' | 'content'> & { first: number; by: string; approvedBy: string | null; title: string; tags: string[]; document: PageDocument; license: License; hidden: boolean }
+  type Row = Omit<ArchiveRevision, 'by' | 'approvedBy' | 'content'> & { first: number; by: string; approvedBy: string | null; title: string; tags: string[]; theme: number | null; document: PageDocument; license: License; hidden: boolean }
   const rows = readRows<Row>(tx, TEXTS, sql`
     select r.page, r.number, r.kind, ${address('r')} as address, r.author_id as by, r.approved_by as "approvedBy", ${isoTime('r.created_at')} as at, r.summary,
       r.summary_hidden_at is not null as "summaryHidden", r.restored_from as "restoredFrom", r.deleted, r.first,
-      c.title, to_jsonb(c.tags) as tags, case when r.first = r.number then c.document end as document, c.license, c.hidden_at is not null as hidden
+      c.title, to_jsonb(c.tags) as tags, t.theme, case when r.first = r.number then c.document end as document, c.license, c.hidden_at is not null as hidden
     from (select r.*, p.page, min(r.number) over (partition by r.page_id, r.content_id) as first from revisions r join ${numbered(wikiId)} p on p.id = r.page_id where r.wiki_id = ${wikiId}) r
-    join page_contents c on c.id = r.content_id order by r.page, r.number`)
-  for await (const { first, by, approvedBy, title, tags, document, license, hidden, ...row } of rows) {
+    join page_contents c on c.id = r.content_id left join ${numberedThemes(wikiId)} t on t.id = c.theme_id order by r.page, r.number`)
+  for await (const { first, by, approvedBy, title, tags, theme, document, license, hidden, ...row } of rows) {
     const { page, number, kind, address, ...rest } = row
     yield {
       page, number, kind, address, by: person(by), approvedBy: personOrNone(approvedBy), ...rest,
-      content: first < number ? { sameAs: first } : { title, tags, document, license, hidden } satisfies ArchiveContent,
+      content: first < number ? { sameAs: first } : { title, tags, theme, document, license, hidden } satisfies ArchiveContent,
     }
     step()
   }

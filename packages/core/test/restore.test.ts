@@ -2,6 +2,7 @@ import { createWriteStream } from 'node:fs'
 import { copyFile, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { buffer } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 import { schema } from '@wikistead/db'
@@ -75,7 +76,7 @@ async function restore(path = good, input: { name?: string; address?: string } =
   return (await core.wikis.find(input.address ?? 'haven'))!.id
 }
 const rowsOf = async (table: string) => Number((await world.db.execute<{ count: string }>(sql.raw(`select count(*) from ${table}`)))[0]!.count)
-const TABLES = ['wikis', 'pages', 'page_contents', 'revisions', 'page_words', 'files', 'file_versions', 'categories', 'redirects', 'members']
+const TABLES = ['wikis', 'pages', 'page_contents', 'revisions', 'page_words', 'files', 'file_versions', 'categories', 'redirects', 'members', 'themes', 'theme_versions']
 const nothingLeft = async () => {
   for (const table of TABLES) expect(await rowsOf(table), table).toBe(0)
   expect(await world.db.$count(accounts, isNotNull(accounts.importedInto))).toBe(0)
@@ -96,13 +97,38 @@ describe('a restored wiki', () => {
     // Only people with a role and no work come after rex, who is in the log.
     const silent = people.pop()
     expect(json(second, 'people.json')).toEqual([...people, { person: people.length + 1, name: 'rex', role: 'owner' }, { ...silent, person: people.length + 2 }])
-    for (const name of ['pages.jsonl', 'history.jsonl', 'images.jsonl']) expect(lines(second, name), name).toEqual(lines(files, name))
+    for (const name of ['themes.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl']) expect(lines(second, name), name).toEqual(lines(files, name))
     const log = lines(second, 'log.jsonl')
     expect(log.slice(0, -1)).toEqual(lines(files, 'log.jsonl'))
     expect(log.at(-1)).toEqual({ at: world.context.now().toISOString(), action: 'restored', by: people.length + 1, target: null, page: null, details: { from: 'https://skerry.wikistead.example/', exported: json(files, 'wiki.json').exportedAt } })
     const others = [...files].filter(([name]) => name.startsWith('image') || name.startsWith('pages/')).filter(([name]) => !name.endsWith('.jsonl'))
     expect([...second.keys()].sort()).toEqual([...files.keys()].sort())
     for (const [name, data] of others) expect(second.get(name)!.equals(data), name).toBe(true)
+  })
+
+  test('has the usual look and menu if the archive is from before there were themes', async () => {
+    const old = fileURLToPath(new URL('./archives/version-1.zip', import.meta.url))
+    const before = await readZip(old)
+    // The clock of this computer can be behind the one that wrote it.
+    world.pass({ seconds: Math.max(0, (Date.parse(json(before, 'wiki.json').exportedAt) - world.context.now().getTime()) / 1000) })
+    const wikiId = await restore(old)
+    const { themes, categories } = await core.themes.list(rex, wikiId)
+    expect(themes).toMatchObject([{ name: 'Standard', values: {}, usedBy: { wiki: true, categories: [], pages: 0 } }])
+    expect(categories.every(({ theme }) => theme === null)).toBe(true)
+    expect((await core.menu.read(rex, wikiId)).usual).toBe(true)
+    const again = join(folder, 'from-old.zip')
+    await writeArchive(world.context, wikiId, again)
+    const after = await readZip(again)
+    expect(json(after, 'wiki.json')).toMatchObject({ format: 2, theme: 1, categoryThemes: {}, menu: null, categories: json(before, 'wiki.json').categories })
+    for (const name of ['pages.jsonl', 'images.jsonl']) expect(lines(after, name), name).toEqual(lines(before, name))
+    expect(lines(after, 'history.jsonl').map(({ content, ...rest }) => ({ ...rest, content: 'sameAs' in content ? content : { ...content, theme: undefined } }))).toEqual(lines(before, 'history.jsonl').map((line) => expect.objectContaining(line)))
+  })
+
+  test('has the theme of a category whose name means something in JavaScript', async () => {
+    const path = await pack((parts) => parts.set('wiki.json', Buffer.from(JSON.stringify({ ...json(files, 'wiki.json'), categoryThemes: { constructor: 3 } }))))
+    const wikiId = await restore(path)
+    const [row] = await world.db.select().from(schema.categories).where(eq(schema.categories.name, 'constructor'))
+    expect(row).toMatchObject({ overrides: {}, themeId: (await core.themes.list(rex, wikiId)).themes[2]!.id })
   })
 
   test('belongs only to the person who restored it', async () => {
@@ -133,8 +159,10 @@ describe('a restored wiki', () => {
       }
       const settle = (work: Promise<unknown>) => work.catch((error) => error.code)
       const pages = await all(async (after) => { const { pages, next } = await core.pages.list(actor, wikiId, { after }); return { items: pages.map(({ category, name, title }) => [category, name, title]), next } })
+      const { look, menu } = await core.wikis.open(actor, wikiId)
       return {
-        pages,
+        pages, menu, look: [look.name, look.paper],
+        crossing: await settle(core.pages.find(actor, wikiId, at('tale:crossing')).then((found) => (found.kind === 'page' ? found.page.look.name : found.kind))),
         deleted: (await core.pages.deleted(actor, wikiId)).map(({ category, name }) => [category, name]),
         files: (await all(async (after) => { const { files, next } = await core.files.list(actor, wikiId, { after }); return { items: files, next } })).map(({ name, description, width, bytes, pageUrl, url, can }) => [name, description, width, bytes, pageUrl === url, url.includes('sign='), can]),
         changes: (await all(async (before) => { const { changes, next } = await core.history.changes(actor, wikiId, { before }); return { items: changes, next } })).map((change) => JSON.stringify([change.kind, 'page' in change ? change.page && [change.page.category, change.page.name] : null, change.at, 'number' in change ? change.number : null])).sort(),

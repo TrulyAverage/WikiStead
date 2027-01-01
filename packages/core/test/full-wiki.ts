@@ -124,6 +124,27 @@ export async function buildFullWiki(world: World, address = 'skerry'): Promise<F
   await create(newcomer, 'waiting', 'WAITING-TEXT')
   await core.reports.send(zed, wikiId, { about: { page: moved }, text: 'REPORT-TEXT', ip: '10.77.1.1' })
 
+  // Four themes, one of them with two versions, and one that was removed after a page had used it.
+  next()
+  const night = await core.themes.add(ana, wikiId, { from: 'night', name: 'Night 🌙' })
+  next()
+  const harbour = await core.themes.add(ana, wikiId, { from: 'harbour', name: 'Harbour' })
+  next()
+  const clear = await core.themes.add(ana, wikiId, { from: 'clear', name: 'Clear' })
+  next()
+  const removed = await core.themes.add(ana, wikiId, { from: 'arcade', name: 'Arcade' })
+  await core.themes.change(ana, wikiId, clear, { adminsOnly: true })
+  next()
+  const [second] = await world.db.insert(schema.themeVersions).values({ themeId: harbour, number: 2, values: { ink: '#001122', menuPlace: 'left' }, note: 'Darker', authorId: zed.accountId, createdAt: world.context.now() }).returning()
+  await world.db.update(schema.themes).set({ versionId: second!.id }).where(eq(schema.themes.id, harbour))
+  await core.themes.choose(ana, wikiId, { category: null, theme: night })
+  await core.themes.choose(ana, wikiId, { category: 'guide', theme: harbour })
+  await core.themes.choose(ana, wikiId, { category: 'tale', theme: clear })
+  const themed = await create(ana, 'tale:crossing', 'In another look', { theme: removed })
+  await save(ana, themed, 1, 'In another look', { theme: harbour })
+  await core.themes.remove(ana, wikiId, removed)
+  await core.menu.save(ana, wikiId, [{ label: 'Home', to: 'home' }, { label: 'More', links: [{ label: 'Tour', to: 'tour' }, { label: 'Weather', to: 'https://weather.example.org/' }] }], 1)
+
   // An author who came from another wiki.
   const [imported] = await world.db.insert(schema.accounts).values({
     username: 'imported-1a2b3c4d', email: '', passwordHash: '', deletedAt: new Date(), importedInto: wikiId, importedName: 'Élodie', importedRole: 'admin',

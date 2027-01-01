@@ -48,24 +48,25 @@ async function pack(parts: Parts, options: { mode?: Record<string, number>; stor
 }
 
 const WIKI = {
-  format: 1, exportedAt: '2026-01-01T00:00:00.000Z', from: 'https://harbour.example.org/', name: 'Harbour', description: '',
+  format: 2, exportedAt: '2026-01-01T00:00:00.000Z', from: 'https://harbour.example.org/', name: 'Harbour', description: '',
   settings: {
     lettering: 'sturdy', license: 'cc-by-sa-4.0', joinPolicy: 'request', approvals: 3,
     permissions: { view: 'visitor', create: 'member', edit: 'member', rename: 'trusted', delete: 'moderator', upload: 'member', moderate: 'moderator', manage: 'admin' },
   },
-  categories: {},
+  categories: {}, categoryThemes: {}, theme: 1, menu: null,
 }
+const THEME = { theme: 1, name: 'Standard', adminsOnly: false, versions: [{ number: 1, by: null as number | null, at: '2025-01-01T10:00:00.000Z', note: '', values: {} as object }] as any[] }
 const text = (words: string, marks?: object[]) => ({ version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: words, ...(marks && { marks }) }] }] })
 const PAGE = { page: 1, address: 'start', oldAddresses: [] as string[], overrides: {}, deletedAt: null as string | null }
 const REVISION = {
   page: 1, number: 1, kind: 'create', address: 'start', by: 1, approvedBy: null as number | null, at: '2025-01-01T10:00:00.000Z', summary: '', summaryHidden: false, restoredFrom: null as number | null, deleted: false,
-  content: { title: 'Start', tags: [] as string[], document: text('Hello.') as object, license: 'cc-by-sa-4.0', hidden: false } as object,
+  content: { title: 'Start', tags: [] as string[], theme: null as number | null, document: text('Hello.') as object, license: 'cc-by-sa-4.0', hidden: false } as object,
 }
 const VERSION = { number: 1, kind: 'upload', by: 1, approvedBy: null, at: '2025-01-01T10:00:00.000Z', description: '', deleted: false, file: 'images/map.png' as string | object }
 const IMAGE = { image: 1, name: 'map.png', description: '', page: null as number | null, deletedAt: null as string | null, versions: [VERSION] as object[] }
 const ENTRY = { at: '2025-01-01T10:00:00.000Z', action: 'role', by: 1 as number | string | null, target: 1, page: null as number | string | null, details: { from: 'member', to: 'trusted' } as object }
 const base = (): Record<string, any> => structuredClone({
-  'wiki.json': WIKI, 'people.json': [{ person: 1, name: 'mara', role: 'owner' }], 'pages.jsonl': [PAGE], 'history.jsonl': [REVISION], 'images.jsonl': [IMAGE], 'log.jsonl': [ENTRY],
+  'wiki.json': WIKI, 'people.json': [{ person: 1, name: 'mara', role: 'owner' }], 'themes.jsonl': [THEME], 'pages.jsonl': [PAGE], 'history.jsonl': [REVISION], 'images.jsonl': [IMAGE], 'log.jsonl': [ENTRY],
   'images/map.png': 'not checked here',
 })
 
@@ -79,7 +80,7 @@ async function flaws(path: string, other: Partial<ArchiveLimits> = {}): Promise<
 
 const collect = async <Value>(values: AsyncIterable<Value>): Promise<Value[]> => { const all = []; for await (const value of values) all.push(value); return all }
 async function everything(archive: Archive) {
-  return { wiki: archive.wiki, people: archive.people, pages: await collect(archive.pages()), history: await collect(archive.history()), images: await collect(archive.images()), log: await collect(archive.log()) }
+  return { wiki: archive.wiki, people: archive.people, themes: await collect(archive.themes()), pages: await collect(archive.pages()), history: await collect(archive.history()), images: await collect(archive.images()), log: await collect(archive.log()) }
 }
 
 describe('reading what was written', () => {
@@ -87,7 +88,7 @@ describe('reading what was written', () => {
     const archive = await openArchive(good, limits)
     const read = await everything(archive)
     expect(read).toEqual({
-      wiki: json(files, 'wiki.json'), people: json(files, 'people.json'), pages: lines(files, 'pages.jsonl'), history: lines(files, 'history.jsonl'), images: lines(files, 'images.jsonl'), log: lines(files, 'log.jsonl'),
+      wiki: json(files, 'wiki.json'), people: json(files, 'people.json'), themes: lines(files, 'themes.jsonl'), pages: lines(files, 'pages.jsonl'), history: lines(files, 'history.jsonl'), images: lines(files, 'images.jsonl'), log: lines(files, 'log.jsonl'),
     })
     const stored = [...files].filter(([name]) => /^image(s|-versions)\//.test(name))
     expect(archive.totals).toEqual({ pages: read.pages.length, revisions: read.history.length, images: stored.length, bytes: stored.reduce((sum, [, data]) => sum + data.length, 0),
@@ -116,7 +117,7 @@ describe('reading what was written', () => {
         'pages.jsonl': pages.map(({ address, revisions }, index) => ({ page: index + 1, address, oldAddresses: [], overrides: {}, deletedAt: revisions.at(-1)!.deleted ? revisions.at(-1)!.at : null })),
         'history.jsonl': pages.flatMap(({ address, revisions }, index) => revisions.map(({ title, tags, words, summary, at, same, deleted, hidden, by }, place) => ({
           page: index + 1, number: place + 1, kind: place ? 'edit' : 'create', address, by, approvedBy: null, at, summary, summaryHidden: false, restoredFrom: null, deleted,
-          content: same && place ? { sameAs: 1 } : { title, tags, document: text(words), license: 'cc0-1.0', hidden },
+          content: same && place ? { sameAs: 1 } : { title, tags, theme: null, document: text(words), license: 'cc0-1.0', hidden },
         }))),
       }
       const archive = await openArchive(await pack(parts), limits)
@@ -172,6 +173,20 @@ describe('an archive with a mistake', () => {
     ['a tag is not possible', () => change('history.jsonl', (history) => { history[0].content.tags = ['<b>'] }), /^history.jsonl, line 1, tags: /],
     ['a summary has two lines', () => change('history.jsonl', (history) => { history[0].summary = 'a\nb' }), /^history.jsonl, line 1, summary: /],
     ['the data of an image is missing', () => { const { 'images/map.png': _, ...rest } = base(); return rest }, 'images.jsonl, line 1, file: images/map.png is not in the archive.'],
+    ['there is no theme', () => ({ ...base(), 'themes.jsonl': '' }), 'wiki.json, theme: There is no theme 1.'],
+    ['the file with the themes is missing', () => { const { 'themes.jsonl': _, ...rest } = base(); return rest }, 'themes.jsonl is missing.'],
+    ['a theme has an unknown setting', () => change('themes.jsonl', (themes) => { themes[0].versions[0].values = { '} body': 1 } }), /^themes.jsonl, line 1, values: There is no setting/],
+    ['a theme has a value that is not possible', () => change('themes.jsonl', (themes) => { themes[0].versions[0].values = { ink: 'red;}' } }), /^themes.jsonl, line 1, values: /],
+    ['a theme has no versions', () => change('themes.jsonl', (themes) => { themes[0].versions = [] }), /^themes.jsonl, line 1, versions: /],
+    ['the versions of a theme are not counted up', () => change('themes.jsonl', (themes) => { themes[0].versions[0].number = 2 }), /^themes.jsonl, line 1, number: /],
+    ['a theme is by nobody in the archive', () => change('themes.jsonl', (themes) => { themes[0].versions[0].by = 9 }), 'themes.jsonl, line 1, by: There is no person 9.'],
+    ['two themes share a name', () => change('themes.jsonl', (themes) => { themes.push({ ...THEME, theme: 2, name: 'STANDARD' }) }), 'themes.jsonl, line 2, name: Another theme already has this name.'],
+    ['the wiki has an unknown theme', () => change('wiki.json', (wiki) => { wiki.theme = 2 }), 'wiki.json, theme: There is no theme 2.'],
+    ['a category has an unknown theme', () => change('wiki.json', (wiki) => { wiki.categoryThemes = { guide: 2 } }), 'wiki.json, categoryThemes: There is no theme 2.'],
+    ['a category with a theme has a name it cannot have', () => change('wiki.json', (wiki) => { wiki.categoryThemes = { 'A B:': 1 } }), /^wiki.json, categoryThemes: /],
+    ['a page has an unknown theme', () => change('history.jsonl', (history) => { history[0].content.theme = 2 }), 'history.jsonl, line 1, theme: There is no theme 2.'],
+    ['the menu runs a script', () => change('wiki.json', (wiki) => { wiki.menu = [{ label: 'x', to: 'javascript:alert(1)' }] }), /^wiki.json, menu: "x" needs /],
+    ['the menu is no list', () => change('wiki.json', (wiki) => { wiki.menu = 'x' }), 'wiki.json, menu: This is not a menu.'],
     ['two images share their data', () => change('images.jsonl', (images) => { images.push({ ...IMAGE, image: 2, name: 'other.png' }) }), /^images.jsonl, line 2, file: /],
     ['an image is somewhere else', () => change('images.jsonl', (images) => { images[0].versions[0].file = 'wiki.json' }), /^images.jsonl, line 1, file: /],
     ['two images share a name', () => ({ ...change('images.jsonl', (images) => { images.push({ ...IMAGE, image: 2, versions: [{ ...VERSION, file: 'images/b.png' }] }) }), 'images/b.png': 'x' }), /^images.jsonl, line 2, name: /],
@@ -202,7 +217,7 @@ describe('an archive with a mistake', () => {
   })
 
   test('is refused if it comes from a later version', async () => {
-    expect(await flaws(await pack({ 'wiki.json': { format: 2, everything: 'else' } }))).toEqual(['archive-newer'])
+    expect(await flaws(await pack({ 'wiki.json': { format: 3, everything: 'else' } }))).toEqual(['archive-newer'])
   })
 })
 
@@ -234,8 +249,14 @@ describe('an archive made to do harm', () => {
   })
 
   test.each([
-    ['too many people', { people: 0 }], ['a large image', { image: 5 }], ['many images', { images: 5 }], ['many entries', { entries: 3 }], ['many pages', { pages: 0 }], ['many versions', { revisions: 0 }], ['many versions of images', { imageVersions: 0 }], ['many entries in the log', { log: 0 }],
+    ['too many people', { people: 0 }], ['a large image', { image: 5 }], ['many images', { images: 5 }], ['many entries', { entries: 3 }], ['many pages', { pages: 0 }], ['many versions', { revisions: 0 }], ['many versions of themes', { themeVersions: 0 }], ['many versions of images', { imageVersions: 0 }], ['many entries in the log', { log: 0 }],
   ])('cannot have %s', async (_, other) => expect(await flaws(await pack(base()), other)).toEqual(['archive-too-large']))
+
+  test('cannot have more themes than a wiki can', async () => {
+    const themes = (count: number) => Array.from({ length: count }, (_, index) => ({ ...THEME, theme: index + 1, name: `Theme ${index}` }))
+    expect(await flaws(await pack({ ...base(), 'themes.jsonl': themes(50) }))).toEqual([])
+    expect(await flaws(await pack({ ...base(), 'themes.jsonl': themes(51) }))).toEqual(['archive-too-large'])
+  })
 
   test('cannot have a million old addresses, on one page or on many', async () => {
     const addresses = (from: number, count: number) => Array.from({ length: count }, (_, index) => `a${(from + index).toString(36)}`)

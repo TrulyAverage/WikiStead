@@ -10,15 +10,18 @@ import { imageName } from '../content.ts'
 import { copyPath, discardFiles } from '../file-removal.ts'
 import { type CleanImage, keepImage } from '../images.ts'
 import { parsePageName } from '../page-names.ts'
+import type { Overrides } from '../permissions.ts'
 import { Problem } from '../problem.ts'
 import { requireSpace } from '../room.ts'
 import { fillWords } from '../search.ts'
+import { addFirstTheme } from '../themes.ts'
 import type { Job, Outcome } from '../transfer-jobs.ts'
 import { flawed, MOST_FLAWS } from './flaws.ts'
 import type { ArchiveImage, ArchivePage } from './format.ts'
 import { type Archive, limitsOf, openArchive } from './read.ts'
+import { get } from './values.ts'
 
-const { accounts, categories, fileRemovals, files, fileVersions, moderationLog, pageContents, pages, redirects, revisions, wikis } = schema
+const { accounts, categories, fileRemovals, files, fileVersions, moderationLog, pageContents, pages, redirects, revisions, themes, themeVersions, wikis } = schema
 
 /** How much goes into the database at once. */
 const ROWS = 500
@@ -43,21 +46,22 @@ export async function runRestore(job: Job): Promise<Outcome> {
     const step = (steps: number) => { count.done += steps; job.progress(count.done, count.total) }
     step(0)
     const people = await writePeople(job, wikiId, archive)
-    const pageIds = await writePages(job, wikiId, archive, people, step)
+    const themeIds = await writeThemes(job, wikiId, archive, people)
+    const pageIds = await writePages(job, wikiId, archive, people, themeIds, step)
     await writeImages(job, wikiId, archive, people, pageIds, step)
     await writeLogEntries(job, wikiId, archive, people, pageIds)
     await fillWords(context, wikiId)
   } finally {
     await archive.close()
   }
-  const { name, description, settings, from, exportedAt } = archive.wiki
+  const { name, description, settings, menu, from, exportedAt } = archive.wiki
   return {
     change: {},
     async settle(tx) {
       const [person] = row.accountId ? await tx.select({ isOperator: accounts.isOperator }).from(accounts).where(eq(accounts.id, row.accountId)) : []
       const { license, ...rest } = settings
       const [wiki] = await tx.update(wikis).set({
-        ...rest, name: sql`coalesce(nullif(${wikis.name}, ''), ${name})`, description, contentLicense: license, status: context.approveWikis && !person?.isOperator ? 'pending' : 'active', restoredAt: context.now(),
+        ...rest, menu, name: sql`coalesce(nullif(${wikis.name}, ''), ${name})`, description, contentLicense: license, status: context.approveWikis && !person?.isOperator ? 'pending' : 'active', restoredAt: context.now(),
       }).where(eq(wikis.id, wikiId)).returning({ name: wikis.name })
       await writeLog(tx, { wikiId, actor: person ? { accountId: row.accountId! } : null, action: 'restored', details: { from, exported: exportedAt }, at: context.now() })
       return { name: wiki!.name }
@@ -72,6 +76,8 @@ async function empty({ context }: Job, tx: Queries, wikiId: string): Promise<voi
   await tx.delete(files).where(eq(files.wikiId, wikiId))
   await tx.delete(pages).where(eq(pages.wikiId, wikiId))
   await tx.delete(categories).where(eq(categories.wikiId, wikiId))
+  // Those of a new wiki, or those of an earlier attempt, whose authors are removed next.
+  await tx.delete(themes).where(eq(themes.wikiId, wikiId))
   await tx.delete(accounts).where(eq(accounts.importedInto, wikiId))
 }
 
@@ -96,8 +102,30 @@ async function writePeople({ context, guarded }: Job, wikiId: string, { people }
 const dateOf = (time: string | null) => (time === null ? null : new Date(time))
 const atOf = (people: string[], number: number | null) => (number === null ? null : people[number - 1]!)
 
-async function writePages({ context, guarded }: Job, wikiId: string, archive: Archive, people: string[], step: (steps: number) => void): Promise<string[]> {
-  const rules = Object.entries(archive.wiki.categories).map(([name, overrides]) => ({ wikiId, name, overrides }))
+/** Adds the themes and returns their ids. An archive from before there were themes gets the one every wiki starts with. */
+async function writeThemes({ context, guarded }: Job, wikiId: string, archive: Archive, people: string[]): Promise<string[]> {
+  const ids: string[] = []
+  const newId = createIds()
+  for await (const { name, adminsOnly, versions } of archive.themes()) {
+    const id = newId()
+    const rows = versions.map(({ number, by, at, note, values }) => ({ id: newId(), themeId: id, number, values, note, authorId: atOf(people, by), createdAt: new Date(at) }))
+    await guarded(async (tx) => {
+      await tx.insert(themes).values({ id, wikiId, name, adminsOnly, versionId: rows.at(-1)!.id, createdAt: rows[0]!.createdAt })
+      for (let start = 0; start < rows.length; start += ROWS) await tx.insert(themeVersions).values(rows.slice(start, start + ROWS))
+    })
+    ids.push(id)
+  }
+  const { theme } = archive.wiki
+  await guarded(async (tx) => {
+    if (theme === null) await addFirstTheme(context, tx, wikiId)
+    else await tx.update(wikis).set({ themeId: atOf(ids, theme) }).where(eq(wikis.id, wikiId))
+  })
+  return ids
+}
+
+async function writePages({ context, guarded }: Job, wikiId: string, archive: Archive, people: string[], themeIds: string[], step: (steps: number) => void): Promise<string[]> {
+  const { categories: overrides, categoryThemes } = archive.wiki
+  const rules = [...new Set([...Object.keys(overrides), ...Object.keys(categoryThemes)])].map((name) => ({ wikiId, name, overrides: (get(overrides, name) ?? {}) as Overrides, themeId: atOf(themeIds, (get(categoryThemes, name) ?? null) as number | null) }))
   for (let start = 0; start < rules.length; start += ROWS) await guarded((tx) => tx.insert(categories).values(rules.slice(start, start + ROWS)))
 
   const ids: string[] = []
@@ -137,8 +165,8 @@ async function writePages({ context, guarded }: Job, wikiId: string, archive: Ar
     // Made from the number, because a list of them all could fill the memory.
     const contentId = contentIdOf(values!.id!, 'sameAs' in content ? content.sameAs : number)
     if (!('sameAs' in content)) {
-      const { title, tags, document, license, hidden } = content
-      batch.contents.push({ id: contentId, pageId: values!.id!, title, tags, document, license, hiddenAt: hidden ? context.now() : null })
+      const { title, tags, theme, document, license, hidden } = content
+      batch.contents.push({ id: contentId, pageId: values!.id!, title, tags, themeId: atOf(themeIds, theme), document, license, hiddenAt: hidden ? context.now() : null })
       batch.text += JSON.stringify(document).length
     }
     Object.assign(values!, { contentId, revision: number, changedAt: at })

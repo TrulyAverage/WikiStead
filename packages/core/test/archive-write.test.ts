@@ -6,6 +6,7 @@ import { buffer } from 'node:stream/consumers'
 import { schema } from '@wikistead/db'
 import { coreRegistry } from '@wikistead/document'
 import { parseMarkup } from '@wikistead/markup'
+import { checkTheme, STARTERS } from '@wikistead/theme'
 import { eq, sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { writeArchive } from '../src/archive/write.ts'
@@ -43,10 +44,25 @@ describe('an archive', () => {
   test('has the settings of the wiki', async () => {
     const settings = await world.core.wikis.settings(wiki.ana, wiki.wikiId)
     expect(json(files, 'wiki.json')).toEqual({
-      format: 1, exportedAt: world.context.now().toISOString(), from: 'https://skerry.wikistead.example/', name: 'Skerry ⚓', description: 'Rocks & birds',
+      format: 2, exportedAt: world.context.now().toISOString(), from: 'https://skerry.wikistead.example/', name: 'Skerry ⚓', description: 'Rocks & birds',
       settings: { lettering: settings.lettering, license: 'cc-by-4.0', joinPolicy: settings.joinPolicy, approvals: 3, permissions: settings.permissions },
       categories: { staff: { view: 'moderator' }, guide: { edit: 'trusted' } },
+      categoryThemes: { guide: 3, tale: 4 }, theme: 2,
+      menu: [{ label: 'Home', to: 'home' }, { label: 'More', links: [{ label: 'Tour', to: 'tour' }, { label: 'Weather', to: 'https://weather.example.org/' }] }],
     })
+  })
+
+  test('has every theme with its versions', async () => {
+    const themes = lines(files, 'themes.jsonl')
+    expect(themes.map(({ theme, name, adminsOnly, versions }) => [theme, name, adminsOnly, versions.map(({ number, note, by }: any) => [number, note, nameOf(by)])])).toEqual([
+      [1, 'Standard', false, [[1, '', null]]], [2, 'Night 🌙', false, [[1, '', 'ana']]], [3, 'Harbour', false, [[1, '', 'ana'], [2, 'Darker', 'zed']]], [4, 'Clear', true, [[1, '', 'ana']]],
+    ])
+    expect(themes.map(({ versions }) => versions[0].values)).toEqual([{}, ...[STARTERS.night, STARTERS.harbour, STARTERS.clear].map(({ values }) => (checkTheme(values) as { values: object }).values)])
+    expect(themes[2].versions[1].values).toEqual({ ink: '#001122', menuPlace: 'left' })
+    const pages = lines(files, 'pages.jsonl')
+    const own = lines(files, 'history.jsonl').filter(({ page }) => pages[page - 1].address === 'tale:crossing')
+    // The first one had a theme that is gone.
+    expect(own.map(({ content }) => content.theme)).toEqual([null, 3])
   })
 
   test('has every page', async () => {
@@ -71,7 +87,8 @@ describe('an archive', () => {
         content = contents.get(`${page} ${sameAs}`)
       }
       contents.set(`${page} ${rest.number}`, content)
-      return { ...rest, ...content, document: JSON.stringify(content.document), page: pages.get(page), by: nameOf(by), approvedBy: nameOf(approvedBy) }
+      const { theme: _, ...words } = content
+      return { ...rest, ...words, document: JSON.stringify(content.document), page: pages.get(page), by: nameOf(by), approvedBy: nameOf(approvedBy) }
     })
     const rows = await world.db.execute<any>(sql`select ${ADDRESS('p')} || ' ' || coalesce(${iso('p.deleted_at')}, 'null') page, r.number, r.kind, ${ADDRESS('r')} address, ${WHO('r.author_id')} by,
       ${WHO('r.approved_by')} "approvedBy", ${iso('r.created_at')} at, r.summary, r.summary_hidden_at is not null "summaryHidden", r.restored_from "restoredFrom", r.deleted,

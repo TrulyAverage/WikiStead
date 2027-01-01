@@ -7,7 +7,7 @@ import { describe } from './problem.ts'
 import { discardExports } from './transfers.ts'
 import { discardChanges } from './waiting.ts'
 
-const { files, waitingChanges, wikis } = schema
+const { files, themes, waitingChanges, wikis } = schema
 
 /** How long a deleted wiki can still be brought back. */
 export const DELETED_FOR = 14 * DAY
@@ -23,6 +23,8 @@ export async function removeWiki(context: TransferContext, tx: Queries, wikiId: 
   await discardChanges(context, tx, eq(waitingChanges.wikiId, wikiId))
   // What is known about a failed restore stays, so that the person can read what went wrong.
   await discardExports(context, tx, wikiId)
+  // Before the authors from an archive, who go with the wiki.
+  await tx.delete(themes).where(eq(themes.wikiId, wikiId))
   await tx.delete(wikis).where(eq(wikis.id, wikiId))
   return wiki
 }

@@ -1,12 +1,14 @@
 import type { PageDocument } from '@wikistead/document'
+import type { ThemeValues } from '@wikistead/theme'
 import type { FileEventKind } from '../files.ts'
 import type { LogAction } from '../log-actions.ts'
+import type { MenuEntry } from '../menu.ts'
 import type { JoinPolicy, MemberRole, Overrides, Permissions } from '../permissions.ts'
 import type { RevisionKind } from '../revise.ts'
 import type { Lettering, License } from '../wikis.ts'
 
 /** The version of the format. It goes up when older installations could misunderstand an archive. */
-export const FORMAT = 1
+export const FORMAT = 2
 
 /** `wiki.json` */
 export interface ArchiveWiki {
@@ -18,6 +20,28 @@ export interface ArchiveWiki {
   description: string
   settings: { lettering: Lettering; license: License; joinPolicy: JoinPolicy; approvals: number; permissions: Permissions }
   categories: Record<string, Overrides>
+  /** The themes of categories that have one of their own. */
+  categoryThemes: Record<string, number>
+  /** The theme of the whole wiki. Null for an archive from before there were themes. */
+  theme: number | null
+  /** Null for the menu every wiki starts with. */
+  menu: MenuEntry[] | null
+}
+
+export interface ArchiveThemeVersion {
+  number: number
+  by: number | null
+  at: string
+  note: string
+  values: ThemeValues
+}
+
+/** A line of `themes.jsonl`. The last version is the one in use. */
+export interface ArchiveTheme {
+  theme: number
+  name: string
+  adminsOnly: boolean
+  versions: ArchiveThemeVersion[]
 }
 
 /** An entry of `people.json`. Without a name, the account was deleted. */
@@ -39,6 +63,7 @@ export interface ArchivePage {
 export interface ArchiveContent {
   title: string
   tags: string[]
+  theme: number | null
   document: PageDocument
   license: License
   hidden: boolean

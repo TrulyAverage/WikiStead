@@ -2,7 +2,7 @@
 
 An archive is a ZIP file with everything that belongs to a wiki: its settings, every version of its pages and images, and its log. WikiStead writes one when an owner exports a wiki and can restore a wiki from it. This page is for people who want to read or write archives with tools of their own.
 
-This is version 1 of the format. The version goes up when an older installation could misunderstand an archive. New fields can appear without that, so a tool should skip what it does not know.
+This is version 2 of the format. Version 1 had no themes and no menu, and WikiStead can still restore it. The version goes up when an older installation could misunderstand an archive. New fields can appear without that, so a tool should skip what it does not know.
 
 ## Files
 
@@ -11,6 +11,7 @@ This is version 1 of the format. The version goes up when an older installation 
 | `README.txt` | What the archive is, for whoever opens it |
 | `wiki.json` | Name, settings and rules of categories |
 | `people.json` | Everyone who is named in the other files |
+| `themes.jsonl` | Every theme with its versions |
 | `pages.jsonl` | Every page, including deleted ones |
 | `history.jsonl` | Every version of every page |
 | `images.jsonl` | Every image with its versions |
@@ -21,7 +22,7 @@ This is version 1 of the format. The version goes up when an older installation 
 
 A `.json` file is one JSON value. A `.jsonl` file has one JSON value on each line. All text is UTF-8. Times are in UTC, like `2027-01-31T09:30:00.000Z`.
 
-People, pages and images have numbers that count up from 1. They mean something only inside one archive.
+People, themes, pages and images have numbers that count up from 1. They mean something only inside one archive.
 
 The files in `pages/` are for people to read. A restore ignores them, so a change in them has no effect. Their names can differ from the address of the page, because some addresses are not allowed as file names.
 
@@ -29,7 +30,7 @@ The files in `pages/` are for people to read. A restore ignores them, so a chang
 
 ```json wiki.json
 {
-  "format": 1,
+  "format": 2,
   "exportedAt": "2027-01-31T09:30:00.000Z",
   "from": "https://harbour.example.org/",
   "name": "Harbour",
@@ -41,7 +42,10 @@ The files in `pages/` are for people to read. A restore ignores them, so a chang
     "approvals": 3,
     "permissions": { "view": "visitor", "create": "member", "edit": "member", "rename": "trusted", "delete": "moderator", "upload": "member", "moderate": "moderator", "manage": "admin" }
   },
-  "categories": { "staff": { "view": "moderator" } }
+  "categories": { "staff": { "view": "moderator" } },
+  "categoryThemes": { "tale": 2 },
+  "theme": 1,
+  "menu": [{ "label": "First steps", "to": "guide:first-steps" }, { "label": "More", "links": [{ "label": "Recent changes", "to": "/-/changes" }] }]
 }
 ```
 
@@ -51,6 +55,8 @@ The files in `pages/` are for people to read. A restore ignores them, so a chang
 - `approvals` is how many changes by a new member a moderator has to approve.
 - `permissions` names the lowest role that may do each thing: `visitor`, `user` (signed in), `member`, `trusted`, `moderator`, `admin` or `owner`.
 - `categories` has the permissions that differ in a category. Everything except `moderate` and `manage` can differ.
+- `theme` is the number of the theme of the whole wiki, and `categoryThemes` has those of categories that differ.
+- `menu` is null for the menu every wiki starts with. An entry is a link with `to`, or a group with `links`. A menu has at most 60 links. `to` is the address of a page, a path that starts with `/-/`, or an address that starts with `https://`.
 
 ## people.json
 
@@ -59,6 +65,22 @@ The files in `pages/` are for people to read. A restore ignores them, so a chang
 ```
 
 The list has everyone who changed something, and everyone with a role above member. `name` is null if the account was deleted. `role` is null if the person is not a member.
+
+## themes.jsonl
+
+```json themes.jsonl
+{
+  "theme": 1, "name": "Standard", "adminsOnly": false,
+  "versions": [{ "number": 1, "by": null, "at": "2027-01-02T09:00:00.000Z", "note": "", "values": { "ink": "#14283c", "menuPlace": "left" } }]
+}
+```
+
+In the archive, this is a single line.
+
+- There is at least one theme and at most 50. Their names differ in more than upper and lower case.
+- `adminsOnly` says whether only admins can choose the theme for a page.
+- The last version is the one in use. `by` is null for a theme that came with the wiki.
+- `values` has the settings that differ from the look without a theme. They are listed in [settings.ts](../packages/theme/src/settings.ts).
 
 ## pages.jsonl
 
@@ -77,7 +99,7 @@ The list has everyone who changed something, and everyone with a role above memb
   "page": 1, "number": 1, "kind": "create", "address": "start", "by": 1, "approvedBy": null, "at": "2027-01-02T10:00:00.000Z",
   "summary": "First words", "summaryHidden": false, "restoredFrom": null, "deleted": false,
   "content": {
-    "title": "First steps", "tags": ["help"], "license": "cc-by-sa-4.0", "hidden": false,
+    "title": "First steps", "tags": ["help"], "theme": null, "license": "cc-by-sa-4.0", "hidden": false,
     "document": { "version": 1, "children": [{ "type": "paragraph", "children": [{ "type": "text", "text": "Welcome." }] }] }
   }
 }
@@ -92,6 +114,7 @@ In the archive, this is a single line.
 - `restoredFrom` is the number of the version that was brought back.
 - `deleted` says whether the page is deleted from this version on.
 - `content` is either the page as it was, or `{ "sameAs": 3 }` if it says the same as version 3 of this page.
+- `theme` is the number of the theme this page has of its own, or null. It is also null if that theme was removed.
 - `hidden` and `summaryHidden` mark what a moderator has hidden from readers.
 - `document` is the page in the form in which WikiStead stores it.
 

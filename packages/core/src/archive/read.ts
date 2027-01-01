@@ -3,10 +3,13 @@ import { checkContent, checkSummary, imageName } from '../content.ts'
 import { formatPageName, parseCategory, parsePageName } from '../page-names.ts'
 import { checkOverrides, checkPermissions, type MemberRole, type Overrides } from '../permissions.ts'
 import { Problem } from '../problem.ts'
+import { checkMenu } from '../menu.ts'
+import { MOST_THEME_NAME, MOST_THEMES } from '../themes.ts'
 import type { PageDocument } from '@wikistead/document'
+import { checkTheme } from '@wikistead/theme'
 import { LETTERINGS, LICENSES, MOST_APPROVALS } from '../wikis.ts'
 import { check, explain, Flaw, flawed, MOST_FLAWS, Oversize } from './flaws.ts'
-import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveWiki, FORMAT } from './format.ts'
+import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveWiki, FORMAT } from './format.ts'
 import { TooLong, unzip } from './unzip.ts'
 import { type Fields, get, isFields, orNull, readAction, readChoice, readCount, readDetails, readFields, readFlag, readLine, readText, readTime } from './values.ts'
 
@@ -20,6 +23,7 @@ export interface ArchiveLimits {
   /** Addresses that pages had before, all together. */
   addresses: number
   revisions: number
+  themeVersions: number
   imageVersions: number
   /** Entries of the wiki's log. */
   log: number
@@ -30,7 +34,7 @@ export interface ArchiveLimits {
 }
 
 export const limitsOf = ({ wikiStorage, now }: Pick<Context, 'wikiStorage' | 'now'>): ArchiveLimits => ({
-  entries: 500_000, text: 8e9, line: 12_000_000, people: 100_000, pages: 500_000, addresses: 500_000, revisions: 5_000_000, imageVersions: 1_000_000, log: 2_000_000, images: wikiStorage, now,
+  entries: 500_000, text: 8e9, line: 12_000_000, people: 100_000, pages: 500_000, addresses: 500_000, revisions: 5_000_000, themeVersions: 100_000, imageVersions: 1_000_000, log: 2_000_000, images: wikiStorage, now,
   // The limit for uploads would be wrong here. Cleaning can make an image larger, and it is the clean one that is stored.
   image: 200_000_000,
 })
@@ -41,6 +45,7 @@ export interface Archive {
   people: ArchivePerson[]
   /** `images` and `bytes` are about stored data. Versions that share it count once. `text` is the size of everything else. */
   totals: { pages: number; revisions: number; images: number; bytes: number; text: number }
+  themes(): AsyncGenerator<ArchiveTheme>
   pages(): AsyncGenerator<ArchivePage>
   history(): AsyncGenerator<ArchiveRevision>
   images(): AsyncGenerator<ArchiveImage>
@@ -49,7 +54,7 @@ export interface Archive {
   close(): Promise<void>
 }
 
-const TEXTS = ['wiki.json', 'people.json', 'pages.jsonl', 'history.jsonl', 'images.jsonl', 'log.jsonl']
+const TEXTS = ['wiki.json', 'people.json', 'themes.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl', 'log.jsonl']
 const IMAGE_FILE = /^image(s|-versions)\/[^/]{1,300}$/
 const ROLES: MemberRole[] = ['member', 'trusted', 'moderator', 'admin', 'owner']
 const REVISION_KINDS = ['create', 'edit', 'restore', 'rename', 'delete', 'undelete', 'revert'] as const
@@ -98,8 +103,10 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
 
   async function readEverything(): Promise<Archive> {
     const wiki = await readWhole('wiki.json', (value) => readWiki(readFields(value), now))
-    for (const name of TEXTS) if (!zip.has(name)) throw new Flaw(`${name} is missing.`)
-    const text = TEXTS.reduce((sum, name) => sum + zip.size(name), 0)
+    const hasThemes = wiki.theme !== null
+    const texts = hasThemes ? TEXTS : TEXTS.filter((name) => name !== 'themes.jsonl')
+    for (const name of texts) if (!zip.has(name)) throw new Flaw(`${name} is missing.`)
+    const text = texts.reduce((sum, name) => sum + zip.size(name), 0)
     if (text > limits.text) throw new Oversize(`The archive has more text than can be restored. The limit is ${size(limits.text)}.`)
     const people = await readWhole('people.json', (value) => {
       if (!Array.isArray(value)) throw new Flaw('This is not a list.')
@@ -122,6 +129,16 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
       if (person > people.length) throw new Flaw(`There is no person ${person}.`, name)
       return person
     }
+    let themeCount = 0
+    const themeOf = (fields: Fields, name: string, part = name): number => {
+      const theme = check(part, () => readCount(fields, name))
+      if (theme > themeCount) throw new Flaw(`There is no theme ${theme}.`, part)
+      return theme
+    }
+    async function* themes(): AsyncGenerator<ArchiveTheme> {
+      if (hasThemes) yield* read('themes.jsonl', (fields, index) => readTheme(fields, index, now, someone))
+    }
+
     /** Where each page is in the end. Filled by the first look at the pages. */
     const places: { address: string; deleted: boolean }[] = []
     const pageOf = (fields: Fields, name: string): number => {
@@ -160,7 +177,7 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
         }
         const expected: number = (last?.number ?? 0) + 1
         if (readCount(fields, 'number') !== expected) throw new Flaw(`This page has no version ${expected}.`)
-        const revision = readRevision(fields, now, someone, own)
+        const revision = readRevision(fields, now, someone, hasThemes ? themeOf : null, own)
         if (!('sameAs' in revision.content)) own.add(revision.number)
         last = revision
         return revision
@@ -181,6 +198,24 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     })
 
     // From here on, everything is looked at once before anyone gets it.
+    const themeNames = new Set<string>()
+    const sameNames: string[] = []
+    let themeVersions = 0
+    for await (const { theme, name, versions } of themes()) {
+      atMost('themes', themeCount = theme, MOST_THEMES)
+      atMost('versions of themes', themeVersions += versions.length, limits.themeVersions)
+      if (themeNames.has(name.toLowerCase())) sameNames.push(`themes.jsonl, line ${theme}, name: Another theme already has this name.`)
+      themeNames.add(name.toLowerCase())
+    }
+    if (sameNames.length > 0) throw flawed(sameNames.slice(0, MOST_FLAWS))
+    if (hasThemes) {
+      await readWhole('wiki.json', (value) => {
+        const fields = readFields(value)
+        themeOf(fields, 'theme')
+        for (const name of Object.keys(wiki.categoryThemes)) themeOf(wiki.categoryThemes, name, 'categoryThemes')
+      })
+    }
+
     const live = new Set<string>()
     const old = new Set<string>()
     const taken: string[] = []
@@ -236,7 +271,7 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     let entries = 0
     for await (const _ of log()) atMost('entries in its log', ++entries, limits.log)
 
-    return { wiki, people, totals, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
+    return { wiki, people, totals, themes, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
   }
 
   try {
@@ -279,6 +314,13 @@ function readWiki(fields: Fields, now: Date): ArchiveWiki {
     if (parseCategory(name) !== name) throw new Flaw(`"${name.slice(0, 100)}" cannot be a category.`, 'categories')
     categories[name] = check('categories', () => checkOverrides(overrides))
   }
+  const categoryThemes: Record<string, number> = {}
+  // Archives of version 1 are from before there were themes and menus.
+  const isOld = format === 1
+  for (const [name, theme] of isOld ? [] : Object.entries(readFields(get(fields, 'categoryThemes'), 'categoryThemes'))) {
+    if (name === '' || parseCategory(name) !== name) throw new Flaw(`"${name.slice(0, 100)}" cannot be a category.`, 'categoryThemes')
+    categoryThemes[name] = theme as number
+  }
   return {
     format: FORMAT, exportedAt: readTime(fields, 'exportedAt', now), from: readLine(fields, 'from', { min: 0, max: 300 }),
     name: readLine(fields, 'name', { min: 1, max: 80 }), description: readLine(fields, 'description', { min: 0, max: 300 }),
@@ -286,7 +328,33 @@ function readWiki(fields: Fields, now: Date): ArchiveWiki {
       lettering: readChoice(settings, 'lettering', LETTERINGS), license: readChoice(settings, 'license', LICENSES), joinPolicy: readChoice(settings, 'joinPolicy', ['automatic', 'request', 'invitation']),
       approvals: Number(approvals), permissions: check('permissions', () => checkPermissions(get(settings, 'permissions'))),
     },
-    categories,
+    categories, categoryThemes, theme: isOld ? null : readCount(fields, 'theme'), menu: isOld ? null : orNull(fields, 'menu', () => readMenu(get(fields, 'menu'))),
+  }
+}
+
+function readMenu(value: unknown): ArchiveWiki['menu'] {
+  try {
+    return checkMenu(value)
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error
+    // What is wrong with the form of a menu is said in words about a screen.
+    throw new Flaw(error.field === 'menu' && !/at most/.test(error.message) ? 'This is not a menu.' : error.message, 'menu')
+  }
+}
+
+function readTheme(fields: Fields, index: number, now: Date, someone: Someone): ArchiveTheme {
+  if (readCount(fields, 'theme') !== index + 1) throw new Flaw(`This has to be ${index + 1}.`, 'theme')
+  const list = get(fields, 'versions')
+  if (!Array.isArray(list) || list.length === 0) throw new Flaw('There has to be at least one.', 'versions')
+  return {
+    theme: index + 1, name: readLine(fields, 'name', { min: 1, max: MOST_THEME_NAME }), adminsOnly: readFlag(fields, 'adminsOnly'),
+    versions: list.map((value, place) => {
+      const version = readFields(value, 'versions')
+      if (readCount(version, 'number') !== place + 1) throw new Flaw(`This has to be ${place + 1}.`, 'number')
+      const values = checkTheme(get(version, 'values'))
+      if (!values.ok) throw new Flaw(values.problems[0]!.message, 'values')
+      return { number: place + 1, by: orNull(version, 'by', someone), at: readTime(version, 'at', now), note: readLine(version, 'note', { min: 0, max: 300 }), values: values.values }
+    }),
   }
 }
 
@@ -313,7 +381,7 @@ function readPage(fields: Fields, index: number, now: Date): ArchivePage {
 
 type Someone = (fields: Fields, name: string) => number
 
-function readRevision(fields: Fields, now: Date, someone: Someone, own: Set<number>): ArchiveRevision {
+function readRevision(fields: Fields, now: Date, someone: Someone, themeOf: Someone | null, own: Set<number>): ArchiveRevision {
   const number = readCount(fields, 'number')
   const content = readFields(get(fields, 'content'), 'content')
   return {
@@ -321,7 +389,7 @@ function readRevision(fields: Fields, now: Date, someone: Someone, own: Set<numb
     by: someone(fields, 'by'), approvedBy: orNull(fields, 'approvedBy', someone), at: readTime(fields, 'at', now),
     summary: check('summary', () => checkSummary(readText(fields, 'summary'))), summaryHidden: readFlag(fields, 'summaryHidden'),
     restoredFrom: orNull(fields, 'restoredFrom', (fields, name) => readEarlier(fields, name, number)), deleted: readFlag(fields, 'deleted'),
-    content: get(content, 'sameAs') === undefined ? readContent(content) : { sameAs: readSame(content, own) },
+    content: get(content, 'sameAs') === undefined ? readContent(content, themeOf) : { sameAs: readSame(content, own) },
   }
 }
 
@@ -337,12 +405,12 @@ function readSame(fields: Fields, own: Set<number>): number {
   return number
 }
 
-function readContent(fields: Fields): ArchiveContent {
+function readContent(fields: Fields, themeOf: Someone | null): ArchiveContent {
   const tags = get(fields, 'tags')
   if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string')) throw new Flaw('This is not a list of texts.', 'tags')
   const input = { title: readText(fields, 'title'), tags, theme: null, document: get(fields, 'document') as PageDocument }
-  const { theme: _, ...content } = check('document', () => checkContent(input))
-  return { ...content, license: readChoice(fields, 'license', LICENSES), hidden: readFlag(fields, 'hidden') }
+  const content = check('document', () => checkContent(input))
+  return { ...content, theme: themeOf && orNull(fields, 'theme', (fields, name) => themeOf(fields, name)), license: readChoice(fields, 'license', LICENSES), hidden: readFlag(fields, 'hidden') }
 }
 
 function readImage(fields: Fields, index: number, now: Date, someone: Someone, pageOf: Someone): ArchiveImage {

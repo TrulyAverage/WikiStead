@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { allValues, fontsOf, STARTERS, type StarterName, themeCss, type ThemeValues } from '@wikistead/theme'
+import { allValues, checkTheme, fontsOf, STARTERS, type StarterName, themeCss, type ThemeValues } from '@wikistead/theme'
 import { fontFaces } from '@wikistead/theme/font-files'
 import { and, asc, count, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm'
 import { type Entry, enter, writeLog } from './access.ts'
@@ -50,8 +50,15 @@ const noTheme = () => new Problem('no-theme', 'There is no such theme here. Some
 const nameTaken = (error: unknown) => (violatedConstraint(error) === 'themes_name' ? invalid('name', 'There is already a theme with this name.') : error)
 const checkName = (name: string) => checkLine('name', name, { min: 1, max: MOST_THEME_NAME })
 
+/** The values of a finished theme without those that say the same as the default. */
+function valuesOf(name: StarterName): ThemeValues {
+  const result = checkTheme(STARTERS[name].values)
+  if (!result.ok) throw new Error(`The theme ${name} has a mistake.`)
+  return result.values
+}
+
 /** Adds a theme. The wiki has to be locked or new. */
-export async function insertTheme(context: Context, tx: Queries, wikiId: string, { name, values, authorId }: { name: string; values: ThemeValues; authorId: string | null }): Promise<string> {
+export async function insertTheme(context: Pick<Context, 'now'>, tx: Queries, wikiId: string, { name, values, authorId }: { name: string; values: ThemeValues; authorId: string | null }): Promise<string> {
   const versionId = randomUUID()
   const [theme] = await tx.insert(themes).values({ wikiId, name, versionId, createdAt: context.now() }).returning({ id: themes.id })
   await tx.insert(themeVersions).values({ id: versionId, themeId: theme!.id, number: 1, values, authorId, createdAt: context.now() })
@@ -59,7 +66,7 @@ export async function insertTheme(context: Context, tx: Queries, wikiId: string,
 }
 
 /** Gives a new wiki the theme it starts with. */
-export async function addFirstTheme(context: Context, tx: Queries, wikiId: string): Promise<void> {
+export async function addFirstTheme(context: Pick<Context, 'now'>, tx: Queries, wikiId: string): Promise<void> {
   const { label, values } = STARTERS.standard
   await tx.update(wikis).set({ themeId: await insertTheme(context, tx, wikiId, { name: label, values, authorId: null }) }).where(eq(wikis.id, wikiId))
 }
@@ -190,7 +197,7 @@ export function createThemes(context: Context) {
       return change(actor, wikiId, async (tx) => {
         const [found] = await tx.select({ themes: count() }).from(themes).where(eq(themes.wikiId, wikiId))
         if (found!.themes >= MOST_THEMES) throw new Problem('theme-limit', `A wiki can have ${MOST_THEMES} themes. Remove one that nobody uses first.`)
-        const id = await insertTheme(context, tx, wikiId, { name, values: STARTERS[input.from as StarterName].values, authorId: actor!.accountId })
+        const id = await insertTheme(context, tx, wikiId, { name, values: valuesOf(input.from as StarterName), authorId: actor!.accountId })
         await writeLog(tx, { wikiId, actor, action: 'theme-added', details: { theme: name }, at: context.now() })
         return id
       })
