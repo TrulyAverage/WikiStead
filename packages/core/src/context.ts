@@ -35,6 +35,9 @@ export interface Context extends Omit<Required<CoreOptions>, 'files'> {
   background(work: Promise<unknown>): void
 }
 
+/** What exporting and restoring need. They run in a thread of their own, without the rest. */
+export type TransferContext = Pick<Context, 'db' | 'files' | 'now' | 'baseUrl' | 'singleWiki' | 'uploadLimit' | 'wikiStorage'>
+
 /** The signed-in person a function acts for. */
 export interface Actor {
   accountId: string
@@ -50,3 +53,7 @@ export const HOUR = 60 * MINUTE
 export const DAY = 24 * HOUR
 
 export const later = (context: Context, milliseconds: number) => new Date(context.now().getTime() + milliseconds)
+
+/** Where a wiki is found. */
+export const wikiUrl = ({ baseUrl, singleWiki }: Pick<CoreOptions, 'baseUrl' | 'singleWiki'>, address: string) =>
+  (singleWiki ? baseUrl : new URL(`${baseUrl.protocol}//${address}.${baseUrl.host}/`)).href

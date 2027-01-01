@@ -7,6 +7,8 @@ import type { ElementNode } from '@wikistead/document'
 import { and, eq } from 'drizzle-orm'
 import sharp from 'sharp'
 import { expect } from 'vitest'
+import { openStore } from '../src/file-store.ts'
+import type { TransferContext } from '../src/context.ts'
 import { countStored, s3ForTests } from './s3.ts'
 import { type Actor, type Content, type Core, type CoreOptions, createCore, type Mail, type MemberRole, type Overrides, parsePageName, type Role } from '../src/index.ts'
 
@@ -16,6 +18,8 @@ export interface World {
   core: Core
   db: CoreOptions['db']
   mails: Mail[]
+  /** What exporting and restoring need, for calling them without a job. */
+  context: TransferContext
   /** How many stored files there are. */
   storedFiles(): Promise<number>
   /** The mail most recently sent to an address, and the token in its link. */
@@ -44,17 +48,20 @@ export async function createWorld({ approval = false, fewWikis = false, ...optio
   let clock = Date.now()
   let ip = 0
 
+  const files = s3 ?? { kind: 'disk' as const, folder }
+  const now = () => new Date(clock)
+  const baseUrl = new URL('https://wikistead.example')
   const core = createCore({
     db: database.db,
     mailer: { send: async (mail) => void mails.push(mail) },
-    baseUrl: new URL('https://wikistead.example'),
+    baseUrl,
     singleWiki: false,
     wikiLimit: 5,
     approveWikis: false,
-    files: s3 ?? { kind: 'disk', folder },
+    files,
     uploadLimit: 5_000_000,
     wikiStorage: 50_000_000,
-    now: () => new Date(clock),
+    now,
     ...options,
   })
 
@@ -62,6 +69,7 @@ export async function createWorld({ approval = false, fewWikis = false, ...optio
     core,
     db: database.db,
     mails,
+    context: { db: database.db, files: openStore(files), now, baseUrl, singleWiki: false, uploadLimit: 5_000_000, wikiStorage: 50_000_000, ...options as object },
     storedFiles: async () => s3 ? countStored(s3) : (await readdir(folder, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).length,
     lastMail(to) {
       const mail = mails.findLast((mail) => mail.to === to)
