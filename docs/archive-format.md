@@ -80,7 +80,8 @@ In the archive, this is a single line.
 - There is at least one theme and at most 50. Their names differ in more than upper and lower case.
 - `adminsOnly` says whether only admins can choose the theme for a page.
 - The last version is the one in use. `by` is null for a theme that came with the wiki.
-- `values` has the settings that differ from the look without a theme. They are listed in [settings.ts](../packages/theme/src/settings.ts).
+- `values` has the settings that differ from the look without a theme. They are listed in [settings.ts](../packages/theme/src/settings.ts). Settings for images have the name of an image of the wiki, which can be missing from the archive if the image was deleted.
+- `note` is what the person wrote when they published the version, or an empty string. Changes that nobody published are not in the archive.
 
 ## pages.jsonl
 

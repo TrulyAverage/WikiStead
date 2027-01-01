@@ -9,6 +9,7 @@ WikiStead is in early development. These parts work:
 - The same pages as code, in Markdown with a preview. You can switch while you write.
 - Merging, when two people edit a page at once.
 - Themes for a whole wiki, for a category or for a single page, with eight finished ones to choose from. Each was checked for contrast, and readers can turn themes off.
+- An editor for themes that needs no code. Colors, fonts, images and the layout have controls beside a page that changes at once. It warns about text that is hard to read, and every published version can be brought back.
 - A menu that admins fill with their own links.
 - Page history with comparing, restoring, renaming and deleting, and a list of recent changes.
 - Approval for the first changes of newcomers, which readers do not see until a moderator lets them through.
@@ -18,7 +19,7 @@ WikiStead is in early development. These parts work:
 - Exporting a whole wiki with its history as one file, and restoring it on another installation. The [format of the file](docs/archive-format.md) is described for other tools.
 - Deleting a wiki, with 14 days to change your mind.
 
-Changing the colors, lettering and layout of a theme without code is next. CSS for themes and the Wikidot importer are planned. To run WikiStead in public, follow the [guide for hosting](docs/hosting.md).
+CSS for themes is next, and the Wikidot importer is planned. To run WikiStead in public, follow the [guide for hosting](docs/hosting.md).
 
 ## Working on it
 

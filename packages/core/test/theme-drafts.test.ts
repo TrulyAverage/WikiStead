@@ -48,7 +48,9 @@ test('a draft is there for its author until it is published or thrown away', asy
 test('others learn that there is a draft and not what is in it', async () => {
   await save({ bodySize: 19 })
   expect(await edit(ben)).toMatchObject({ draft: null, others: [{ username: 'ana', at: expect.any(Date) }] })
-  expect(JSON.stringify(await edit(ben))).not.toContain('19')
+  // The ids in it are random, so only the values can be looked at.
+  const { theme, draft, newer } = await edit(ben)
+  expect([theme.values, draft, newer]).toEqual([{}, null, null])
   expect((await edit()).others).toEqual([])
   expect((await core.themes.list(ben, wikiId)).themes[0]!.drafts).toEqual(['ana'])
 })

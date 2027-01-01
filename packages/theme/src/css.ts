@@ -153,6 +153,8 @@ function imageRules(values: ThemeValues): { area: string[]; rules: [string, stri
   }
   if (all.logo) {
     area.push(`--ws-logo-size: ${px(Number(all.logoSize)).text}`)
+    // Beside the name, the logo gets at most half of the space.
+    if (all.logoPlace !== 'beside') area.push('--ws-logo-width: 100%')
     if (all.logoPlace === 'above') area.push('--ws-logo-place: column')
   }
   return { area, rules, wide }
