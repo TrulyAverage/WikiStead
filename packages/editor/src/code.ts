@@ -1,4 +1,5 @@
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
+import { css } from '@codemirror/lang-css'
 import { markdown } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { type Diagnostic, setDiagnostics } from '@codemirror/lint'
@@ -19,6 +20,10 @@ const colors = HighlightStyle.define([
   { tag: tags.url, color: '#0b5394' },
   { tag: tags.monospace, color: '#7a3e00' },
   { tag: tags.quote, color: '#4d666c' },
+  { tag: [tags.className, tags.constant(tags.className), tags.labelName, tags.tagName], color: '#8a1c5b' },
+  { tag: [tags.comment], color: '#4d666c', fontStyle: 'italic' },
+  { tag: [tags.string, tags.color, tags.number, tags.unit], color: '#7a3e00' },
+  { tag: [tags.keyword, tags.definitionKeyword, tags.modifier], color: '#0b5394' },
   { tag: [tags.processingInstruction, tags.contentSeparator], color: '#4d666c' },
 ])
 
@@ -50,7 +55,8 @@ export interface Editor {
   update(text: string): void
   /** The line with the cursor, counted from 1. */
   line(): number
-  show(problems: MarkupProblem[]): void
+  /** Marks places in the text. A hint is less than a mistake. */
+  show(problems: (MarkupProblem & { hint?: boolean })[]): void
   goTo(line: number, column: number): void
   /** Puts text around the selection, or around a word to replace if nothing is selected. */
   wrap(before: string, after: string, placeholder: string): void
@@ -64,12 +70,12 @@ export interface Editor {
 }
 
 /** Starts the code editor. It lives in a shadow root, where it may add its styles under the security policy. */
-export function createEditor(host: HTMLElement, options: { text: string; label: string; describedBy: string; changed(): void; image(file: File): void }): Editor {
+export function createEditor(host: HTMLElement, options: { text: string; label: string; describedBy: string; language?: 'css'; changed(): void; image?(file: File): void }): Editor {
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
   /** Takes over if someone pastes or drops an image. Text that comes along, as from a spreadsheet, wins. */
   const takeImage = (data: DataTransfer | null) => {
     const image = [...data?.files ?? []].find(({ type }) => type.startsWith('image/'))
-    if (!image || data!.types.includes('text/plain')) return false
+    if (!image || !options.image || data!.types.includes('text/plain')) return false
     options.image(image)
     return true
   }
@@ -77,10 +83,10 @@ export function createEditor(host: HTMLElement, options: { text: string; label: 
     doc: text,
     extensions: [
       lineNumbers(), highlightSpecialChars(), history(), drawSelection(), highlightActiveLine(), highlightSelectionMatches(),
-      EditorView.lineWrapping, markdown({ completeHTMLTags: false }), directiveColors, syntaxHighlighting(colors), look,
+      EditorView.lineWrapping, ...(options.language === 'css' ? [css()] : [markdown({ completeHTMLTags: false }), directiveColors]), syntaxHighlighting(colors), look,
       // Tab is left alone, so that people who use the keyboard can get out again.
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
-      EditorView.contentAttributes.of({ 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }),
+      EditorView.contentAttributes.of({ 'aria-label': options.label, 'aria-description': options.describedBy, ...(options.language ? { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' } : { spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }) }),
       EditorView.domEventHandlers({
         paste: (event) => takeImage(event.clipboardData),
         drop(event, view) {
@@ -115,9 +121,9 @@ export function createEditor(host: HTMLElement, options: { text: string; label: 
     line: () => view.state.doc.lineAt(view.state.selection.main.head).number,
     show(problems) {
       const { doc } = view.state
-      const diagnostics = problems.map(({ line, column, message }): Diagnostic => {
+      const diagnostics = problems.map(({ line, column, message, hint }): Diagnostic => {
         const { from, to } = doc.line(Math.min(line, doc.lines))
-        return { from: Math.min(from + column - 1, to), to, severity: 'error', message }
+        return { from: Math.min(from + column - 1, to), to, severity: hint ? 'warning' : 'error', message }
       })
       view.dispatch(setDiagnostics(view.state, diagnostics.sort((a, b) => a.from - b.from)))
     },

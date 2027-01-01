@@ -33,6 +33,15 @@ export interface CompiledCss {
   sets: { property: string; line: number }[]
 }
 
+/** A rule the way it was written, for those who want to say more about it. */
+export interface CssRule {
+  /** Empty for a step of an animation. */
+  selector: string
+  line: number
+  column: number
+  declarations: { property: string; value: string; line: number; column: number }[]
+}
+
 const UNREADABLE = 'This cannot be read.'
 const FILES = 'Themes cannot load files from elsewhere. Write the rules here, and choose one of the built-in fonts.'
 const IMAGE = 'Use the name of an image of this wiki, such as url(banner.png).'
@@ -93,9 +102,9 @@ function readTokens(source: string): { problems: { offset: number; message: stri
  * Turns the CSS that someone wrote for a theme into what browsers get. Every rule only counts inside the frame around
  * the area of a wiki, and nothing in it can fetch something from elsewhere. The result is written from what the parser
  * understood, so nothing that it skipped gets through. `frame` is the class of the only frame to change, such as that
- * of a preview. Never throws.
+ * of a preview. `rules` receives every rule that is not refused. Never throws.
  */
-export function compileCss(text: string, frame?: string): CompiledCss {
+export function compileCss(text: string, frame?: string, rules?: CssRule[]): CompiledCss {
   const result: CompiledCss = { css: '', problems: [], images: [], fonts: [], sets: [] }
   if (isTooLong(text)) return { ...result, problems: [{ line: 1, column: 1, message: TOO_LONG }] }
   const source = text.replace(/\r\n?|\f/g, '\n')
@@ -145,6 +154,19 @@ export function compileCss(text: string, frame?: string): CompiledCss {
   const root = frame ? `.ws-frame.${frame}` : '.ws-frame'
   const seen = { images: new Set<string>(), fonts: new Set<FontName>(), sets: new Map<string, number>() }
   const startOf = (node: CssNode) => node.loc?.start.offset ?? 0
+  let current: CssRule | null = null
+  /** Runs what reads the inside of a rule. */
+  function within(rule: CssNode, selector: () => string, run: () => string): string {
+    if (!rules) return run()
+    const before = current
+    current = { selector: selector(), ...place(startOf(rule)), declarations: [] }
+    rules.push(current)
+    try {
+      return run()
+    } finally {
+      current = before
+    }
+  }
   const note = (node: CssNode, message: string) => { found.push({ offset: startOf(node), message }) }
   /** Runs one step. If that is refused, it leaves something out and notes why. */
   function attempt(node: CssNode, run: () => string): string {
@@ -256,6 +278,7 @@ export function compileCss(text: string, frame?: string): CompiledCss {
     if (typeof important === 'string') throw new Refusal(UNREADABLE)
     const text = readValue(value, custom ? property : name)
     if (custom && !seen.sets.has(property)) seen.sets.set(property, place(startOf(node)).line)
+    current?.declarations.push({ property: custom ? property : name, value: text, ...place(startOf(node)) })
     return `${custom ? property : name}:${text}${important ? '!important' : ''}`
   }
 
@@ -281,7 +304,7 @@ export function compileCss(text: string, frame?: string): CompiledCss {
 
   const readRule = (rule: Rule, inside: boolean): string => attempt(rule, () => {
     const selectors = readSelectors(rule, inside)
-    return `${selectors}{${readBody(rule.block)}}`
+    return `${selectors}{${within(rule, () => generate(rule.prelude), () => readBody(rule.block))}}`
   })
 
   const readKeyframes = ({ prelude, block }: Atrule): string => {
@@ -293,11 +316,11 @@ export function compileCss(text: string, frame?: string): CompiledCss {
       if (step.type === 'Comment') return ''
       const when = step.type === 'Rule' && step.prelude.type === 'SelectorList' ? generate(step.prelude).toLowerCase() : ''
       if (step.type !== 'Rule' || !/^(from|to|\d*\.?\d+%)(,(from|to|\d*\.?\d+%))*$/.test(when)) throw new Refusal(UNREADABLE)
-      return `${when}{${step.block.children.toArray().map((node) => attempt(node, () => {
+      return `${when}{${within(step, () => '', () => step.block.children.toArray().map((node) => attempt(node, () => {
         if (node.type === 'Comment' || (node.type === 'Raw' && /^[;\s]*$/.test(node.value))) return ''
         if (node.type !== 'Declaration') throw new Refusal(UNREADABLE)
         return readDeclaration(node)
-      })).filter(Boolean).join(';')}}`
+      })).filter(Boolean).join(';'))}}`
     })).join('')}}`
   }
 

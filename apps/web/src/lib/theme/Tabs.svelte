@@ -19,7 +19,7 @@
 
 <div class="tabs" role="tablist" aria-label={label} tabindex="-1" onkeydown={move}>
   {#each tabs as { name, label, mistake } (name)}
-    <button type="button" role="tab" id="tab-{name}" aria-selected={selected === name} aria-controls="part-{name}" tabindex={selected === name ? 0 : -1} onclick={() => { selected = name }}>{label}{#if mistake}<span class="mistake"> (mistake)</span>{/if}</button>
+    <button type="button" role="tab" id="tab-{name}" aria-selected={selected === name} aria-controls="part-{name}" tabindex={selected === name ? 0 : -1} onclick={() => { selected = name }}>{label}{#if mistake}{' '}<span class="mistake">(mistake)</span>{/if}</button>
   {/each}
 </div>
 

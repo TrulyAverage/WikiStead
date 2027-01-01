@@ -11,6 +11,7 @@
   import CssField from '#lib/theme/CssField.svelte'
   import Tabs from '#lib/theme/Tabs.svelte'
   import ThemePreview from '#lib/theme/ThemePreview.svelte'
+  import { hintsFor } from '#lib/theme/css-hints.ts'
   import { focusSetting, liveSheet } from '#lib/theme/live.ts'
   import { Saving } from '#lib/theme/saving.svelte.ts'
   import { readTheme, withValue } from '#lib/theme/values.ts'
@@ -35,6 +36,9 @@
   let typed: Record<string, string> = $state(first.typed)
   let wrong: Record<string, string> = $state(first.wrong)
   let css = $state(first.css)
+  let hints: CssProblem[] = $state.raw([])
+  /** Until the CSS is read here for the first time, the style sheet from the server stays. */
+  let read = $state(false)
   let problems: CssProblem[] = $state.raw(untrack(() => (first.css === (draft ?? theme).css ? data.problems : [])))
   let part: ThemePart = $state('colors')
   /** Which half of a theme is open once scripts run. */
@@ -53,11 +57,17 @@
   const saving = untrack(() => new Saving(`/-/themes/${theme.id}/draft`, saved, () => ({ values, css, base: own }), (found) => { images = { ...images, ...found.images }; cssImages = found.cssImages }))
   let sheet: ReturnType<typeof liveSheet> | undefined
   onMount(() => {
-    sheet = liveSheet()
-    problems = sheet.show({ values, css })
+    sheet = liveSheet((compiled, rules) => {
+      problems = compiled.problems
+      cssImages = compiled.images
+      hints = hintsFor(rules)
+      read = true
+    })
+    sheet.show(values)
     live = true
-    const line = /^#css-(\d+)$/.exec(location.hash)?.[1]
-    if (line) void goToLine(problems.find((problem) => problem.line === Number(line)) ?? { line: Number(line) })
+    void sheet.settle(source)
+    const line = Number(/^#css-(\d+)$/.exec(location.hash)?.[1])
+    if (line) void goToLine(problems.find((problem) => problem.line === line) ?? { line })
     if (result?.problem) saving.touch()
     const retry = () => { if (saving.state === 'failed') void saving.flush() }
     window.addEventListener('online', retry)
@@ -78,12 +88,13 @@
 
   function take(next: ThemeValues): void {
     values = next
-    sheet?.show({ values, css })
+    sheet?.show(next)
     saving.touch()
   }
+  const source = () => css
   function write(next: string): void {
     css = next
-    problems = sheet?.show({ values, css }) ?? []
+    sheet?.write(source)
     saving.touch()
   }
 
@@ -143,6 +154,7 @@
     event.preventDefault()
     const mistake = Object.keys(wrong)[0]
     if (mistake) return goTo(mistake)
+    await sheet?.settle()
     // Whoever has to choose between two texts can still choose the other one.
     if (problems[0] && !data.newer) return goToLine(problems[0])
     if (await saving.flush()) await goto(`/-/themes/${theme.id}/publish`)
@@ -159,7 +171,7 @@
 <svelte:head>
   <title>{theme.name} – {data.wiki?.name}</title>
   <link rel="stylesheet" href="/-/theme/fonts.css">
-  {#if !live}<link rel="stylesheet" href="/-/themes/{theme.id}/draft.css?{draft?.saved ?? theme.versionId}">{/if}
+  {#if !live || (!read && first.css)}<link rel="stylesheet" href="/-/themes/{theme.id}/draft.css?{draft?.saved ?? theme.versionId}">{/if}
 </svelte:head>
 
 {#snippet image(setting: string)}
@@ -236,7 +248,7 @@
         {#if !live && data.mayUpload}<p class="add"><a href="/-/upload" target="_blank">Add an image to the wiki</a></p>{/if}
       </div>
       <div id="part-css" class="css" role={live ? 'tabpanel' : undefined} aria-labelledby={live ? 'tab-css' : undefined} hidden={live && side !== 'css'}>
-        <CssField bind:this={field} {css} {problems} {live} change={write} />
+        <CssField bind:this={field} {css} {problems} {hints} {live} open={side === 'css'} change={write} />
       </div>
       <div class="save">
         <a class="down" href="#look">See the page</a>
