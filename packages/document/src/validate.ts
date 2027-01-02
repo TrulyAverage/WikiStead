@@ -1,5 +1,6 @@
 import { checkHref } from './links.ts'
 import { checkSetting, hasForbiddenCharacters } from './settings.ts'
+import { checkValues, ownName, shownType } from './own.ts'
 import type { ElementDeclaration, ElementRegistry, PageDocument } from './types.ts'
 
 export interface DocumentProblem {
@@ -201,7 +202,7 @@ class Checker {
     if (node.type === 'text') return { node, declaration: null, children: [] }
     const declaration = this.registry.get(node.type)
     if (!declaration) {
-      this.report(path, `There is no element called "${node.type}".`)
+      this.report(path, `There is no element called "${shownType(node.type)}".`)
       return null
     }
     if (
@@ -217,6 +218,11 @@ class Checker {
   }
 
   private checkSettings(declaration: ElementDeclaration, settings: Fields, path: number[]): void {
+    if (ownName(declaration.type) !== null) {
+      const problem = checkValues(declaration.label, settings)
+      if (problem) this.report(path, problem)
+      return
+    }
     for (const [name, value] of Object.entries(settings)) {
       if (!Object.hasOwn(declaration.settings, name)) {
         this.report(path, `${declaration.label} has no setting called "${name}".`)

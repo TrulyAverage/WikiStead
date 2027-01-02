@@ -1,12 +1,12 @@
 import {
-  LIMITS, normalizeDocument, TOO_LARGE, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type SettingValue, type TextNode,
+  LIMITS, normalizeDocument, ownName, TOO_LARGE, type ElementDeclaration, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type SettingValue, type TextNode,
 } from '@wikistead/document'
 import type { BlockContent, InlineCode, ListItem, PhrasingContent, Root, RootContent, TableRow } from 'mdast'
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive'
 import { gfmStrikethroughToMarkdown } from 'mdast-util-gfm-strikethrough'
 import { gfmTableToMarkdown } from 'mdast-util-gfm-table'
 import { defaultHandlers, toMarkdown, type Handle, type Options } from 'mdast-util-to-markdown'
-import { inlineNames } from './syntax.ts'
+import { inlineNames, nameOfType } from './syntax.ts'
 
 /** Writes a page as markup. Reading the result with `parseMarkup` gives back the same page in canonical form. */
 export function serializeMarkup(document: PageDocument, registry: ElementRegistry): string {
@@ -99,11 +99,13 @@ class Writer {
   }
 
   private directive(node: ElementNode): ContainerDirective | LeafDirective {
-    const attributes = writeSettings(node)
-    if (this.registry.get(node.type)?.content === 'none') {
-      return { type: 'leafDirective', name: node.type, attributes, children: [] }
+    const declaration = this.registry.get(node.type)
+    const attributes = writeSettings(node, declaration)
+    const name = nameOfType(node.type, this.registry)
+    if (declaration?.content === 'none' || (declaration?.own?.content === false && !node.children?.length)) {
+      return { type: 'leafDirective', name, attributes, children: [] }
     }
-    return { type: 'containerDirective', name: node.type, attributes, children: this.blocks(node) }
+    return { type: 'containerDirective', name, attributes, children: this.blocks(node) }
   }
 
   /**
@@ -201,14 +203,20 @@ function wrap(mark: Mark, children: PhrasingContent[]): PhrasingContent {
   }
 }
 
-function writeSettings(node: ElementNode): Record<string, string> {
-  const written = (value: SettingValue) => (value === true ? '' : String(value))
-  return Object.fromEntries(Object.entries(node.settings ?? {}).map(([name, value]) => [name, written(value)]))
+/** Null stands for a name without a value. */
+function writeSettings(node: ElementNode, declaration?: ElementDeclaration): Record<string, string | null> {
+  const own = ownName(node.type) !== null
+  const written = (value: SettingValue, name: string) => {
+    if (value !== '') return value === true ? null : String(value)
+    // An empty text is a value of its own, but a switch needs none.
+    return own && declaration?.own?.fields.find((field) => field.name === name)?.kind !== 'toggle' ? '' : null
+  }
+  return Object.fromEntries(Object.entries(node.settings ?? {}).map(([name, value]) => [name, written(value, name)]))
 }
 
 function writeAttributes(attributes: ContainerDirective['attributes']): string {
   const parts = Object.entries(attributes ?? {}).map(([name, value]) =>
-    value ? `${name}="${value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : name)
+    typeof value === 'string' ? `${name}="${value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : name)
   return parts.length > 0 ? `{${parts.join(' ')}}` : ''
 }
 

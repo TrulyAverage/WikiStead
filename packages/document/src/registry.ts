@@ -1,6 +1,11 @@
-import type { ElementDeclaration, ElementRegistry } from './types.ts'
+import { labelOf, ownName, typeOfOwn } from './own.ts'
+import type { ElementDeclaration, ElementRegistry, OwnElement } from './types.ts'
 
-export function createRegistry(declarations: ElementDeclaration[]): ElementRegistry {
+/**
+ * `own` has the elements that the wiki made itself. `kept` are names of elements that are gone but still on the page,
+ * which has to stay possible. `any` accepts every name.
+ */
+export function createRegistry(declarations: ElementDeclaration[], own: { elements: OwnElement[]; kept: string[] } | 'any' = { elements: [], kept: [] }): ElementRegistry {
   const byType = new Map<string, ElementDeclaration>()
   for (const declaration of declarations) {
     if (byType.has(declaration.type)) {
@@ -8,8 +13,20 @@ export function createRegistry(declarations: ElementDeclaration[]): ElementRegis
     }
     byType.set(declaration.type, declaration)
   }
+  const builtIn = [...byType.values()]
+  const elements = own === 'any' ? [] : own.elements
+  for (const name of own === 'any' ? [] : own.kept) byType.set(typeOfOwn(name), unknown(name))
+  for (const element of elements) byType.set(typeOfOwn(element.name), { ...unknown(element.name), label: element.label, own: element })
   return {
-    get: (type) => byType.get(type),
-    all: () => [...byType.values()],
+    get(type) {
+      const found = byType.get(type)
+      if (found || own !== 'any') return found
+      const name = ownName(type)
+      return name === null ? undefined : unknown(name)
+    },
+    all: () => builtIn,
+    own: () => elements,
   }
 }
+
+const unknown = (name: string): ElementDeclaration => ({ type: typeOfOwn(name), label: labelOf(name), group: 'data', placement: 'block', content: 'blocks', settings: {} })

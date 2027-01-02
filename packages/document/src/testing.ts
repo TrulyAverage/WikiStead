@@ -1,8 +1,9 @@
 import * as fc from 'fast-check'
 import { checkHref } from './links.ts'
+import { ownName, typeOfOwn } from './own.ts'
 import { checkSetting, hasForbiddenCharacters, PALETTE } from './settings.ts'
 import type {
-  ElementDeclaration, ElementNode, ElementRegistry, Mark, PageDocument, PageNode, SettingDeclaration, SettingValue,
+  ElementDeclaration, ElementNode, ElementRegistry, Mark, OwnElement, PageDocument, PageNode, SettingDeclaration, SettingValue,
 } from './types.ts'
 
 const NESTING = 4
@@ -45,11 +46,12 @@ const textNode: fc.Arbitrary<PageNode> = fc.oneof(
 /** Makes valid pages that are not necessarily in canonical form, using every element of the registry. */
 export function arbitraryDocument(registry: ElementRegistry): fc.Arbitrary<PageDocument> {
   const elements = registry.all()
-  const blocks = elements.filter((element) => element.placement === 'block')
+  const names = registry.get(typeOfOwn('any-name')) ? ['character-card', 'box', 'own', 'a1'] : registry.own().map(({ name }) => name)
+  const blocks = [...elements.filter((element) => element.placement === 'block'), ...names.map((name) => registry.get(typeOfOwn(name))!)]
 
   function element(declaration: ElementDeclaration, nesting: number): fc.Arbitrary<ElementNode> {
     return fc
-      .tuple(settings(declaration.settings), children(declaration, nesting))
+      .tuple(ownName(declaration.type) === null ? settings(declaration.settings) : values(declaration.own), children(declaration, nesting))
       .map(([values, nodes]) => ({ type: declaration.type, settings: values, ...(nodes && { children: nodes }) }))
   }
 
@@ -86,6 +88,12 @@ export function arbitraryDocument(registry: ElementRegistry): fc.Arbitrary<PageD
   }
 
   return blockList(1).map((nodes) => ({ version: 1, children: nodes }))
+}
+
+/** What people filled in for an own element, and some values that no field asks for. */
+function values(own?: OwnElement): fc.Arbitrary<Record<string, SettingValue>> {
+  const names = [...own?.fields.map(({ name }) => name) ?? [], 'side-color', 'id', 'class', 'x2']
+  return fc.dictionary(fc.constantFrom(...names), fc.oneof(fc.constantFrom('', 'true'), text), { maxKeys: 4, noNullPrototype: true })
 }
 
 function settings(declarations: Record<string, SettingDeclaration>): fc.Arbitrary<Record<string, SettingValue>> {

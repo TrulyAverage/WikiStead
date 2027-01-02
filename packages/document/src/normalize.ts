@@ -1,3 +1,4 @@
+import { ownName } from './own.ts'
 import {
   isText,
   type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type Settings, type TextNode,
@@ -91,6 +92,13 @@ function makeElement(type: string, settings: Settings, children: PageNode[]): El
 
 function normalizeSettings(node: ElementNode, registry: ElementRegistry): Settings {
   const settings: Settings = {}
+  if (ownName(node.type) !== null) {
+    // The order of the fields is the only one that means something. What is not a field stays as well.
+    const fields = registry.get(node.type)?.own?.fields.map(({ name }) => name) ?? []
+    const given = node.settings ?? {}
+    for (const name of [...fields, ...Object.keys(given).filter((name) => !fields.includes(name)).sort()]) if (Object.hasOwn(given, name)) settings[name] = given[name]!
+    return settings
+  }
   for (const [name, declaration] of Object.entries(registry.get(node.type)?.settings ?? {})) {
     const value = node.settings?.[name]
     if (value !== undefined && value !== declaration.default) settings[name] = value

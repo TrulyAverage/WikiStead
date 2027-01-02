@@ -9,7 +9,7 @@ import { fromMarkdown, type Extension as FromMarkdownExtension } from 'mdast-uti
 import { gfmStrikethroughFromMarkdown } from 'mdast-util-gfm-strikethrough'
 import { gfmTableFromMarkdown } from 'mdast-util-gfm-table'
 import { findDeepNesting } from './nesting.ts'
-import { MARKDOWN_ELEMENTS, syntaxExtensions } from './syntax.ts'
+import { MARKDOWN_ELEMENTS, syntaxExtensions, typeOfName } from './syntax.ts'
 
 /** Line and column count from 1. */
 export interface MarkupProblem {
@@ -209,11 +209,12 @@ class Converter {
   }
 
   private directive(node: ContainerDirective | LeafDirective): ElementNode | null {
+    const type = typeOfName(node.name, this.registry)
     if (MARKDOWN_ELEMENTS.has(node.name)) {
       this.report(node, `Write "${node.name}" with Markdown. It has no ::: form.`)
       return null
     }
-    const declaration = this.registry.get(node.name)
+    const declaration = this.registry.get(type)
     const settings = Object.entries(node.attributes ?? {}).map(([name, value]) => [name, readSetting(declaration, name, value ?? '')])
     const hasLabel = node.type === 'leafDirective'
       ? node.children.length > 0
@@ -228,7 +229,7 @@ class Converter {
       children = this.blocks(node.children)
       this.fences.pop()
     }
-    return this.element(node, node.name, Object.fromEntries(settings), children)
+    return this.element(node, type, Object.fromEntries(settings), children)
   }
 
   private inline(nodes: PhrasingContent[], marks: Mark[] = []): PageNode[] {

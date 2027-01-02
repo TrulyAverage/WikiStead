@@ -1,3 +1,4 @@
+import { isOwnName } from './own.ts'
 import { createRegistry } from './registry.ts'
 import type { ElementDeclaration, SettingDeclaration } from './types.ts'
 
@@ -105,3 +106,14 @@ export const coreElements: ElementDeclaration[] = [
 ]
 
 export const coreRegistry = createRegistry(coreElements)
+/** Accepts every own element, for work on pages that were checked when they were saved. */
+export const openRegistry = createRegistry(coreElements, 'any')
+
+/** Names that mean something in code or in addresses. */
+const RESERVED = ['text', 'page-list', 'show', 'content', 'new', 'css']
+
+/** Returns what is wrong with the name of a new own element, or null. */
+export function checkElementName(name: string): string | null {
+  if (!isOwnName(name)) return 'A name has 2 to 40 characters: small letters a to z, digits, and single hyphens between them. It starts with a letter, and not with own-.'
+  return RESERVED.includes(name) || coreRegistry.get(name) ? `The name ${name} is already used by WikiStead.` : null
+}

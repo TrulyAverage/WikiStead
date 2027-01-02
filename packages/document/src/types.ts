@@ -42,11 +42,41 @@ export interface ElementDeclaration {
   /** Whether inline content may contain line breaks. Defaults to true. */
   allowsBreaks?: boolean
   settings: Record<string, SettingDeclaration>
+  /** What the wiki says about an element it made itself. */
+  own?: OwnElement
+}
+
+export type FieldKind = 'text' | 'number' | 'choice' | 'color' | 'length' | 'toggle' | 'image' | 'link'
+
+/** Something that people fill in when they use an own element. Values are always stored as text. */
+export interface Field {
+  name: string
+  label: string
+  kind: FieldKind
+  /** The value on pages that do not fill it in. */
+  start: string
+  help: string
+  required: boolean
+  /** For a choice. */
+  options?: string[]
+}
+
+/** What a page needs to know about an element that the wiki made itself. */
+export interface OwnElement {
+  name: string
+  label: string
+  about: string
+  fields: Field[]
+  /** Whether it has a place for free content. */
+  content: boolean
 }
 
 export interface ElementRegistry {
   get(type: string): ElementDeclaration | undefined
+  /** The built-in elements. */
   all(): ElementDeclaration[]
+  /** The elements that the wiki made itself. */
+  own(): OwnElement[]
 }
 
 export function isText(node: PageNode): node is TextNode {
