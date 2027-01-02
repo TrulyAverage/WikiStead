@@ -56,7 +56,8 @@ async function attack(app: App, page: Page, address: string, sheets: string[]): 
   }
   const top = async () => {
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }))
-    return page.screenshot({ clip: { x: 0, y: 0, width: 1280, height: 50 } })
+    // WebKit tints the pixel in the corner as soon as a page is long enough to scroll.
+    return page.screenshot({ clip: { x: 1, y: 0, width: 1279, height: 50 } })
   }
   const bar = await top()
   // The comparison notices a sheet that did not go through the compiler.
