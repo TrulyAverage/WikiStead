@@ -6,5 +6,5 @@
 </script>
 
 {#if off}
-  <Notice><p>An operator of this site switched off the CSS of all themes here on <Day date={off.at} />. Reason: {off.reason}. Pages show the settings of a theme without its CSS until an operator switches it on again. You can still change and publish it.</p></Notice>
+  <Notice><p>An operator of this site switched off the CSS of all themes and elements here on <Day date={off.at} />. Reason: {off.reason}. Pages show everything without that CSS until an operator switches it on again. You can still change and publish it.</p></Notice>
 {/if}

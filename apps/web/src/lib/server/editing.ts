@@ -80,15 +80,17 @@ export async function showConflict(event: RequestEvent, details: Record<string, 
   }
 }
 
+/** Rules are numbered for each page, so several pages on one screen get names of their own. */
+export const setApart = ({ html, css }: Pick<Rendered, 'html' | 'css'>, index: number) => ({
+  html: html.replace(/ class="[^"]*"/g, (names) => names.replace(/\bws-v(\d+)/g, `ws-v${index}-$1`)).replace(/ (id|href)="(#?)([srn]-)/g, ` $1="$2p${index}-$3`),
+  css: css.replace(/\.ws-v(\d+)/g, `.ws-v${index}-$1`),
+})
+
 async function renderPieces(event: RequestEvent, wikiId: string, pieces: ElementNode[][], change?: string): Promise<{ css: string; sheets: string[]; pieces: string[] }> {
   const results: Rendered[] = []
   for (const piece of pieces) results.push(await render(event, wikiId, documentOf(piece), { change }))
-  // Rules are numbered for each page, so every piece gets a name of its own.
-  return {
-    sheets: [...new Set(results.flatMap(({ sheets }) => sheets))],
-    pieces: results.map(({ html }, index) => html.replace(/ class="[^"]*"/g, (names) => names.replace(/\bws-v(\d+)/g, `ws-v${index}-$1`)).replace(/ (id|href)="(#?)([srn]-)/g, ` $1="$2p${index}-$3`)),
-    css: results.map(({ css }, index) => css.replace(/\.ws-v(\d+)/g, `.ws-v${index}-$1`)).join(''),
-  }
+  const apart = results.map(setApart)
+  return { sheets: [...new Set(results.flatMap(({ sheets }) => sheets))], pieces: apart.map(({ html }) => html), css: apart.map(({ css }) => css).join('') }
 }
 
 /** Puts the parts together the way the person chose. */

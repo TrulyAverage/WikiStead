@@ -33,7 +33,7 @@
         {#if version.number !== data.theme.number}
           <form method="post" {@attach submit()}>
             <input type="hidden" name="number" value={version.number}>
-            <button class="button quiet">Bring back<span class="hidden"> version {version.number}</span></button>
+            <button class="button quiet">Bring back{' '}<span class="hidden">version {version.number}</span></button>
           </form>
         {/if}
       </li>

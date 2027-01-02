@@ -3,7 +3,7 @@ import {
   excerptOf, formatPageName, imagesOf, linksOf, type PageName, pageOfLink, parsePageName, Problem, type WikiView,
 } from '@wikistead/core'
 import type { PageDocument } from '@wikistead/document'
-import { fillElements, namesIn, shownRegistry } from '@wikistead/elements'
+import { fillElements, namesIn, shownRegistry, type Template } from '@wikistead/elements'
 import { renderDocument } from '@wikistead/render'
 import type { Logo } from '@wikistead/theme'
 import { controlsOf } from '#lib/look/theme-address.ts'
@@ -42,12 +42,13 @@ export interface Rendered {
 
 /**
  * Renders a page as this person sees it: links and images they may not see look as if they did not exist. The options
- * say which waiting images to show, as in `files.resolve`.
+ * say which waiting images to show, as in `files.resolve`. `own` is an element that is not published.
  */
-export async function render(event: Pick<RequestEvent, 'locals' | 'cookies'>, wikiId: string, document: PageDocument, options: { published?: boolean; change?: string } = {}): Promise<Rendered> {
+export async function render(event: Pick<RequestEvent, 'locals' | 'cookies'>, wikiId: string, document: PageDocument, { own, ...options }: { published?: boolean; change?: string; own?: Template } = {}): Promise<Rendered> {
   const { actor } = event.locals
-  const names = namesIn(document)
-  const find = names.length > 0 ? await core.elements.named(wikiId, names) : () => null
+  const names = [...namesIn(document), ...(own ? namesIn(own.document) : [])].filter((name) => name !== own?.name)
+  const known = names.length > 0 ? await core.elements.named(wikiId, names) : () => null
+  const find = (name: string) => (name === own?.name ? own : known(name))
   const filled = fillElements(document, find)
   const [pages, images] = await Promise.all([
     core.pages.existing(actor, wikiId, linksOf(filled)), core.files.resolve(actor, wikiId, imagesOf(filled), options),
@@ -60,12 +61,13 @@ export async function render(event: Pick<RequestEvent, 'locals' | 'cookies'>, wi
     },
     resolveFile: (name) => images.get(name) ?? null,
   })
-  const used = names.length > 0 ? namesIn(filled).map(find) : []
+  const used = names.length > 0 ? namesIn(filled).filter((name) => name !== own?.name).map(known) : []
   return { html, css, sheets: [...new Set(used.flatMap((element) => (element?.css ? `${element.versionId}&${element.name}` : [])))] }
 }
 
 /** Makes the answer bring what a rendered page needs. */
-export function showBody(event: Pick<RequestEvent, 'locals' | 'cookies'>, body: Omit<Rendered, 'html'> | null): void {
+export function showBody(event: Pick<RequestEvent, 'locals' | 'cookies'>, body: Omit<Rendered, 'html'> & { own?: string } | null): void {
+  event.locals.elementCss = body?.own || null
   event.locals.pageCss = body?.css || null
   event.locals.elementSheets = readCookie(event.cookies, 'plain') === undefined ? body?.sheets ?? [] : []
 }

@@ -6,10 +6,10 @@ const LOST = 'The website cannot be reached. It is saved as soon as the connecti
 
 /** What the server knows about the images of a theme. */
 export type Images = Pick<ThemeEdit, 'images' | 'cssImages'>
-type Answer = ({ saved: number } & Images) | { code: string; message: string; details: { saved?: number } }
+type Answer<Found> = ({ saved: number } & Found) | { code: string; message: string; details: { saved?: number } }
 
-/** Saves the draft of a theme a moment after each change. */
-export class Saving {
+/** Saves the draft of a theme or an element a moment after each change. */
+export class Saving<Content extends object = Pick<ThemeDraft, 'values' | 'css' | 'base'>, Found extends object = Images> {
   /** `elsewhere` means that the same person changed the draft in another window. */
   state: 'saved' | 'waiting' | 'sending' | 'failed' | 'elsewhere' = $state('saved')
   message = $state('')
@@ -18,13 +18,13 @@ export class Saving {
   /** What the server knows the draft by. 0 if there is none. */
   saved: number = $state(0)
   #address: string
-  #read: () => Pick<ThemeDraft, 'values' | 'css' | 'base'>
-  #took: (found: Images) => void
+  #read: () => Content
+  #took: (found: Found) => void
   #timer: ReturnType<typeof setTimeout> | undefined
   #running: Promise<void> | null = null
   #changed = $state(false)
 
-  constructor(address: string, saved: number, read: () => Pick<ThemeDraft, 'values' | 'css' | 'base'>, took: (found: Images) => void) {
+  constructor(address: string, saved: number, read: () => Content, took: (found: Found) => void) {
     this.#address = address
     this.saved = saved
     this.#read = read
@@ -64,7 +64,7 @@ export class Saving {
     this.state = 'sending'
     try {
       const response = await fetch(this.#address, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...this.#read(), saved: this.saved }) })
-      const answer = await response.json() as Answer
+      const answer = await response.json() as Answer<Found>
       if ('code' in answer) {
         this.#changed = true
         this.state = answer.code === 'draft-changed' ? 'elsewhere' : 'failed'

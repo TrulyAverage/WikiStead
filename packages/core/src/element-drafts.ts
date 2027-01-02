@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
 import { type Field, isFieldName, type OwnElement, type PageDocument } from '@wikistead/document'
-import { changedElementParts, checkFields, type ElementContent, type ElementPart, looseFields, mergeElementContent, namesIn, serializeTemplate } from '@wikistead/elements'
+import { changedElementParts, checkFields, type ElementContent, type ElementPart, looseFields, mergeElementContent, namesIn, serializeTemplate, type Template } from '@wikistead/elements'
 import { isTooLong, tidyCss } from '@wikistead/theme'
-import { and, asc, desc, eq, inArray, isNull, lt } from 'drizzle-orm'
+import { fontFaces } from '@wikistead/theme/font-files'
+import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm'
 import { enter, writeLog } from './access.ts'
 import type { LineChange } from './compare.ts'
 import { type Actor, type Context, HOUR } from './context.ts'
@@ -16,13 +17,14 @@ import { countAttempt } from './rate-limits.ts'
 import { type Author, authorColumns, authorOf } from './revise.ts'
 import { firstSave, type ImageState, imageStates, MOST_NOTE } from './theme-drafts.ts'
 
-const { accounts, elementDrafts, elementNames, elements, elementVersions, members } = schema
+const { accounts, elementDrafts, elementNames, elements, elementVersions, members, pageContents, pages, pageWords } = schema
 
 export const MOST_ELEMENT_CODE = 100_000
 export const MOST_ELEMENT_CSS = 20_000
 const MOST_ABOUT = 200
 const PAGE_SIZE = 50
 const MOST_SAVES = 1500
+const MOST_TRIES = 6000
 const MOST_IMAGES = 200
 
 /** A mistake, with the place that it is in. */
@@ -66,6 +68,14 @@ export interface ElementEdit {
   hints: ElementProblem[]
   /** The images that its CSS names. */
   images: Record<string, ImageState>
+  /** Null as long as it has a mistake. */
+  shown: ShownElement | null
+}
+
+/** An element as a page would show it, with the style sheet for its box. */
+export interface ShownElement {
+  template: Template
+  css: string
 }
 
 /** What publishing would change. */
@@ -73,8 +83,11 @@ export interface ElementReview extends ElementEdit {
   changed: ElementPart[]
   code: LineChange[] | null
   css: LineChange[] | null
-  /** Fields that pages can no longer fill in. What they say stays on the pages. */
-  removedFields: { name: string; label: string }[]
+  /** Both have names of their own, so that they can stand on one screen. */
+  before: ShownElement
+  after: ShownElement | null
+  /** Fields that pages can no longer fill in, and how many do so now. What they say stays on the pages. */
+  removedFields: { name: string; label: string; pages: number }[]
 }
 
 export interface ElementVersionEntry {
@@ -168,6 +181,31 @@ export function createElementDrafts(context: Context, heavy: Heavy, change: Elem
     }
   }
 
+  /** The style sheet of an element, for a screen that shows it before it is published. */
+  async function sheetOf(name: string, source: string): Promise<string> {
+    if (source === '') return ''
+    const { css, fonts } = await heavy.css(source, { within: `ws-in-${name}` })
+    return fonts.map(fontFaces).join('') + css
+  }
+
+  /** On how many pages something is filled in for fields of an element. */
+  async function countFilled(element: ElementRow, fields: string[]): Promise<number[]> {
+    if (fields.length === 0) return []
+    const former = await db.select({ name: elementNames.name }).from(elementNames).where(eq(elementNames.elementId, element.id))
+    const names = [element.name, ...former.map(({ name }) => name)]
+    const isOne = names.map((name) => `@.type == "own:${name}"`).join(' || ')
+    const columns = Object.fromEntries(fields.map((field, index) => [`f${index}`, sql<number>`count(*) filter (where jsonb_path_exists(${pageContents.document}, ${`$.** ? (${isOne}).settings."${field}"`}::jsonpath))`.mapWith(Number)]))
+    const [row] = await db.select(columns).from(pageWords).innerJoin(pages, eq(pages.id, pageWords.pageId)).innerJoin(pageContents, eq(pageContents.id, pages.contentId))
+      .where(and(eq(pages.wikiId, element.wikiId), isNull(pages.deletedAt), sql`${pageWords.elements} && ${sql.param(names)}::text[]`))
+    return fields.map((_, index) => row![`f${index}`]!)
+  }
+
+  /** What a screen needs to show an element under a name, which keeps its CSS to itself. */
+  async function show(element: ElementRow, { label, about, fields, content, document, css }: Pick<ElementContent, 'label' | 'about' | 'fields' | 'css'> & { content: boolean; document: PageDocument }, as = element.name): Promise<ShownElement> {
+    return { template: { name: as, label, about, fields, content, document, ...(as !== element.name && { formerNames: [element.name] }) }, css: await sheetOf(as, css) }
+  }
+  const showVersion = (element: ElementRow, version: VersionRow, as?: string) => show(element, { ...version, fields: version.fields as Field[], document: version.document as PageDocument }, as)
+
   const CIRCLE = 'This element would contain itself, directly or through another one.'
   async function closesCircle(queries: Queries, element: ElementRow, uses: string[]): Promise<boolean> {
     return uses.length > 0 && reachable(uses, await readGraph(queries, element.wikiId)).has(element.name)
@@ -195,9 +233,9 @@ export function createElementDrafts(context: Context, heavy: Heavy, change: Elem
     }
   }
 
-  async function check({ entry, element, version, found }: Awaited<ReturnType<typeof find>>, content: ElementContent): Promise<ElementEdit> {
-    const { problems, hints, images } = await examine(entry.wiki.id, element, version.uses, content)
-    return { ...found, problems, hints, images: await imageStates(db, entry, images.slice(0, MOST_IMAGES)) }
+  async function check({ entry, element, version, found }: Awaited<ReturnType<typeof find>>, content: ElementContent, as?: string): Promise<ElementEdit> {
+    const { problems, hints, images, finished } = await examine(entry.wiki.id, element, version.uses, content)
+    return { ...found, problems, hints, images: await imageStates(db, entry, images.slice(0, MOST_IMAGES)), shown: finished && await show(element, finished, as) }
   }
 
   /** Makes something the version that pages show. The wiki has to be locked. */
@@ -221,21 +259,22 @@ export function createElementDrafts(context: Context, heavy: Heavy, change: Elem
       const all = await find(actor, wikiId, name)
       const { element, draft, newer } = all.found
       const content = newer?.content ?? draft ?? element
-      const [edit, code, css] = await Promise.all([check(all, content), content.code === element.code ? [] : heavy.lines(element.code, content.code), content.css === element.css ? [] : heavy.lines(element.css, content.css)])
-      const removedFields = element.fields.filter(({ name }) => !content.fields.some((field) => field.name === name)).map(({ name, label }) => ({ name, label }))
-      return { ...edit, changed: changedElementParts(element, content), code, css, removedFields }
+      const [edit, before, code, css] = await Promise.all([check(all, content, 'shown-after-publishing'), showVersion(all.element, all.version, 'shown-before-publishing'), content.code === element.code ? [] : heavy.lines(element.code, content.code), content.css === element.css ? [] : heavy.lines(element.css, content.css)])
+      const removed = element.fields.filter(({ name }) => !content.fields.some((field) => field.name === name))
+      const filled = await countFilled(all.element, removed.map(({ name }) => name))
+      const removedFields = removed.map(({ name, label }, index) => ({ name, label, pages: filled[index]! }))
+      return { ...edit, changed: changedElementParts(element, content), code, css, removedFields, before, after: edit.shown }
     },
 
     /** Looks for mistakes in something that is not saved, and returns what a page would need to show it. */
-    async tryOut(actor: Actor | null, wikiId: string, name: string, input: ElementContent): Promise<Pick<ElementEdit, 'problems' | 'hints'> & { template: (OwnElement & { document: PageDocument }) | null; css: string }> {
+    async tryOut(actor: Actor | null, wikiId: string, name: string, input: ElementContent): Promise<Pick<ElementEdit, 'problems' | 'hints' | 'shown'>> {
       await enter(db, actor, wikiId, 'manage')
-      await countAttempt(context, { key: `element-tries:${actor!.accountId}`, count: MOST_SAVES, period: HOUR })
+      await countAttempt(context, { key: `element-tries:${actor!.accountId}`, count: MOST_TRIES, period: HOUR })
       const element = await findElement(db, wikiId, name)
       const content = looseContent(input)
       const version = await findVersion(db, element.id, { id: element.versionId })
       const { problems, hints, finished } = await examine(wikiId, element, version.uses, content)
-      const { css } = content.css === '' ? { css: '' } : await heavy.css(content.css, { within: `ws-in-${element.name}` })
-      return { problems, hints, css, template: finished && { name: element.name, label: finished.label, about: finished.about, fields: finished.fields, content: finished.content, document: finished.document } }
+      return { problems, hints, shown: finished && await show(element, finished) }
     },
 
     /** Keeps what someone changed, mistakes included. Returns what to give next time as `saved`. */
@@ -300,14 +339,13 @@ export function createElementDrafts(context: Context, heavy: Heavy, change: Elem
     },
 
     /** One version, and what is different in the one that pages show now. */
-    async version(actor: Actor | null, wikiId: string, name: string, number: number): Promise<{ name: string; current: boolean; note: string; at: Date; content: ElementContent; changed: ElementPart[]; template: OwnElement & { document: PageDocument } }> {
+    async version(actor: Actor | null, wikiId: string, name: string, number: number): Promise<{ name: string; current: boolean; note: string; at: Date; content: ElementContent; changed: ElementPart[]; shown: ShownElement }> {
       await enter(db, actor, wikiId, 'manage')
       const element = await findElement(db, wikiId, name)
       const [version, current] = await Promise.all([findVersion(db, element.id, { number }), findVersion(db, element.id, { id: element.versionId })])
       const content = contentOfVersion(version)
       return {
-        name: element.name, current: version.id === current.id, note: version.note, at: version.createdAt, content, changed: changedElementParts(contentOfVersion(current), content),
-        template: { name: element.name, label: version.label, about: version.about, fields: version.fields as Field[], content: version.content, document: version.document as PageDocument },
+        name: element.name, current: version.id === current.id, note: version.note, at: version.createdAt, content, changed: changedElementParts(contentOfVersion(current), content), shown: await showVersion(element, version),
       }
     },
 

@@ -10,6 +10,8 @@ declare global {
       sessionId: string | null
       /** Rules of the wiki page on this screen, for a style element. */
       pageCss: string | null
+      /** CSS of elements that are not published, for a style element before the theme. */
+      elementCss: string | null
       /** Style sheets of the wiki's own elements on this screen, for `elementAddress`. */
       elementSheets: string[]
       /** Versions of the themes this screen needs. That of the page counts before that of the wiki, and null means none. */

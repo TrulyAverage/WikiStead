@@ -18,6 +18,7 @@ const LIMITS: [RegExp, () => { most: number; file?: number }][] = [
   [/\/-\/edit/, () => ({ most: 5_000_000 })],
   // The forms for archives and theme files look after their size themselves, so that the answer can be shown next to the field.
   [/\/-\/(restore|themes\/open)$/, () => ({ most: Infinity })],
+  [/\/-\/elements\/\[name\]/, () => ({ most: 1_000_000 })],
   // A theme with the most CSS it can have, written the way forms do.
   [/\/-\/themes\/\[id\]/, () => ({ most: 1_000_000 })],
   [/\/-\/look-up/, () => ({ most: 200_000 })],
@@ -91,6 +92,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   event.locals.place = place
   event.locals.pageCss = null
   event.locals.elementSheets = []
+  event.locals.elementCss = null
   event.locals.theme = {}
   event.locals.actor = null
   event.locals.sessionId = null
@@ -110,12 +112,12 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
 
   const css = () => event.locals.pageCss ?? ''
-  const response = await resolve(event, { transformPageChunk: ({ html }) => html.replace('</head>', () => `${elementLinks(event.locals)}${themeLink(event.locals)}${css() ? `<style id="page-css">${css()}</style>` : ''}</head>`) })
+  const response = await resolve(event, { transformPageChunk: ({ html }) => html.replace('</head>', () => `${elementLinks(event.locals)}${event.locals.elementCss ? `<style id="element-css">${event.locals.elementCss}</style>` : ''}${themeLink(event.locals)}${css() ? `<style id="page-css">${css()}</style>` : ''}</head>`) })
   const { headers } = response
   const policy = headers.get('content-security-policy')
   if (policy) {
     const { protocol, host, origin } = config.baseUrl
-    const styles = css() ? [`'sha256-${createHash('sha256').update(css()).digest('base64')}'`] : []
+    const styles = [css(), event.locals.elementCss ?? ''].filter(Boolean).map((text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`)
     // Signing in and joining lead from a form on one of the installation's hosts to another.
     let extended = allow(policy, 'form-action', [origin, ...(config.singleWiki ? [] : [`${protocol}//*.${host}`])])
     extended = allow(extended, 'style-src', styles)

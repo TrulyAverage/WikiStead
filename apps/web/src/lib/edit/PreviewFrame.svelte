@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte'
 
   /** Shows a page at the width it has on different screens. */
-  let { children }: { children: Snippet } = $props()
+  let { children, label = 'Preview of the page' }: { children: Snippet; label?: string } = $props()
 
   const WIDTHS = [{ name: 'Phone', width: 360 }, { name: 'Tablet', width: 768 }, { name: 'Desktop', width: 1120 }]
   let chosen: number | null = $state(null)
@@ -21,7 +21,7 @@
   </div>
 {/if}
 <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls) -->
-<div class={['frame', chosen !== null && 'sized']} role="region" aria-label="Preview of the page" tabindex="0" {@attach measure}>
+<div class={['frame', chosen !== null && 'sized']} role="region" aria-label={label} tabindex="0" {@attach measure}>
   <div style:width={chosen === null ? undefined : `${chosen}px`}>{@render children()}</div>
 </div>
 

@@ -4,6 +4,7 @@
   import { beforeNavigate, goto } from '$app/navigation'
   import Images from '#lib/edit/Images.svelte'
   import PreviewFrame from '#lib/edit/PreviewFrame.svelte'
+  import SaveState from '#lib/edit/SaveState.svelte'
   import Notice from '#lib/look/Notice.svelte'
   import Problem from '#lib/look/Problem.svelte'
   import type { FormResult } from '#lib/server/forms.ts'
@@ -180,7 +181,6 @@
     if (!unsaved || (!willUnload && to?.url.pathname === location.pathname)) return
     if (willUnload || !confirm('Leave without saving? Your last changes to the theme will be gone.')) cancel()
   })
-  const time = new Intl.DateTimeFormat('en-GB', { timeStyle: 'short' })
 </script>
 
 <svelte:head>
@@ -275,20 +275,7 @@
       <div class="save">
         <a class="down" href="#look">See the page</a>
         {#if !live}<button class="button">Save draft</button>
-        {:else if saving.state === 'failed'}<p class="wrong" role="alert">Your draft is not saved. {saving.message}</p>
-        {:else if saving.state === 'elsewhere'}
-          <div role="alert">
-            <p class="wrong">You changed this theme in another window in the meantime. Nothing from here is saved any more.</p>
-            <div class="actions">
-              <button type="button" class="button quiet" onclick={() => void saving.keep()}>Keep what is here</button>
-              <button type="button" class="button quiet" onclick={() => { saving.stop(); location.reload() }}>Load the other draft</button>
-            </div>
-          </div>
-        {:else if unsaved}<p class="help">Not saved yet</p>
-        {:else if saving.at && saving.saved === 0}<p class="help">This is what readers see, so there is no draft.</p>
-        {:else if saving.at}<p class="help">Draft saved at {time.format(saving.at)}. Readers still see version {theme.number}.</p>
-        {:else if draft}<p class="help">This is your draft. Readers still see version {theme.number}.</p>
-        {:else}<p class="help">This is what readers see. Your changes become a draft.</p>{/if}
+        {:else}<SaveState {saving} what="theme" number={theme.number} draft={draft !== null} />{/if}
       </div>
     </form>
     <section id="look" aria-label="What it looks like">
@@ -315,7 +302,6 @@
   .add { margin-top: 28px; }
   .css { margin-top: 48px; }
   [role='tabpanel'].css { margin-top: 0; }
-  .save .wrong { margin: 0 0 8px; }
   .save { position: sticky; bottom: 0; margin-top: 28px; padding: 12px 0; background: var(--paper); }
   .down { float: right; margin-left: 16px; }
   @media (min-width: 900px) {

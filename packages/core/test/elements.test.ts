@@ -52,6 +52,7 @@ test('the whole life of an element', async () => {
   expect(await core.elements.bringBack(ana, wikiId, 'character-card', 1)).toMatchObject({ number: 3 })
   await expect(core.elements.bringBack(ana, wikiId, 'character-card', 1)).rejects.toEqual(problem('invalid'))
 
+  world.pass({ seconds: 1 })
   await core.elements.rename(ana, wikiId, 'character-card', 'person')
   expect((await edit('character-card')).element.name).toBe('person')
   world.pass({ seconds: 1 })
@@ -125,8 +126,13 @@ test('the changes of two admins are joined, or one of them has to choose', async
 test('removed fields are named before publishing', async () => {
   const name = await add('Card')
   await publish(name, { fields: [field('side'), field('age')] })
+  for (const [title, settings] of [['a', { side: 'x' }], ['b', { age: '3' }]] as const) await core.pages.create(ana, wikiId, at(title), { ...content('x'), document: { version: 1, children: [{ type: 'quote', children: [{ type: `own:${name}`, settings }] }] } })
+  await core.elements.rename(ana, wikiId, name, 'person')
   await save(name, { fields: [field('age')] })
-  expect((await core.elements.review(ana, wikiId, name)).removedFields).toEqual([{ name: 'side', label: 'side' }])
+  expect((await core.elements.review(ana, wikiId, name)).removedFields).toEqual([{ name: 'side', label: 'side', pages: 1 }])
+  const { before, after } = await core.elements.review(ana, wikiId, name)
+  expect(before.template).toMatchObject({ name: 'shown-before-publishing', formerNames: ['person'] })
+  expect(after?.template.fields).toHaveLength(1)
 })
 
 test('no element contains itself', async () => {

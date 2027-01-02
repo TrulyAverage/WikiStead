@@ -57,7 +57,7 @@
         {#if theme.css}<p class="help">Has CSS as well, which the picture leaves out</p>{/if}
         {#if theme.adminsOnly}<p class="help">Only admins can choose it</p>{/if}
         {#if theme.drafts.length > 0}<p class="help">{drafts(theme)}</p>{/if}
-        <p class="edit"><a href="/-/themes/{theme.id}">Edit its look<span class="hidden"> ({theme.name})</span></a>, <a href="/-/themes/{theme.id}/file">save it as a file<span class="hidden"> ({theme.name})</span></a></p>
+        <p class="edit"><a href="/-/themes/{theme.id}">Edit its look{' '}<span class="hidden">({theme.name})</span></a>, <a href="/-/themes/{theme.id}/file">save it as a file{' '}<span class="hidden">({theme.name})</span></a></p>
         <details open={wrong?.problem !== undefined}>
           <summary>Change</summary>
           <form class="stack" method="post" action="?/change" {@attach submit({ keep: true })}>

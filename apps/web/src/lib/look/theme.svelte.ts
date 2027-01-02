@@ -5,6 +5,22 @@ const sheets = new Map<string, CSSStyleSheet>()
 let wanted: string | null = null
 let shown: CSSStyleSheet | null = null
 
+/** Style sheets that the theme has to win over. */
+const below = new Set<CSSStyleSheet>()
+
+/** Adds CSS that the theme wins over, until the function that this returns is called. */
+export function addBelow(css: string): () => void {
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(css)
+  below.add(sheet)
+  document.adoptedStyleSheets = [sheet, ...document.adoptedStyleSheets]
+  document.getElementById('element-css')?.remove()
+  return () => {
+    below.delete(sheet)
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter((other) => other !== sheet)
+  }
+}
+
 /** The theme chosen in an editor, while one is open. It counts instead of the one the screen came with. */
 export const editing: { css: string | null | undefined } = $state({ css: undefined })
 
@@ -32,8 +48,9 @@ export async function showTheme(css: string | null): Promise<void> {
   const sheet = css ? sheets.get(css) ?? null : null
   // The element from the first answer stays if its CSS could not be fetched a second time.
   if (css && !sheet) return
-  // First, because the rules of a page come after those of its theme.
-  document.adoptedStyleSheets = [...(sheet ? [sheet] : []), ...document.adoptedStyleSheets.filter((other) => other !== shown)]
+  // Almost first, because the rules of a page come after those of its theme.
+  const others = document.adoptedStyleSheets.filter((other) => other !== shown && !below.has(other))
+  document.adoptedStyleSheets = [...below, ...(sheet ? [sheet] : []), ...others]
   shown = sheet
   document.getElementById('theme-css')?.remove()
 }

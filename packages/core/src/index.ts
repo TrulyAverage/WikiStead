@@ -64,7 +64,7 @@ export type { Look, ThemeChoice, ThemeEntry, ThemeOffer, ThemeSheet } from './th
 export { MOST_FILE_BYTES, type ThemeFile } from './theme-files.ts'
 export { type ImageState, MOST_NOTE, type NewerTheme, type ThemeDraft, type ThemeEdit, type ThemeReview, type ThemeVersion } from './theme-drafts.ts'
 export type { ElementEntry, KnownElement } from './elements.ts'
-export { type ElementDraft, type ElementEdit, type ElementProblem, type ElementReview, type ElementVersionEntry, MOST_ELEMENT_CODE, MOST_ELEMENT_CSS, type NewerElement } from './element-drafts.ts'
+export { type ElementDraft, type ElementEdit, type ElementProblem, type ElementReview, type ElementVersionEntry, MOST_ELEMENT_CODE, MOST_ELEMENT_CSS, type NewerElement, type ShownElement } from './element-drafts.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart, ThemeRef } from './versions.ts'
