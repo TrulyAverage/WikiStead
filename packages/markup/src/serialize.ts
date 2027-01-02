@@ -1,7 +1,7 @@
 import {
   LIMITS, normalizeDocument, ownName, TOO_LARGE, type ElementDeclaration, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type SettingValue, type TextNode,
 } from '@wikistead/document'
-import type { BlockContent, InlineCode, ListItem, PhrasingContent, Root, RootContent, TableRow } from 'mdast'
+import type { BlockContent, InlineCode, ListItem, PhrasingContent, Root, RootContent, TableRow, Text } from 'mdast'
 import type { ContainerDirective, LeafDirective, TextDirective } from 'mdast-util-directive'
 import { gfmStrikethroughToMarkdown } from 'mdast-util-gfm-strikethrough'
 import { gfmTableToMarkdown } from 'mdast-util-gfm-table'
@@ -34,7 +34,7 @@ function options(registry: ElementRegistry): Options {
       gfmTableToMarkdown({ tablePipeAlign: false }),
       gfmStrikethroughToMarkdown(),
       {
-        handlers: { containerDirective: writeContainer, leafDirective: writeLeaf, textDirective: writeInline, inlineCode: writeCode },
+        handlers: { ...(registry.template ? { text: writeWithFields } : {}), containerDirective: writeContainer, leafDirective: writeLeaf, textDirective: writeInline, inlineCode: writeCode },
         unsafe: [
           { atBreak: true, character: ':', after: ':' },
           { character: ':', after: `(?:${inlineNames(registry).join('|')})\\[`, inConstruct: 'phrasing' },
@@ -218,6 +218,13 @@ function writeAttributes(attributes: ContainerDirective['attributes']): string {
   const parts = Object.entries(attributes ?? {}).map(([name, value]) =>
     typeof value === 'string' ? `${name}="${value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"` : name)
   return parts.length > 0 ? `{${parts.join(' ')}}` : ''
+}
+
+/** Brackets around the name of a field need no backslash, except where they would be read as a link. */
+const writeWithFields: Handle & { peek?: Handle } = (node: Text, _parent, state, info) => {
+  const text = state.safe(node.value, info)
+  if (state.stack.includes('textDirectiveLabel')) return text
+  return text.replace(/(?<!\\)((?:\\\\)*)\\\[([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\\?\](?!\()/g, '$1[$2]')
 }
 
 /** In tables a pipe has to be escaped even inside code. See `tableCodeFromMarkdown` for the matching rule. */

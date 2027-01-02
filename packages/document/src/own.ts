@@ -13,6 +13,14 @@ export const isFieldName = (name: string): boolean => name.length <= MOST_NAME &
 /** Whether an own element can have this name. In code, `own-` in front says that the element is not the built-in one. */
 export const isOwnName = (name: string) => name.length >= 2 && isFieldName(name) && !name.startsWith('own-')
 
+const FIELD = /\[([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\]/g
+
+/** The names in brackets in a text of an own element. Only those of its fields mean something. */
+export const fieldsIn = (text: string): string[] => Array.from(text.matchAll(FIELD), (match) => match[1]!)
+export const replaceFields = (text: string, value: (name: string) => string | null): string => text.replace(FIELD, (found, name: string) => value(name) ?? found)
+/** The name of the field, if the text is one in brackets and nothing else. */
+export const fieldAlone = (text: unknown): string | null => (typeof text === 'string' && text.startsWith('[') && fieldsIn(text)[0]?.length === text.length - 2 ? fieldsIn(text)[0]! : null)
+
 /** The name of an own element, or null for everything else. */
 export function ownName(type: string): string | null {
   const name = type.startsWith(PREFIX) ? type.slice(PREFIX.length) : ''

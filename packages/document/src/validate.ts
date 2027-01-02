@@ -1,6 +1,6 @@
 import { checkHref } from './links.ts'
 import { checkSetting, hasForbiddenCharacters } from './settings.ts'
-import { checkValues, ownName, shownType } from './own.ts'
+import { checkValues, fieldAlone, ownName, shownType } from './own.ts'
 import type { ElementDeclaration, ElementRegistry, PageDocument } from './types.ts'
 
 export interface DocumentProblem {
@@ -185,7 +185,7 @@ class Checker {
     if (!Array.isArray(node.marks)) return this.report(path, 'This text has unknown formatting.')
     const seen = new Set<unknown>()
     for (const mark of node.marks) {
-      const problem = checkMark(mark)
+      const problem = checkMark(mark, this.registry.template)
       if (problem) return this.report(path, problem)
       const { type } = mark as Fields
       if (seen.has(type)) return this.report(path, `This text has ${String(type)} formatting twice.`)
@@ -228,6 +228,7 @@ class Checker {
         this.report(path, `${declaration.label} has no setting called "${name}".`)
         continue
       }
+      if (this.registry.template && fieldAlone(value) !== null) continue
       const problem = checkSetting(declaration.settings[name]!, value)
       if (problem) this.report(path, problem)
     }
@@ -249,11 +250,11 @@ class Checker {
   }
 }
 
-function checkMark(mark: unknown): string | null {
+function checkMark(mark: unknown, template: boolean): string | null {
   if (isRecord(mark)) {
     if (mark.type === 'link') {
       if (typeof mark.href !== 'string' || !hasOnlyKeys(mark, ['type', 'href'])) return 'This link has no address.'
-      return checkHref(mark.href)
+      return template && fieldAlone(mark.href) !== null ? null : checkHref(mark.href)
     }
     if (SIMPLE_MARKS.includes(mark.type as string) && hasOnlyKeys(mark, ['type'])) return null
   }

@@ -77,6 +77,8 @@ export interface ElementRegistry {
   all(): ElementDeclaration[]
   /** The elements that the wiki made itself. */
   own(): OwnElement[]
+  /** Whether this is for writing an own element, where a field such as `[name]` can stand for any value. */
+  readonly template: boolean
 }
 
 export function isText(node: PageNode): node is TextNode {

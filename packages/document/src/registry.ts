@@ -4,8 +4,9 @@ import type { ElementDeclaration, ElementRegistry, OwnElement } from './types.ts
 /**
  * `own` has the elements that the wiki made itself. `kept` are names of elements that are gone but still on the page,
  * which has to stay possible. `any` accepts every name.
+ * For `template`, see `ElementRegistry`.
  */
-export function createRegistry(declarations: ElementDeclaration[], own: { elements: OwnElement[]; kept: string[] } | 'any' = { elements: [], kept: [] }): ElementRegistry {
+export function createRegistry(declarations: ElementDeclaration[], own: { elements: OwnElement[]; kept: string[] } | 'any' = { elements: [], kept: [] }, { template = false } = {}): ElementRegistry {
   const byType = new Map<string, ElementDeclaration>()
   for (const declaration of declarations) {
     if (byType.has(declaration.type)) {
@@ -26,6 +27,7 @@ export function createRegistry(declarations: ElementDeclaration[], own: { elemen
     },
     all: () => builtIn,
     own: () => elements,
+    template,
   }
 }
 

@@ -1,7 +1,7 @@
 export * from './types.ts'
 export { checkSetting, hasForbiddenCharacters, PALETTE, removeForbiddenCharacters } from './settings.ts'
 export { createRegistry } from './registry.ts'
-export { checkValue, FIELD_KINDS, findHints, isFieldName, isOwnName, labelOf, linkOf, OWN_LIMITS, ownName, readValue, typeOfOwn } from './own.ts'
+export { checkValue, FIELD_KINDS, fieldAlone, fieldsIn, findHints, isFieldName, isOwnName, labelOf, linkOf, OWN_LIMITS, ownName, readValue, replaceFields, typeOfOwn } from './own.ts'
 export { checkElementName, coreElements, coreRegistry, openRegistry } from './elements.ts'
 export { checkHref } from './links.ts'
 export { LIMITS, TOO_LARGE, validateDocument, type DocumentProblem, type ValidationResult } from './validate.ts'

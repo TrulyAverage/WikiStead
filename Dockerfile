@@ -10,6 +10,7 @@ COPY packages/db/package.json packages/db/
 COPY packages/document/package.json packages/document/
 COPY packages/editor/package.json packages/editor/
 COPY packages/markup/package.json packages/markup/
+COPY packages/elements/package.json packages/elements/
 COPY packages/render/package.json packages/render/
 COPY packages/theme/package.json packages/theme/
 
@@ -27,6 +28,7 @@ COPY packages/db/src packages/db/src
 COPY packages/db/migrations packages/db/migrations
 COPY packages/document/src packages/document/src
 COPY packages/markup/src packages/markup/src
+COPY packages/elements/src packages/elements/src
 COPY packages/render/src packages/render/src
 COPY packages/theme/src packages/theme/src
 COPY apps/web/server.js apps/web/
