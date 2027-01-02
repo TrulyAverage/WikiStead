@@ -1,5 +1,5 @@
 import {
-  normalizeDocument, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type Settings, type TextNode,
+  normalizeDocument, ownName, type ElementNode, type ElementRegistry, type Mark, type PageDocument, type PageNode, type Settings, type TextNode,
 } from '@wikistead/document'
 import { escapeHtml, openTag, tag } from './html.ts'
 import { elementLook, settingsOf } from './look.ts'
@@ -66,6 +66,9 @@ class Renderer {
   private block(node: ElementNode): string {
     const settings = settingsOf(node, this.options.registry)
     const children = node.children ?? []
+    const own = ownName(node.type)
+    // The outer box limits the CSS of the element, which can change the inner one.
+    if (own !== null) return tag('div', { class: `ws-in-${own}` }, tag('div', { class: `ws-own ws-own-${own}` }, this.blocks(children)))
     switch (node.type) {
       case 'paragraph':
         return tag('p', {}, this.inline(children))
@@ -113,6 +116,8 @@ class Renderer {
       }
       case 'toc':
         return this.contents(Number(settings.depth))
+      case 'notice':
+        return tag('div', { class: 'ws-notice', role: 'note' }, title(settings) + tag('p', {}, escapeHtml(String(settings.text))) + this.blocks(children))
       default:
         throw new Error(`There is no way to render the element "${node.type}".`)
     }

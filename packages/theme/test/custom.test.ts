@@ -2,12 +2,12 @@ import parse from 'css-tree/parser'
 import walk from 'css-tree/walker'
 import * as fc from 'fast-check'
 import { expect, test } from 'vitest'
-import { compileCss, MOST_CSS } from '../src/index.ts'
+import { compileCss, type CssPlace, MOST_CSS } from '../src/index.ts'
 import { HOSTILE_SHEETS, hostileRules, hostileSheet } from './hostile.ts'
 
 const TOP = ':is(.ws-frame,#ws-css) '
-const clean = (source: string, frame?: string) => {
-  const { css, problems } = compileCss(source, frame)
+const clean = (source: string, place?: CssPlace) => {
+  const { css, problems } = compileCss(source, place)
   expect(problems).toEqual([])
   return css.trim()
 }
@@ -15,7 +15,7 @@ const messages = (source: string) => compileCss(source).problems.map(({ line, co
 
 test('every selector is limited to the frame around the area', () => {
   expect(clean('.ws-box, body > p { color: red }')).toBe(`${TOP}.ws-box,${TOP}body>p{color:red}`)
-  expect(clean('.ws-area { color: red }', 'draft')).toBe(':is(.ws-frame.draft,#ws-css) .ws-area{color:red}')
+  expect(clean('.ws-area { color: red }', { frame: 'draft' })).toBe(':is(.ws-frame.draft,#ws-css) .ws-area{color:red}')
   expect(clean('@media (min-width: 600px) { p { color: red } }')).toBe(`@media (min-width:600px){${TOP}p{color:red}}`)
   expect(clean('@container ws-area (min-width: 9px) { p { a: b } }')).toContain(`{${TOP}p{a:b}}`)
   expect(clean('@supports (display: grid) { p { a: b } } @starting-style { p { a: b } }')).toBe(`@supports (display:grid){${TOP}p{a:b}}\n@starting-style{${TOP}p{a:b}}`)
@@ -48,12 +48,12 @@ test('images are those of the wiki', () => {
 })
 
 test('what could fetch something or reach further is refused with its place', () => {
-  const files = 'Themes cannot load files from elsewhere. Write the rules here, and choose one of the built-in fonts.'
+  const files = 'CSS cannot load files from elsewhere. Write the rules here, and choose one of the built-in fonts.'
   expect(messages('p { a: b }\n  @import "x.css";')).toEqual([`2:3 ${files}`])
   expect(messages('@font-face { src: url(x) }')).toEqual([`1:1 ${files}`])
-  for (const name of ['layer', 'scope', 'property', 'counter-style', 'page', 'charset', 'namespace', 'view-transition', 'nonsense']) expect(messages(`@${name} x { }`), name).toEqual([`1:1 Themes cannot use @${name}.`])
-  expect(messages('@layer a, b;')).toEqual(['1:1 Themes cannot use @layer.'])
-  for (const name of ['src', 'element', 'paint', '-moz-element', 'image']) expect(messages(`p { a: ${name}("x") }`), name).toEqual([`1:5 Themes cannot use ${name}().`])
+  for (const name of ['layer', 'scope', 'property', 'counter-style', 'page', 'charset', 'namespace', 'view-transition', 'nonsense']) expect(messages(`@${name} x { }`), name).toEqual([`1:1 CSS here cannot use @${name}.`])
+  expect(messages('@layer a, b;')).toEqual(['1:1 CSS here cannot use @layer.'])
+  for (const name of ['src', 'element', 'paint', '-moz-element', 'image']) expect(messages(`p { a: ${name}("x") }`), name).toEqual([`1:5 CSS here cannot use ${name}().`])
   expect(messages('p { a: image-set(var(--x) 1x) }')).toEqual(['1:5 Write the names of images directly into image-set().'])
   expect(messages('p { Forced-Color-Adjust: none }')).toEqual(['1:5 Readers who need high contrast choose their own colors. Remove this line.'])
   for (const text of ['p { background: u\\72l(x) }', 'p { \\63olor: red }', '@\\69mport "x";', 'p { color: r\\65 d }', 'p { a: \\66oo(1) }']) expect(messages(text), text).toHaveLength(1)
@@ -107,8 +107,8 @@ test('says which custom properties it sets', () => {
 const CONDITION_NOTES = /^(Unknown feature|Colon is expected)/
 
 /** Everything a style sheet contains that could matter outside of it. */
-function inspect(css: string): void {
-  const inFrame = (selector: string) => selector.startsWith(':is(.ws-frame,#ws-css) ') || selector.startsWith('&') || selector.startsWith(':where(.ws-frame) ')
+function inspect(css: string, root = '.ws-frame'): void {
+  const inFrame = (selector: string) => selector.startsWith(`:is(${root},#ws-css) `) || selector.startsWith('&') || selector.startsWith(`:where(${root}) `)
   const errors: string[] = []
   const tree = parse(css, { parseCustomProperty: true, onParseError: ({ message }) => { if (!CONDITION_NOTES.test(message)) errors.push(message) } })
   expect(errors, css).toEqual([])
@@ -128,6 +128,14 @@ function inspect(css: string): void {
 }
 
 test.each(HOSTILE_SHEETS)('limits %s', (source) => inspect(compileCss(source).css))
+
+const BOX = '.ws-frame .ws-in-card'
+test('the CSS of an element stays in the boxes around it', async () => {
+  const within = { within: 'ws-in-card' }
+  expect(clean('.ws-own-card, h3 { color: red; &, :root & { top: 0 } }', within)).toBe(`:is(${BOX},#ws-css) .ws-own-card,:is(${BOX},#ws-css) h3{color:red;&,:where(${BOX}) :root &{top:0}}`)
+  for (const source of HOSTILE_SHEETS) inspect(compileCss(source, within).css, BOX)
+  await fc.assert(fc.property(hostileSheet, (source) => inspect(compileCss(source, within).css, BOX)), { numRuns: 1000, seed: 7 })
+}, 60_000)
 
 test('whatever someone writes, the result is harmless and can be read again', async () => {
   await fc.assert(fc.property(hostileSheet, (source) => inspect(compileCss(source).css)), { numRuns: 1000, seed: 7 })

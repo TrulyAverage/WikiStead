@@ -9,6 +9,6 @@ const uses = readUses([area, base])
 
 self.onmessage = ({ data: { id, source } }: MessageEvent<Question>) => {
   const rules: CssRule[] = []
-  self.postMessage({ id, compiled: compileCss(source, 'draft', rules), rules, uses } satisfies Answer)
+  self.postMessage({ id, compiled: compileCss(source, { frame: 'draft' }, rules), rules, uses } satisfies Answer)
 }
 self.postMessage('ready')

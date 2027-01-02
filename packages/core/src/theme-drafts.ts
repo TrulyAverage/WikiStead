@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import { type Queries, schema } from '@wikistead/db'
-import { changedParts, checkTheme, type CssProblem, isTooLong, mergeThemes, type ThemeContent, type ThemeMerge, tidyCss, TOO_LONG, themeCss, themeSettings, type ThemeValues } from '@wikistead/theme'
+import { changedParts, checkTheme, type CssPlace, type CssProblem, isTooLong, mergeThemes, type ThemeContent, type ThemeMerge, tidyCss, TOO_LONG, themeCss, themeSettings, type ThemeValues } from '@wikistead/theme'
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, lt, sql } from 'drizzle-orm'
 import { type Entry, enter, writeLog } from './access.ts'
 import type { LineChange } from './compare.ts'
@@ -155,7 +155,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     return { number }
   }
 
-  const readCss = async (css: string, frame?: string) => (css === '' ? { css: '', problems: [], images: [], sets: [] } : heavy.css(css, frame))
+  const readCss = async (css: string, place?: CssPlace) => (css === '' ? { css: '', problems: [], images: [], sets: [] } : heavy.css(css, place))
 
   /** A theme with what the person changed in it so far. */
   async function find(actor: Actor | null, wikiId: string, themeId: string) {
@@ -204,7 +204,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     async draftCss(actor: Actor | null, wikiId: string, themeId: string): Promise<string> {
       const { draft, theme } = (await find(actor, wikiId, themeId)).found
       const { values, css } = draft ?? theme
-      return themeCss(values, 'draft') + (await readCss(css, 'draft')).css
+      return themeCss(values, 'draft') + (await readCss(css, { frame: 'draft' })).css
     },
 
     /** Looks up the images of a theme that is being changed. */

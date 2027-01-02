@@ -13,6 +13,8 @@
     "@wikistead/theme": "workspace:*"
   },
   "devDependencies": {
+    "@wikistead/elements": "workspace:*",
+    "@wikistead/markup": "workspace:*",
     "@wikistead/markup": "workspace:*",
     "fast-check": "^5.0.1",
     "parse5": "^8.1.1"

@@ -43,3 +43,10 @@ test('the document has the same names and examples', () => {
   for (const { title, about } of EXAMPLES) expect(text).toContain(`### ${title}\n\n${about}\n`)
   for (const css of shown) expect(compileCss(css!).problems, css).toEqual([])
 })
+
+test('the classes of own elements are stable, apart from the frame around them', () => {
+  expect(isStable('ws-own')).toBe(true)
+  expect(isStable('ws-own-character-card')).toBe(true)
+  expect(isStable('ws-notice')).toBe(true)
+  expect(isStable('ws-in-character-card')).toBe(false)
+})

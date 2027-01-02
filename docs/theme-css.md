@@ -66,6 +66,8 @@ Two names are there for `@container`. `ws-area` has the width of the wiki, and `
 | `.ws-tablist` | The row of buttons above the tabs. It is only there once scripts run |
 | `.ws-gallery` | A gallery |
 | `.ws-image` | An image with its caption |
+| `.ws-own` | An element that this wiki made. Each one also has a class with its name, such as ws-own-character-card |
+| `.ws-notice` | The note in place of an element that cannot be shown |
 | `.ws-missing-file` | The note in place of an image that does not exist |
 
 ### What authors chose for an element

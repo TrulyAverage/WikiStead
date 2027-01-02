@@ -33,7 +33,7 @@ test('a custom property leads to its setting', () => {
 
 test('rules say what they match as a whole, and for which screens', () => {
   const rules: CssRule[] = []
-  compileCss('.a, .b { & .c { top: 0 } & > [x="&"] { top: 0 } }\n@media (width > 9px) { @media print { p { top: 0 } } q { top: 0 } }', 'draft', rules)
+  compileCss('.a, .b { & .c { top: 0 } & > [x="&"] { top: 0 } }\n@media (width > 9px) { @media print { p { top: 0 } } q { top: 0 } }', { frame: 'draft' }, rules)
   const root = ':is(.ws-frame.draft,#ws-css)'
   expect(rules.map(({ matches, media }) => [matches, media])).toEqual([
     [`${root} .a,${root} .b`, []], [`:is(${root} .a,${root} .b) .c`, []], [`:is(${root} .a,${root} .b)>[x="&"]`, []],

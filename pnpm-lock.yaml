@@ -312,6 +312,9 @@ importers:
         specifier: workspace:*
         version: link:../theme
     devDependencies:
+      '@wikistead/elements':
+        specifier: workspace:*
+        version: link:../elements
       '@wikistead/markup':
         specifier: workspace:*
         version: link:../markup

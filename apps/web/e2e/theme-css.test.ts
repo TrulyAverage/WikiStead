@@ -226,7 +226,7 @@ test('mistakes and hints lead to their line, and undo stays in the CSS', async (
   // Half a rule changes nothing that is there already.
   await page.keyboard.type('h1 { color: blue; } a { outline: none; backgroud: red; font-size: 9px } @import "x";')
   await expect(page.getByText('One mistake in the CSS')).toBeVisible()
-  await page.getByRole('button', { name: 'Line 2: Themes cannot load files' }).click()
+  await page.getByRole('button', { name: 'Line 2: CSS cannot load files' }).click()
   await expect(field).toBeFocused()
   await expect(page.locator('.cm-activeLine')).toContainText('@import')
   await expect(page.locator('.cm-lintRange-error')).toBeVisible()

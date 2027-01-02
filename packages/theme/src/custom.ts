@@ -55,7 +55,7 @@ export interface CssRule {
 }
 
 const UNREADABLE = 'This cannot be read.'
-const FILES = 'Themes cannot load files from elsewhere. Write the rules here, and choose one of the built-in fonts.'
+const FILES = 'CSS cannot load files from elsewhere. Write the rules here, and choose one of the built-in fonts.'
 const IMAGE = 'Use the name of an image of this wiki, such as url(banner.png).'
 const CONDITIONS = ['media', 'container', 'supports', 'starting-style']
 const FETCHING = ['src', 'url', 'element', '-moz-element', 'paint', 'image', 'expression']
@@ -110,13 +110,20 @@ function readTokens(source: string): { problems: { offset: number; message: stri
   return { problems, tooDeep: deepest > MOST_DEPTH }
 }
 
+/** Where the rules count. */
+export interface CssPlace {
+  /** The class of the only frame to change, such as that of a preview. */
+  frame?: string
+  /** The class of the boxes to change, for the CSS of an own element. */
+  within?: string
+}
+
 /**
  * Turns the CSS that someone wrote for a theme into what browsers get. Every rule only counts inside the frame around
  * the area of a wiki, and nothing in it can fetch something from elsewhere. The result is written from what the parser
- * understood, so nothing that it skipped gets through. `frame` is the class of the only frame to change, such as that
- * of a preview. `rules` receives every rule that is not refused. Never throws.
+ * understood, so nothing that it skipped gets through. `rules` receives every rule that is not refused. Never throws.
  */
-export function compileCss(text: string, frame?: string, rules?: CssRule[], places?: ImagePlace[]): CompiledCss {
+export function compileCss(text: string, { frame, within: box }: CssPlace = {}, rules?: CssRule[], places?: ImagePlace[]): CompiledCss {
   const result: CompiledCss = { css: '', problems: [], images: [], fonts: [], sets: [] }
   if (isTooLong(text)) return { ...result, problems: [{ line: 1, column: 1, message: TOO_LONG }] }
   const source = text.replace(/\r\n?|\f/g, '\n')
@@ -163,7 +170,7 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[], plac
   }
   if (tree.type !== 'StyleSheet') return finish('')
 
-  const root = frame ? `.ws-frame.${frame}` : '.ws-frame'
+  const root = `.ws-frame${frame ? `.${frame}` : ''}${box ? ` .${box}` : ''}`
   const seen = { images: new Set<string>(), fonts: new Set<FontName>(), sets: new Map<string, number>() }
   const startOf = (node: CssNode) => node.loc?.start.offset ?? 0
   let current: CssRule | null = null
@@ -221,7 +228,7 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[], plac
       if (name.includes('\\') || node.type === 'UnicodeRange') throw new Refusal('Write this without a backslash.')
       if (node.type !== 'Function') return
       const called = name.toLowerCase()
-      if (FETCHING.includes(called)) throw new Refusal(called === 'url' ? IMAGE : `Themes cannot use ${name}().`)
+      if (FETCHING.includes(called)) throw new Refusal(called === 'url' ? IMAGE : `CSS here cannot use ${name}().`)
       if (IMAGE_SETS.includes(called)) {
         node.children.forEach((child, item) => {
           if (child.type === 'String') node.children.replace(item, List.prototype.createItem({ type: 'Url', value: child.value, loc: child.loc } as CssNode))
@@ -353,7 +360,7 @@ export function compileCss(text: string, frame?: string, rules?: CssRule[], plac
       if (inside) throw new Refusal('Write @keyframes outside of other rules.')
       return readKeyframes(rule)
     }
-    if (!CONDITIONS.includes(name)) throw new Refusal(`Themes cannot use @${name}.`)
+    if (!CONDITIONS.includes(name)) throw new Refusal(`CSS here cannot use @${name}.`)
     if (!rule.block || (name === 'starting-style') !== (rule.prelude === null)) throw new Refusal(UNREADABLE)
     if (rule.prelude) refuseRaw(rule.prelude)
     const condition = rule.prelude ? generate(rule.prelude) : ''

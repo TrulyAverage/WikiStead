@@ -81,6 +81,14 @@
 .ws-page > :first-child,
 .ws-page :is(.ws-box, .ws-infobox, .ws-column, .ws-tab, blockquote) > :first-child { margin-top: 0; }
 
+/* The same for what is last or first inside an element of the wiki. */
+.ws-page :is(.ws-box, .ws-infobox, .ws-column, .ws-tab, .ws-collapsible, .ws-notice, blockquote, li) > :last-child > .ws-own > :last-child { margin-bottom: 0; }
+.ws-page > :first-child > .ws-own > :first-child,
+.ws-page :is(.ws-box, .ws-infobox, .ws-column, .ws-tab, .ws-notice, blockquote) > :first-child > .ws-own > :first-child { margin-top: 0; }
+
+.ws-notice { display: flow-root; margin: 0 0 1.5rem; padding: 1rem; border: 1px dashed var(--ws-soft-ink); }
+.ws-page .ws-notice > :last-child { margin-bottom: 0; }
+
 /* Shared style settings. Generated rules use one class, so these must not use more than one. */
 
 .ws-styled {

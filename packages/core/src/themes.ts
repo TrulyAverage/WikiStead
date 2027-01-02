@@ -296,7 +296,7 @@ export function createThemes(context: Context, publishing: Heavy, reading: Heavy
         const sample = part === 'sample' || part === 'preview' ? `sample-${versionId}` : undefined
         const withOwn = version.own && (part === 'all' || part === 'preview')
         const [source] = withOwn ? await db.select({ css: themeVersions.css }).from(themeVersions).where(eq(themeVersions.id, versionId)) : []
-        const own = source ? await reading.css(source.css, sample) : { css: '', fonts: [] }
+        const own = source ? await reading.css(source.css, { frame: sample }) : { css: '', fonts: [] }
         sheet = [...new Set([...fontsOf(values), ...own.fonts])].map(fontFaces).join('') + themeCss(values, sample) + own.css
       }
       finished.delete(key)

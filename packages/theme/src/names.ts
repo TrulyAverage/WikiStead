@@ -46,6 +46,8 @@ export const CLASSES: { title: string; classes: ThemeName[] }[] = [
     { names: ['ws-tablist'], about: 'The row of buttons above the tabs. It is only there once scripts run' },
     { names: ['ws-gallery'], about: 'A gallery' },
     { names: ['ws-image'], about: 'An image with its caption' },
+    { names: ['ws-own'], about: 'An element that this wiki made. Each one also has a class with its name, such as ws-own-character-card' },
+    { names: ['ws-notice'], about: 'The note in place of an element that cannot be shown' },
     { names: ['ws-missing-file'], about: 'The note in place of an image that does not exist' },
   ] },
   { title: 'What authors chose for an element', classes: [
@@ -59,11 +61,12 @@ export const CLASSES: { title: string; classes: ThemeName[] }[] = [
 ]
 
 /** Classes that are there for WikiStead itself. They can change, or mean something else, in any version. */
-const INTERNAL = /^ws-(frame|canvas|styled|natural|fixed|hidden|css|v\d+)$/
+const INTERNAL = /^ws-(frame|canvas|styled|natural|fixed|hidden|css|in-.+|v\d+)$/
+const OWN = /^ws-own-[a-z][a-z0-9-]*$/
 const stable = new Set(CLASSES.flatMap(({ classes }) => classes.flatMap(({ names }) => names)))
 
 /** Whether CSS can rely on a class. Null if no element has it. */
-export const isStable = (name: string): boolean | null => (stable.has(name) ? true : INTERNAL.test(name) ? false : null)
+export const isStable = (name: string): boolean | null => (stable.has(name) || OWN.test(name) ? true : INTERNAL.test(name) ? false : null)
 
 const filledBy = (property: string) => settingsSet(property).map((setting) => `“${themeSettings[setting]!.label}”`).join(' and ')
 const OF_SETTINGS = [

@@ -1,6 +1,6 @@
 export { BAR, contrast, fixColor, hardToRead, mix, onImage, type Pair, VISIBLE } from './colors.ts'
 export { themeCss } from './css.ts'
-export { type CompiledCss, compileCss, type CssProblem, type CssRule, findImages, type ImagePlace, isTooLong, MOST_CSS, renameImages, tidyCss, TOO_LONG } from './custom.ts'
+export { type CompiledCss, compileCss, type CssPlace, type CssProblem, type CssRule, findImages, type ImagePlace, isTooLong, MOST_CSS, renameImages, tidyCss, TOO_LONG } from './custom.ts'
 export { settingsSet } from './fills.ts'
 export { FONTS, type Font, type FontName } from './fonts.ts'
 export { changedParts, changedSettings, mergeThemes, type ThemeConflict, type ThemeContent, type ThemeMerge } from './merge.ts'

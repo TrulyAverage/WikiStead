@@ -9,7 +9,7 @@ const browser = {
 }
 function hints(css: string): string[] {
   const rules: CssRule[] = []
-  compileCss(css, 'draft', rules)
+  compileCss(css, { frame: 'draft' }, rules)
   return hintsFor(rules, browser).map(({ line, message }) => `${line} ${message}`)
 }
 

@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads'
 import type { ParseResult } from '@wikistead/markup'
-import type { CompiledCss, ImagePlace } from '@wikistead/theme'
+import type { CompiledCss, CssPlace, ImagePlace } from '@wikistead/theme'
 import type { LineChange } from './compare.ts'
 import { mergeTags, mergeValue } from './merge.ts'
 import { Problem } from './problem.ts'
@@ -11,7 +11,7 @@ export interface Heavy {
   merge(base: Content, mine: Content, theirs: Content): Promise<Merge>
   compare(before: Content, after: Content): Promise<Comparison>
   /** See `compileCss`. */
-  css(source: string, frame?: string): Promise<CompiledCss>
+  css(source: string, place?: CssPlace): Promise<CompiledCss>
   /** See `findImages`. */
   images(css: string): Promise<ImagePlace[]>
   /** See `compareLines`. */
@@ -98,7 +98,7 @@ export function createHeavy(options: { workers: number; timeout: number; queue: 
   return {
     parse: (markup) => run('parse', [markup]),
     compare: (before, after) => run('compare', [before, after]),
-    css: (source, frame) => run('css', [source, frame]),
+    css: (source, place) => run('css', [source, place]),
     images: (css) => run('images', [css]),
     lines: (before, after) => run('lines', [before, after]),
     async merge(base, mine, theirs) {
