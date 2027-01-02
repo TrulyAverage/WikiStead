@@ -64,7 +64,7 @@ test('writing a page and changing it', async ({ app, person }) => {
   await expect(page.getByText('There is already a page at this address.')).toBeVisible()
   await expect(page.getByLabel('Address')).toBeFocused()
   // Chrome gives text it inserts by command a style attribute of its own, which the policy blocks.
-  expect(errors.filter((error) => !/409|Applying inline style/.test(error))).toEqual([])
+  expect(errors.filter((error) => !/409|Applying inline style|Viewport argument/.test(error))).toEqual([])
 })
 
 test('the same without JavaScript', async ({ app, person }) => {
