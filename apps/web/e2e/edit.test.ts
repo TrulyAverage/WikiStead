@@ -390,6 +390,28 @@ test('writing with the keyboard only', async ({ app, person }) => {
   await expect(page.locator('.ws-page')).toHaveText('Fill it at dusk.')
 })
 
+for (const editor of ['visual', 'code'] as const) {
+  test(`someone who types while the ${editor} editor loads goes on at the same place`, async ({ app, person }) => {
+    const url = await wiki(app, `early-${editor}`)
+    await app.write('ada', `early-${editor}`, 'oil', 'First.\n\nSecond.', { title: 'Oil' })
+    const page = await person('ada', { editor })
+    let go = () => {}
+    const loaded = new Promise<void>((resolve) => { go = resolve })
+    await page.route('**/-/look-up/elements*', async (route) => { await loaded; await route.continue() })
+    await page.goto(`${url}/-/enter?to=/-/edit/oil`)
+    const field = page.locator('textarea#text')
+    await field.focus()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type(' Fill ')
+    go()
+    await expect(page.getByRole('group', { name: 'Editor' }).getByRole('button', { name: editor === 'visual' ? 'Visual' : 'Code' })).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.type('it.')
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.waitForURL(`${url}/oil`)
+    await expect(page.locator('.ws-page p').last()).toHaveText('Second. Fill it.')
+  })
+}
+
 test('people who may not write are told so', async ({ app, person, page }) => {
   const url = await wiki(app, 'closed')
   const { status, headers } = await app.send(`${url}/-/edit/home`)

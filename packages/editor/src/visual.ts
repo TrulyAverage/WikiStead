@@ -69,6 +69,8 @@ export interface VisualEditor {
   setDocument(document: PageDocument, select?: number[]): void
   selectedPath(): number[]
   select(path: number[]): void
+  /** Goes to the end of the page. `add` is written there, such as a space that was typed before the editor opened. */
+  selectEnd(add?: string): void
   /** Goes to an element by its position, as in `SelectedElement`. */
   selectAt(position: number): void
   run(command: Command): boolean
@@ -306,6 +308,11 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions): V
     select(path) {
       const position = path.length > 0 ? read().positionOf(path) : null
       if (position !== null) view.dispatch(view.state.tr.setSelection(placeAt(view.state.doc, position)).scrollIntoView())
+    },
+    selectEnd(add = '') {
+      const { tr } = view.state
+      tr.setSelection(Selection.atEnd(tr.doc))
+      view.dispatch((add ? tr.insertText(add) : tr).scrollIntoView())
     },
     selectAt(position) {
       view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)).scrollIntoView())

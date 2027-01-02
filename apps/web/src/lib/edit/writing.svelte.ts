@@ -2,6 +2,7 @@ import { coreRegistry, type ElementRegistry, type PageDocument } from '@wikistea
 import type { Editor } from '@wikistead/editor/code'
 import type { Sample } from '@wikistead/editor/samples'
 import type { InsertMenu, LookUp, SelectedElement, VisualEditor } from '@wikistead/editor/visual'
+import type { ElementPosition } from '@wikistead/markup'
 import { tick } from 'svelte'
 import { createChecker, type Found } from './check.ts'
 import { describeOwn, type KnownElement, loadElements, type Own, registryOf } from './own-elements.ts'
@@ -103,7 +104,7 @@ export class Writing {
       if (result) await this.load()
       if (this.closed) return
     } while (read !== text())
-    if (result?.ok) return this.openVisual(read, result.document)
+    if (result?.ok) return this.openVisual(read, result.document, result.positions)
     if (!result) this.note = TOO_COMPLEX
     await this.openCode(text)
     if (result) this.report(result.problems)
@@ -254,7 +255,7 @@ export class Writing {
     this.take(text, 'code')
   }
 
-  private async openVisual(text: string, document: PageDocument): Promise<void> {
+  private async openVisual(text: string, document: PageDocument, positions?: ElementPosition[]): Promise<void> {
     if (!this.visual) {
       const createVisualEditor = await this.load()
       if (this.closed) return
@@ -273,17 +274,29 @@ export class Writing {
       })
     } else if (text !== this.seen) this.quietly(() => this.visual!.setDocument(document))
     this.seen = text
-    this.take(text, 'visual')
+    this.take(text, 'visual', positions)
   }
 
-  private take(text: string, mode: Mode): void {
-    const focused = document.activeElement?.id === 'text'
+  private take(text: string, mode: Mode, positions: ElementPosition[] = []): void {
+    // Whoever is typing into the plain field goes on at the same place.
+    const field = document.activeElement?.id === 'text' ? document.activeElement as HTMLTextAreaElement : null
+    const at = field?.selectionStart ?? 0
     this.agreed = text
     this.mode = mode
     this.checker.forget()
     this.report([])
     if (this.own.elements.length + this.own.kept.length > 0) this.check()
-    if (focused) void tick().then(() => this.focus())
+    if (field) void tick().then(() => this.goOn(text.slice(0, at), text.slice(at), positions))
+  }
+
+  private goOn(before: string, after: string, positions: ElementPosition[]): void {
+    const lines = before.split('\n')
+    if (this.mode === 'code') return this.code!.goTo(lines.length, lines.at(-1)!.length + 1)
+    if (!this.visual) return
+    const path = after.trim() === '' ? null : pathOf(positions, lines.length)
+    if (path) this.visual.select(path)
+    else this.visual.selectEnd(/\S( +)$/.exec(before)?.[1])
+    this.visual.focus()
   }
 
   private quietly(change: () => void): void {
