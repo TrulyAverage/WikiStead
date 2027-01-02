@@ -48,7 +48,7 @@ async function pack(parts: Parts, options: { mode?: Record<string, number>; stor
 }
 
 const WIKI = {
-  format: 3, exportedAt: '2026-01-01T00:00:00.000Z', from: 'https://harbour.example.org/', name: 'Harbour', description: '',
+  format: 4, exportedAt: '2026-01-01T00:00:00.000Z', from: 'https://harbour.example.org/', name: 'Harbour', description: '',
   settings: {
     lettering: 'sturdy', license: 'cc-by-sa-4.0', joinPolicy: 'request', approvals: 3,
     permissions: { view: 'visitor', create: 'member', edit: 'member', rename: 'trusted', delete: 'moderator', upload: 'member', moderate: 'moderator', manage: 'admin' },
@@ -56,7 +56,10 @@ const WIKI = {
   categories: {}, categoryThemes: {}, theme: 1, menu: null,
 }
 const THEME = { theme: 1, name: 'Standard', adminsOnly: false, versions: [{ number: 1, by: null as number | null, at: '2025-01-01T10:00:00.000Z', note: '', values: {} as object }] as any[] }
+const ELEMENT = { element: 1, name: 'card', formerNames: [] as string[], deletedAt: null as string | null }
+const FIELD = { name: 'name', label: 'Name', kind: 'text', start: '', help: '', required: false }
 const text = (words: string, marks?: object[]) => ({ version: 1, children: [{ type: 'paragraph', children: [{ type: 'text', text: words, ...(marks && { marks }) }] }] })
+const ELEMENT_VERSION = { element: 1, number: 1, by: 1 as number | null, at: '2025-01-01T10:00:00.000Z', note: '', label: 'Card', about: '', fields: [FIELD] as object[], document: text('[name]') as object, css: '' }
 const PAGE = { page: 1, address: 'start', oldAddresses: [] as string[], overrides: {}, deletedAt: null as string | null }
 const REVISION = {
   page: 1, number: 1, kind: 'create', address: 'start', by: 1, approvedBy: null as number | null, at: '2025-01-01T10:00:00.000Z', summary: '', summaryHidden: false, restoredFrom: null as number | null, deleted: false,
@@ -66,7 +69,7 @@ const VERSION = { number: 1, kind: 'upload', by: 1, approvedBy: null, at: '2025-
 const IMAGE = { image: 1, name: 'map.png', description: '', page: null as number | null, deletedAt: null as string | null, versions: [VERSION] as object[] }
 const ENTRY = { at: '2025-01-01T10:00:00.000Z', action: 'role', by: 1 as number | string | null, target: 1, page: null as number | string | null, details: { from: 'member', to: 'trusted' } as object }
 const base = (): Record<string, any> => structuredClone({
-  'wiki.json': WIKI, 'people.json': [{ person: 1, name: 'mara', role: 'owner' }], 'themes.jsonl': [THEME], 'theme-css.jsonl': [{ theme: 1, version: 1, css: 'p { top: 0 }' }], 'pages.jsonl': [PAGE], 'history.jsonl': [REVISION], 'images.jsonl': [IMAGE], 'log.jsonl': [ENTRY],
+  'wiki.json': WIKI, 'people.json': [{ person: 1, name: 'mara', role: 'owner' }], 'themes.jsonl': [THEME], 'theme-css.jsonl': [{ theme: 1, version: 1, css: 'p { top: 0 }' }], 'elements.jsonl': [ELEMENT], 'element-versions.jsonl': [ELEMENT_VERSION], 'pages.jsonl': [PAGE], 'history.jsonl': [REVISION], 'images.jsonl': [IMAGE], 'log.jsonl': [ENTRY],
   'images/map.png': 'not checked here',
 })
 
@@ -80,7 +83,7 @@ async function flaws(path: string, other: Partial<ArchiveLimits> = {}): Promise<
 
 const collect = async <Value>(values: AsyncIterable<Value>): Promise<Value[]> => { const all = []; for await (const value of values) all.push(value); return all }
 async function everything(archive: Archive) {
-  return { wiki: archive.wiki, people: archive.people, themes: await collect(archive.themes()), css: await collect(archive.css()), pages: await collect(archive.pages()), history: await collect(archive.history()), images: await collect(archive.images()), log: await collect(archive.log()) }
+  return { wiki: archive.wiki, people: archive.people, themes: await collect(archive.themes()), css: await collect(archive.css()), elements: await collect(archive.elements()), elementVersions: await collect(archive.elementVersions()), pages: await collect(archive.pages()), history: await collect(archive.history()), images: await collect(archive.images()), log: await collect(archive.log()) }
 }
 
 describe('reading what was written', () => {
@@ -88,7 +91,7 @@ describe('reading what was written', () => {
     const archive = await openArchive(good, limits)
     const read = await everything(archive)
     expect(read).toEqual({
-      wiki: json(files, 'wiki.json'), people: json(files, 'people.json'), themes: lines(files, 'themes.jsonl'), css: lines(files, 'theme-css.jsonl'), pages: lines(files, 'pages.jsonl'), history: lines(files, 'history.jsonl'), images: lines(files, 'images.jsonl'), log: lines(files, 'log.jsonl'),
+      wiki: json(files, 'wiki.json'), people: json(files, 'people.json'), themes: lines(files, 'themes.jsonl'), css: lines(files, 'theme-css.jsonl'), elements: lines(files, 'elements.jsonl'), elementVersions: lines(files, 'element-versions.jsonl').map((line) => expect.objectContaining(line)), pages: lines(files, 'pages.jsonl'), history: lines(files, 'history.jsonl'), images: lines(files, 'images.jsonl'), log: lines(files, 'log.jsonl'),
     })
     const stored = [...files].filter(([name]) => /^image(s|-versions)\//.test(name))
     expect(archive.totals).toEqual({ pages: read.pages.length, revisions: read.history.length, images: stored.length, bytes: stored.reduce((sum, [, data]) => sum + data.length, 0),
@@ -100,7 +103,9 @@ describe('reading what was written', () => {
   test('works for a small one written by hand, with files that are not known', async () => {
     expect(await flaws(await pack(base()))).toEqual([])
     expect(await flaws(await pack({ 'notes.txt': 'Mine', 'a/b/c.jsonl': '{', ...base(), 'images/other.txt': 'x' }))).toEqual([])
-    expect(await flaws(await pack({ ...base(), 'pages.jsonl': '', 'history.jsonl': '', 'images.jsonl': '', 'log.jsonl': '', 'people.json': [] }))).toEqual([])
+    expect(await flaws(await pack({ ...base(), 'elements.jsonl': '', 'element-versions.jsonl': '', 'pages.jsonl': '', 'history.jsonl': '', 'images.jsonl': '', 'log.jsonl': '', 'people.json': [] }))).toEqual([])
+    // An element with the name of one that WikiStead got later.
+    expect(await flaws(await pack({ ...base(), 'elements.jsonl': [{ ...ELEMENT, name: 'box', formerNames: ['image'] }] }))).toEqual([])
     // A field from the future, and line ends from Windows.
     expect(await flaws(await pack({ ...base(), 'pages.jsonl': `${JSON.stringify({ ...PAGE, colour: 'red' })}\r\n\r\n` }))).toEqual([])
   })
@@ -194,6 +199,23 @@ describe('an archive with a mistake', () => {
     ['a page has an unknown theme', () => change('history.jsonl', (history) => { history[0].content.theme = 2 }), 'history.jsonl, line 1, theme: There is no theme 2.'],
     ['the menu runs a script', () => change('wiki.json', (wiki) => { wiki.menu = [{ label: 'x', to: 'javascript:alert(1)' }] }), /^wiki.json, menu: "x" needs /],
     ['the menu is no list', () => change('wiki.json', (wiki) => { wiki.menu = 'x' }), 'wiki.json, menu: This is not a menu.'],
+    ['an element has a name that code cannot have', () => change('elements.jsonl', (elements) => { elements[0].name = 'Own Card' }), 'elements.jsonl, line 1, name: This cannot be the name of an element.'],
+    ['two elements share a name', () => change('elements.jsonl', (elements) => { elements.push({ ...ELEMENT, element: 2 }) }), 'elements.jsonl, line 2, name: Another element is or was called card.'],
+    ['an element had the name of another', () => change('elements.jsonl', (elements) => { elements.push({ ...ELEMENT, element: 2, name: 'box', formerNames: ['old', 'card'] }) }), 'elements.jsonl, line 2, formerNames: Another element is or was called card.'],
+    ['an element has no versions', () => ({ ...base(), 'element-versions.jsonl': '' }), 'element-versions.jsonl: Element 1 has no versions.'],
+    ['a version belongs to no element', () => change('element-versions.jsonl', (versions) => { versions[0].element = 2 }), 'element-versions.jsonl, line 1, element: There is no element 2.'],
+    ['a version of an element is missing', () => change('element-versions.jsonl', (versions) => { versions[0].number = 2 }), 'element-versions.jsonl, line 1: This element has no version 1.'],
+    ['an element has no label', () => change('element-versions.jsonl', (versions) => { versions[0].label = '' }), 'element-versions.jsonl, line 1, label: This is required.'],
+    ['a field is of no kind', () => change('element-versions.jsonl', (versions) => { versions[0].fields = [{ ...FIELD, kind: 'script' }] }), /^element-versions.jsonl, line 1, fields: /],
+    ['an element shows a field it does not have', () => change('element-versions.jsonl', (versions) => { versions[0].document = { version: 1, children: [{ type: 'show', settings: { when: 'age' }, children: text('x').children }] } }), /^element-versions.jsonl, line 1, document: .*age/],
+    ['an element has something that does not exist', () => change('element-versions.jsonl', (versions) => { versions[0].document = { version: 1, children: [{ type: 'script' }] } }), /^element-versions.jsonl, line 1, document: /],
+    ['an element leads to a script', () => change('element-versions.jsonl', (versions) => { versions[0].document = text('x', [{ type: 'link', href: 'javascript:alert(1)' }]) }), /^element-versions.jsonl, line 1, document: /],
+    ['the CSS of an element is no text', () => change('element-versions.jsonl', (versions) => { versions[0].css = null }), 'element-versions.jsonl, line 1, css: This is not text.'],
+    ['an element is in itself', () => change('element-versions.jsonl', (versions) => { versions[0].document = { version: 1, children: [{ type: 'own:card' }] } }), 'elements.jsonl, line 1: This element contains itself, directly or through another one.'],
+    ['elements are in each other, by a former name', () => ({
+      ...base(), 'elements.jsonl': [{ ...ELEMENT, formerNames: ['old'] }, { ...ELEMENT, element: 2, name: 'frame' }],
+      'element-versions.jsonl': ['frame', 'old'].map((name, index) => ({ ...ELEMENT_VERSION, element: index + 1, document: { version: 1, children: [{ type: `own:${name}` }] } })),
+    }), 'elements.jsonl, line 1: This element contains itself, directly or through another one.'],
     ['two images share their data', () => change('images.jsonl', (images) => { images.push({ ...IMAGE, image: 2, name: 'other.png' }) }), /^images.jsonl, line 2, file: /],
     ['an image is somewhere else', () => change('images.jsonl', (images) => { images[0].versions[0].file = 'wiki.json' }), /^images.jsonl, line 1, file: /],
     ['two images share a name', () => ({ ...change('images.jsonl', (images) => { images.push({ ...IMAGE, image: 2, versions: [{ ...VERSION, file: 'images/b.png' }] }) }), 'images/b.png': 'x' }), /^images.jsonl, line 2, name: /],
@@ -224,7 +246,7 @@ describe('an archive with a mistake', () => {
   })
 
   test('is refused if it comes from a later version', async () => {
-    expect(await flaws(await pack({ 'wiki.json': { format: 4, everything: 'else' } }))).toEqual(['archive-newer'])
+    expect(await flaws(await pack({ 'wiki.json': { format: 5, everything: 'else' } }))).toEqual(['archive-newer'])
   })
 })
 
@@ -256,13 +278,23 @@ describe('an archive made to do harm', () => {
   })
 
   test.each([
-    ['too many people', { people: 0 }], ['a large image', { image: 5 }], ['many images', { images: 5 }], ['many entries', { entries: 3 }], ['many pages', { pages: 0 }], ['many versions', { revisions: 0 }], ['many versions of themes', { themeVersions: 0 }], ['many versions of images', { imageVersions: 0 }], ['many entries in the log', { log: 0 }],
+    ['too many people', { people: 0 }], ['a large image', { image: 5 }], ['many images', { images: 5 }], ['many entries', { entries: 3 }], ['many pages', { pages: 0 }], ['many versions', { revisions: 0 }], ['many versions of themes', { themeVersions: 0 }], ['many versions of elements', { elementVersions: 0 }], ['many versions of images', { imageVersions: 0 }], ['many entries in the log', { log: 0 }],
   ])('cannot have %s', async (_, other) => expect(await flaws(await pack(base()), other)).toEqual(['archive-too-large']))
 
   test('cannot have more themes than a wiki can', async () => {
     const themes = (count: number) => Array.from({ length: count }, (_, index) => ({ ...THEME, theme: index + 1, name: `Theme ${index}` }))
     expect(await flaws(await pack({ ...base(), 'themes.jsonl': themes(50) }))).toEqual([])
     expect(await flaws(await pack({ ...base(), 'themes.jsonl': themes(51) }))).toEqual(['archive-too-large'])
+  })
+
+  test('cannot have more elements than a wiki can', async () => {
+    const elements = (count: number) => ({
+      ...base(), 'elements.jsonl': Array.from({ length: count }, (_, index) => ({ ...ELEMENT, element: index + 1, name: `card-${index}` })),
+      'element-versions.jsonl': Array.from({ length: count }, (_, index) => ({ ...ELEMENT_VERSION, element: index + 1 })),
+    })
+    expect(await flaws(await pack(elements(200)))).toEqual([])
+    expect(await flaws(await pack(elements(201)))).toEqual(['archive-too-large'])
+    expect(await flaws(await pack({ ...base(), 'elements.jsonl': [{ ...ELEMENT, formerNames: Array.from({ length: 100_000 }, (_, index) => `old-${index}`) }] }))).toEqual(['archive-too-large'])
   })
 
   test('cannot have a million old addresses, on one page or on many', async () => {

@@ -1,4 +1,4 @@
-import type { PageDocument } from '@wikistead/document'
+import type { Field, PageDocument } from '@wikistead/document'
 import type { ThemeValues } from '@wikistead/theme'
 import type { FileEventKind } from '../files.ts'
 import type { LogAction } from '../log-actions.ts'
@@ -8,7 +8,7 @@ import type { RevisionKind } from '../revise.ts'
 import type { Lettering, License } from '../wikis.ts'
 
 /** The version of the format. It goes up when older installations could misunderstand an archive. */
-export const FORMAT = 3
+export const FORMAT = 4
 
 /** `wiki.json` */
 export interface ArchiveWiki {
@@ -48,6 +48,29 @@ export interface ArchiveTheme {
 export interface ArchiveThemeCss {
   theme: number
   version: number
+  css: string
+}
+
+/** A line of `elements.jsonl`. */
+export interface ArchiveElement {
+  element: number
+  name: string
+  /** Names that pages can still use for it. */
+  formerNames: string[]
+  deletedAt: string | null
+}
+
+/** A line of `element-versions.jsonl`. The versions of an element follow each other, and the last one is in use. */
+export interface ArchiveElementVersion {
+  element: number
+  number: number
+  by: number | null
+  at: string
+  note: string
+  label: string
+  about: string
+  fields: Field[]
+  document: PageDocument
   css: string
 }
 

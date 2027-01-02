@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { schema } from '@wikistead/db'
-import { coreRegistry, type PageDocument } from '@wikistead/document'
+import { coreRegistry, openRegistry, type PageDocument } from '@wikistead/document'
 import { parseMarkup } from '@wikistead/markup'
 import { eq } from 'drizzle-orm'
 import sharp from 'sharp'
@@ -147,6 +147,32 @@ export async function buildFullWiki(world: World, address = 'skerry'): Promise<F
   await save(ana, themed, 1, 'In another look', { theme: harbour })
   await core.themes.remove(ana, wikiId, removed)
   await core.menu.save(ana, wikiId, [{ label: 'Home', to: 'home' }, { label: 'More', links: [{ label: 'Tour', to: 'tour' }, { label: 'Weather', to: 'https://weather.example.org/' }] }], 1)
+
+  // Elements of its own: one in another, one with a former name, one with an author who left, and one that was deleted.
+  const publish = async (name: string, change: object, note = '') => {
+    next()
+    const { element } = await core.elements.edit(ana, wikiId, name)
+    await core.elements.publish(ana, wikiId, name, { ...element, ...change, base: element.versionId, note })
+  }
+  const addElement = async (from: string, label: string) => {
+    next()
+    return core.elements.add(ana, wikiId, { from, label })
+  }
+  await addElement('notice', 'Notice ⚠️')
+  await addElement('card', 'Card')
+  await publish('card', { label: 'Character card', code: ':::own-notice{kind="Note"}\n[name]\n:::\n\n:::show{when="side" is="Hero"}\n**Hero**\n:::\n\n[content]\n', css: HARBOUR_CSS.split('\n')[0]! + '\n' }, 'With a notice')
+  next()
+  await core.elements.rename(ana, wikiId, 'card', 'character')
+  next()
+  await core.elements.rename(ana, wikiId, 'character', 'character-card')
+  await addElement('empty', 'Short-lived')
+  await world.db.update(schema.elementVersions).set({ authorId: gina.accountId }).where(eq(schema.elementVersions.label, 'Short-lived'))
+  const filled = parseMarkup(':::card{name="Mara ⚓" side="Hero"}\nShe keeps the light.\n:::\n\n:::short-lived\nStill here.\n:::', openRegistry)
+  if (!filled.ok) throw new Error('The elements cannot be read.')
+  next()
+  await core.pages.create(ana, wikiId, at('mara'), { title: 'Mara', tags: [], theme: null, summary: '', document: filled.document })
+  next()
+  await core.elements.remove(ana, wikiId, 'short-lived')
 
   // An author who came from another wiki.
   const [imported] = await world.db.insert(schema.accounts).values({

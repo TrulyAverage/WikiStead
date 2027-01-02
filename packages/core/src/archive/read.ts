@@ -3,13 +3,16 @@ import { checkContent, checkSummary, imageName } from '../content.ts'
 import { formatPageName, parseCategory, parsePageName } from '../page-names.ts'
 import { checkOverrides, checkPermissions, type MemberRole, type Overrides } from '../permissions.ts'
 import { Problem } from '../problem.ts'
+import { MOST_ABOUT, MOST_ELEMENT_CODE, MOST_ELEMENT_CSS } from '../element-drafts.ts'
+import { MOST_ELEMENT_LABEL, MOST_ELEMENTS, reachable } from '../elements.ts'
 import { checkMenu } from '../menu.ts'
 import { MOST_THEME_NAME, MOST_THEMES } from '../themes.ts'
-import type { PageDocument } from '@wikistead/document'
+import { isOwnName, normalizeDocument, type PageDocument, validateDocument } from '@wikistead/document'
+import { checkFields, checkTemplate, namesIn, serializeTemplate, templateRegistry } from '@wikistead/elements'
 import { checkTheme, isTooLong, tidyCss, TOO_LONG } from '@wikistead/theme'
 import { LETTERINGS, LICENSES, MOST_APPROVALS } from '../wikis.ts'
 import { check, explain, Flaw, flawed, MOST_FLAWS, Oversize } from './flaws.ts'
-import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeCss, type ArchiveWiki, FORMAT } from './format.ts'
+import { type ArchiveContent, type ArchiveElement, type ArchiveElementVersion, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeCss, type ArchiveWiki, FORMAT } from './format.ts'
 import { TooLong, unzip } from './unzip.ts'
 import { type Fields, get, isFields, orNull, readAction, readChoice, readCount, readDetails, readFields, readFlag, readLine, readText, readTime } from './values.ts'
 
@@ -24,6 +27,9 @@ export interface ArchiveLimits {
   addresses: number
   revisions: number
   themeVersions: number
+  elementVersions: number
+  /** Names that elements had before, all together. */
+  elementNames: number
   imageVersions: number
   /** Entries of the wiki's log. */
   log: number
@@ -34,7 +40,7 @@ export interface ArchiveLimits {
 }
 
 export const limitsOf = ({ wikiStorage, now }: Pick<Context, 'wikiStorage' | 'now'>): ArchiveLimits => ({
-  entries: 500_000, text: 8e9, line: 12_000_000, people: 100_000, pages: 500_000, addresses: 500_000, revisions: 5_000_000, themeVersions: 100_000, imageVersions: 1_000_000, log: 2_000_000, images: wikiStorage, now,
+  entries: 500_000, text: 8e9, line: 12_000_000, people: 100_000, pages: 500_000, addresses: 500_000, revisions: 5_000_000, themeVersions: 100_000, elementVersions: 100_000, elementNames: 10_000, imageVersions: 1_000_000, log: 2_000_000, images: wikiStorage, now,
   // The limit for uploads would be wrong here. Cleaning can make an image larger, and it is the clean one that is stored.
   image: 200_000_000,
 })
@@ -47,6 +53,8 @@ export interface Archive {
   totals: { pages: number; revisions: number; images: number; bytes: number; text: number }
   themes(): AsyncGenerator<ArchiveTheme>
   css(): AsyncGenerator<ArchiveThemeCss>
+  elements(): AsyncGenerator<ArchiveElement>
+  elementVersions(): AsyncGenerator<ArchiveElementVersion & { content: boolean }>
   pages(): AsyncGenerator<ArchivePage>
   history(): AsyncGenerator<ArchiveRevision>
   images(): AsyncGenerator<ArchiveImage>
@@ -55,7 +63,9 @@ export interface Archive {
   close(): Promise<void>
 }
 
-const TEXTS = ['wiki.json', 'people.json', 'themes.jsonl', 'theme-css.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl', 'log.jsonl']
+const TEXTS = ['wiki.json', 'people.json', 'themes.jsonl', 'theme-css.jsonl', 'elements.jsonl', 'element-versions.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl', 'log.jsonl']
+/** The version of the format in which some of them came. */
+const SINCE: Record<string, number> = { 'themes.jsonl': 2, 'theme-css.jsonl': 3, 'elements.jsonl': 4, 'element-versions.jsonl': 4 }
 const IMAGE_FILE = /^image(s|-versions)\/[^/]{1,300}$/
 const ROLES: MemberRole[] = ['member', 'trusted', 'moderator', 'admin', 'owner']
 const REVISION_KINDS = ['create', 'edit', 'restore', 'rename', 'delete', 'undelete', 'revert'] as const
@@ -104,9 +114,8 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
 
   async function readEverything(): Promise<Archive> {
     const { wiki, format } = await readWhole('wiki.json', (value) => ({ wiki: readWiki(readFields(value), now), format: Number(get(readFields(value), 'format')) }))
-    // Version 1 had no themes, and version 2 no CSS in them.
-    const [hasThemes, hasCss] = [format > 1, format > 2]
-    const texts = TEXTS.filter((name) => (name !== 'themes.jsonl' || hasThemes) && (name !== 'theme-css.jsonl' || hasCss))
+    const texts = TEXTS.filter((name) => format >= (SINCE[name] ?? 1))
+    const [hasThemes, hasCss, hasElements] = ['themes.jsonl', 'theme-css.jsonl', 'elements.jsonl'].map((name) => texts.includes(name))
     for (const name of texts) if (!zip.has(name)) throw new Flaw(`${name} is missing.`)
     const text = texts.reduce((sum, name) => sum + zip.size(name), 0)
     if (text > limits.text) throw new Oversize(`The archive has more text than can be restored. The limit is ${size(limits.text)}.`)
@@ -153,6 +162,29 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
         last = { theme, version }
         return { theme, version, css: readCss(get(fields, 'css')) }
       })
+    }
+
+    async function* elements(): AsyncGenerator<ArchiveElement> {
+      if (hasElements) yield* read('elements.jsonl', (fields, index) => readElement(fields, index, now))
+    }
+    let elementCount = 0
+    async function* elementVersions(): AsyncGenerator<ArchiveElementVersion & { content: boolean }> {
+      if (!hasElements) return
+      let last = { element: 0, number: 0 }
+      yield* read('element-versions.jsonl', (fields) => {
+        const element = readCount(fields, 'element')
+        if (element > elementCount) throw new Flaw(`There is no element ${element}.`, 'element')
+        if (element !== last.element) {
+          if (element < last.element) throw new Flaw(`The versions of element ${element} do not follow each other.`)
+          if (element > last.element + 1) throw new Flaw(`Element ${last.element + 1} has no versions.`)
+          last = { element, number: 0 }
+        }
+        const number = last.number + 1
+        if (readCount(fields, 'number') !== number) throw new Flaw(`This element has no version ${number}.`)
+        last = { element, number }
+        return readElementVersion(fields, element, number, now, someone)
+      })
+      if (last.element < elementCount) throw new Flaw(`element-versions.jsonl: Element ${last.element + 1} has no versions.`)
     }
 
     /** Where each page is in the end. Filled by the first look at the pages. */
@@ -234,6 +266,31 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     }
     for await (const _ of css());
 
+    /** The names that elements have or had, with the one they have now. */
+    const elementNames = new Map<string, string>()
+    const namesNow: string[] = []
+    const elementFlaws: string[] = []
+    for await (const { element, name, formerNames } of elements()) {
+      atMost('elements of its own', elementCount = element, MOST_ELEMENTS)
+      atMost('old names of elements', elementNames.size + formerNames.length, limits.elementNames)
+      for (const [index, own] of [name, ...formerNames].entries()) {
+        if (elementNames.has(own) && elementFlaws.length < MOST_FLAWS) elementFlaws.push(`elements.jsonl, line ${element}, ${index === 0 ? 'name' : 'formerNames'}: Another element is or was called ${own}.`)
+        elementNames.set(own, name)
+      }
+      namesNow.push(name)
+    }
+    if (elementFlaws.length > 0) throw flawed(elementFlaws)
+    /** What the version in use has in it. */
+    const uses = new Map<string, string[]>()
+    let elementVersionCount = 0
+    for await (const { element, document } of elementVersions()) {
+      atMost('versions of elements', ++elementVersionCount, limits.elementVersions)
+      uses.set(namesNow[element - 1]!, namesIn(document))
+    }
+    const graph = { uses, now: (name: string) => elementNames.get(name) ?? name }
+    const circles = namesNow.flatMap((name, index) => (reachable(uses.get(name)!, graph).has(name) ? [`elements.jsonl, line ${index + 1}: This element contains itself, directly or through another one.`] : []))
+    if (circles.length > 0) throw flawed(circles.slice(0, MOST_FLAWS))
+
     const live = new Set<string>()
     const old = new Set<string>()
     const taken: string[] = []
@@ -289,7 +346,7 @@ export async function openArchive(path: string, limits: ArchiveLimits): Promise<
     let entries = 0
     for await (const _ of log()) atMost('entries in its log', ++entries, limits.log)
 
-    return { wiki, people, totals, themes, css, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
+    return { wiki, people, totals, themes, css, elements, elementVersions, pages, history, images, log, image: (file) => zip.read(file), close: async () => zip.close() }
   }
 
   try {
@@ -376,10 +433,43 @@ function readTheme(fields: Fields, index: number, now: Date, someone: Someone): 
   }
 }
 
-/** Rules that themes cannot have are no flaw. They stay in the text and reach no page. */
-function readCss(value: unknown): string {
+function readElementName(value: unknown, part: string): string {
+  // Names that WikiStead uses itself are fine. It can have got an element of that name later.
+  if (typeof value !== 'string' || !isOwnName(value)) throw new Flaw('This cannot be the name of an element.', part)
+  return value
+}
+
+function readElement(fields: Fields, index: number, now: Date): ArchiveElement {
+  if (readCount(fields, 'element') !== index + 1) throw new Flaw(`This has to be ${index + 1}.`, 'element')
+  const former = get(fields, 'formerNames')
+  if (!Array.isArray(former)) throw new Flaw('This is not a list.', 'formerNames')
+  return {
+    element: index + 1, name: readElementName(get(fields, 'name'), 'name'), formerNames: former.map((name) => readElementName(name, 'formerNames')), deletedAt: orNull(fields, 'deletedAt', () => readTime(fields, 'deletedAt', now)),
+  }
+}
+
+const templates = templateRegistry('any')
+/** `content` says whether people can write freely in it. */
+function readElementVersion(fields: Fields, element: number, number: number, now: Date, someone: Someone): ArchiveElementVersion & { content: boolean } {
+  const list = checkFields(get(fields, 'fields'))
+  if (!list.ok) throw new Flaw(`Field ${list.problems[0]!.field + 1}: ${list.problems[0]!.message}`, 'fields')
+  const read = validateDocument(get(fields, 'document'), templates)
+  if (!read.ok) throw new Flaw(read.problems[0]!.message, 'document')
+  const document = normalizeDocument(read.document, templates)
+  const { problems, content } = checkTemplate(document, list.fields)
+  if (problems.length > 0) throw new Flaw(problems[0]!.message, 'document')
+  if (serializeTemplate(document).length > MOST_ELEMENT_CODE) throw new Flaw(`This is too long. The code of an element can have ${MOST_ELEMENT_CODE / 1000} KB.`, 'document')
+  const css = get(fields, 'css')
+  return {
+    element, number, by: orNull(fields, 'by', someone), at: readTime(fields, 'at', now), note: readLine(fields, 'note', { min: 0, max: 300 }),
+    label: readLine(fields, 'label', { min: 1, max: MOST_ELEMENT_LABEL }), about: readLine(fields, 'about', { min: 0, max: MOST_ABOUT }), fields: list.fields, document, css: css === '' ? '' : readCss(css, MOST_ELEMENT_CSS), content,
+  }
+}
+
+/** Rules that themes and elements cannot have are no flaw. They stay in the text and reach no page. */
+function readCss(value: unknown, most?: number): string {
   if (typeof value !== 'string') throw new Flaw('This is not text.', 'css')
-  if (isTooLong(value)) throw new Flaw(TOO_LONG, 'css')
+  if (isTooLong(value, most)) throw new Flaw(most ? `This is too long. The CSS of an element can have ${most / 1000} KB.` : TOO_LONG, 'css')
   if (tidyCss(value) !== value || value === '') throw new Flaw('This has characters that CSS cannot have here.', 'css')
   return value
 }

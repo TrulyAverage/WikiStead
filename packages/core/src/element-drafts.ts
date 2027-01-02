@@ -21,7 +21,7 @@ const { accounts, elementDrafts, elementNames, elements, elementVersions, member
 
 export const MOST_ELEMENT_CODE = 100_000
 export const MOST_ELEMENT_CSS = 20_000
-const MOST_ABOUT = 200
+export const MOST_ABOUT = 200
 const PAGE_SIZE = 50
 const MOST_SAVES = 1500
 const MOST_TRIES = 6000

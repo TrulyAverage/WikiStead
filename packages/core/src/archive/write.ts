@@ -10,7 +10,7 @@ import { wikiUrl, type TransferContext } from '../context.ts'
 import { Problem } from '../problem.ts'
 import type { License } from '../wikis.ts'
 import { createFileNames } from './file-names.ts'
-import { type ArchiveContent, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeCss, type ArchiveThemeVersion, type ArchiveWiki, FORMAT } from './format.ts'
+import { type ArchiveContent, type ArchiveElement, type ArchiveElementVersion, type ArchiveImage, type ArchiveImageVersion, type ArchiveLogEntry, type ArchivePage, type ArchivePerson, type ArchiveRevision, type ArchiveTheme, type ArchiveThemeCss, type ArchiveThemeVersion, type ArchiveWiki, FORMAT } from './format.ts'
 
 const { accounts, categories, fileVersions, members, wikis } = schema
 
@@ -29,6 +29,8 @@ const address = (table: string) => sql.raw(`case when ${table}.category = '' the
 const numbered = (wikiId: string) => sql`(select *, row_number() over (order by created_at, id)::int as page from pages where wiki_id = ${wikiId})`
 
 const numberedThemes = (wikiId: string) => sql`(select *, row_number() over (order by created_at, id)::int as theme from themes where wiki_id = ${wikiId})`
+
+const numberedElements = (wikiId: string) => sql`(select *, row_number() over (order by created_at, id)::int as element from elements where wiki_id = ${wikiId})`
 
 /** Writes a wiki to a file. What is in it is described in `docs/archive-format.md`. */
 export async function writeArchive(context: TransferContext, wikiId: string, target: string, { progress = () => {}, signal }: ArchiveOptions = {}): Promise<void> {
@@ -84,6 +86,10 @@ async function writeRows(context: TransferContext, tx: Queries, wikiId: string, 
   await zip.add('themes.jsonl', readThemes(tx, wikiId, personOrNone))
   await zip.add('theme-css.jsonl', readRows<ArchiveThemeCss & Record<string, unknown>>(tx, TEXTS, sql`
     select t.theme, v.number as version, v.css from ${numberedThemes(wikiId)} t join theme_versions v on v.theme_id = t.id where v.css <> '' order by t.theme, v.number`))
+  await zip.add('elements.jsonl', readRows<ArchiveElement & Record<string, unknown>>(tx, ROWS, sql`
+    select e.element, e.name, coalesce((select jsonb_agg(n.name order by n.name) from element_names n where n.element_id = e.id), '[]') as "formerNames", ${isoTime('e.deleted_at')} as "deletedAt"
+    from ${numberedElements(wikiId)} e order by e.element`))
+  await zip.add('element-versions.jsonl', readElementVersions(tx, wikiId, personOrNone))
   await zip.add('pages.jsonl', readRows<ArchivePage & Record<string, unknown>>(tx, ROWS, sql`
     select p.page, ${address('p')} as address, coalesce((select jsonb_agg(${address('r')} order by r.category, r.name) from redirects r where r.page_id = p.id), '[]') as "oldAddresses",
       p.overrides, ${isoTime('p.deleted_at')} as "deletedAt" from ${numbered(wikiId)} p order by p.page`))
@@ -105,6 +111,13 @@ async function* readThemes(tx: Queries, wikiId: string, personOrNone: (id: strin
       (select jsonb_agg(jsonb_build_object('number', v.number, 'by', v.author_id, 'at', ${isoTime('v.created_at')}, 'note', v.note, 'values', v."values") order by v.number) from theme_versions v where v.theme_id = t.id) as versions
     from ${numberedThemes(wikiId)} t order by t.theme`)
   for await (const { theme, name, adminsOnly, versions } of rows) yield { theme, name, adminsOnly, versions: versions.map(({ number, by, at, note, values }) => ({ number, by: personOrNone(by), at, note, values })) }
+}
+
+async function* readElementVersions(tx: Queries, wikiId: string, personOrNone: (id: string | null) => number | null): AsyncGenerator<ArchiveElementVersion> {
+  const rows = readRows<Omit<ArchiveElementVersion, 'by'> & { by: string | null }>(tx, TEXTS, sql`
+    select e.element, v.number, v.author_id as by, ${isoTime('v.created_at')} as at, v.note, v.label, v.about, v.fields, v.document, v.css
+    from ${numberedElements(wikiId)} e join element_versions v on v.element_id = e.id order by e.element, v.number`)
+  for await (const { element, number, by, ...rest } of rows) yield { element, number, by: personOrNone(by), ...rest }
 }
 
 async function* readHistory(tx: Queries, wikiId: string, person: (id: string) => number, personOrNone: (id: string | null) => number | null, step: () => void): AsyncGenerator<ArchiveRevision> {

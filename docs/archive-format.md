@@ -1,8 +1,8 @@
 # The archive of a wiki
 
-An archive is a ZIP file with everything that belongs to a wiki: its settings, every version of its pages and images, and its log. WikiStead writes one when an owner exports a wiki and can restore a wiki from it. This page is for people who want to read or write archives with tools of their own.
+An archive is a ZIP file with everything that belongs to a wiki: its settings, every version of its pages, images, themes and elements, and its log. WikiStead writes one when an owner exports a wiki and can restore a wiki from it. This page is for people who want to read or write archives with tools of their own.
 
-This is version 3 of the format. Version 1 had no themes and no menu, and version 2 had no CSS in themes. WikiStead can still restore both. The version goes up when an older installation could misunderstand an archive. New fields can appear without that, so a tool should skip what it does not know.
+This is version 4 of the format. Version 1 had no themes and no menu, version 2 had no CSS in themes, and version 3 had no elements made by the wiki itself. WikiStead can still restore all of them. The version goes up when an older installation could misunderstand an archive. New fields can appear without that, so a tool should skip what it does not know.
 
 ## Files
 
@@ -13,6 +13,8 @@ This is version 3 of the format. Version 1 had no themes and no menu, and versio
 | `people.json` | Everyone who is named in the other files |
 | `themes.jsonl` | Every theme with its versions |
 | `theme-css.jsonl` | The CSS that people wrote for themes |
+| `elements.jsonl` | Every element that the wiki made itself, including deleted ones |
+| `element-versions.jsonl` | Every version of these elements |
 | `pages.jsonl` | Every page, including deleted ones |
 | `history.jsonl` | Every version of every page |
 | `images.jsonl` | Every image with its versions |
@@ -23,7 +25,7 @@ This is version 3 of the format. Version 1 had no themes and no menu, and versio
 
 A `.json` file is one JSON value. A `.jsonl` file has one JSON value on each line. All text is UTF-8. Times are in UTC, like `2027-01-31T09:30:00.000Z`.
 
-People, themes, pages and images have numbers that count up from 1. They mean something only inside one archive.
+People, themes, elements, pages and images have numbers that count up from 1. They mean something only inside one archive.
 
 The files in `pages/` are for people to read. A restore ignores them, so a change in them has no effect. Their names can differ from the address of the page, because some addresses are not allowed as file names.
 
@@ -31,7 +33,7 @@ The files in `pages/` are for people to read. A restore ignores them, so a chang
 
 ```json wiki.json
 {
-  "format": 3,
+  "format": 4,
   "exportedAt": "2027-01-31T09:30:00.000Z",
   "from": "https://harbour.example.org/",
   "name": "Harbour",
@@ -93,6 +95,36 @@ In the archive, this is a single line.
 - There is a line for each version of a theme that has CSS, in the order of themes and versions.
 - `css` is what someone wrote, in at most 100,000 bytes. A restore keeps all of it. Rules that themes cannot have stay in the text and reach no page.
 
+## elements.jsonl
+
+```json elements.jsonl
+{ "element": 1, "name": "character-card", "formerNames": ["card"], "deletedAt": null }
+```
+
+- `name` is what pages call the element. It has small letters, digits and single hyphens, starts with a letter, and does not start with `own-`.
+- `formerNames` are names that the element had before. Pages can still use them, so no other element can have one of them.
+- A wiki has at most 200 elements. Those that were deleted are gone for good after 30 days, also in a restored wiki.
+
+## element-versions.jsonl
+
+```json element-versions.jsonl
+{
+  "element": 1, "number": 1, "by": 1, "at": "2027-01-02T09:30:00.000Z", "note": "First try", "label": "Character card", "about": "Facts about someone",
+  "fields": [{ "name": "name", "label": "Name", "kind": "text", "start": "", "help": "As in the story", "required": true }],
+  "document": { "version": 1, "children": [{ "type": "paragraph", "children": [{ "type": "text", "text": "[name]" }] }] },
+  "css": ".ws-box { border-radius: 2rem }"
+}
+```
+
+In the archive, this is a single line.
+
+- The versions of an element follow each other, and `number` counts up from 1 without gaps. The last version is the one in use.
+- `by` is null if nobody knows who made the version.
+- `fields` has what people can fill in. `kind` is `text`, `number`, `choice`, `color`, `length`, `toggle`, `image` or `link`. A choice also has `options`, a list of texts. `start` is the value a field has until someone fills it in.
+- `document` is what the element shows, in the same form as a page. `[name]` stands for what was filled in, and a paragraph with only `[content]` for what people write in the element. `show` is an element that only exists here. It shows what is in it if the field `when` is filled in, or has the value `is`.
+- No element can contain itself, directly or through another one.
+- `css` is what someone wrote, in at most 20,000 bytes, or an empty string.
+
 ## pages.jsonl
 
 ```json pages.jsonl
@@ -127,7 +159,7 @@ In the archive, this is a single line.
 - `content` is either the page as it was, or `{ "sameAs": 3 }` if it says the same as version 3 of this page.
 - `theme` is the number of the theme this page has of its own, or null. It is also null if that theme was removed.
 - `hidden` and `summaryHidden` mark what a moderator has hidden from readers.
-- `document` is the page in the form in which WikiStead stores it.
+- `document` is the page in the form in which WikiStead stores it. Elements that the wiki made itself have a `type` like `own:character-card`, and all their values are texts. They can be missing from `elements.jsonl`.
 
 ## images.jsonl
 
@@ -161,6 +193,6 @@ In the archive, this is a single line.
 ## What is not in an archive
 
 - Email addresses, passwords, network addresses and sessions.
-- Changes that wait for approval or were declined.
+- Changes that wait for approval or were declined, and changes to themes and elements that nobody published.
 - Reports, invitations, blocks and requests to join.
 - Pages and images that were removed for good.

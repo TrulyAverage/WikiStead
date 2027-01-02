@@ -3,6 +3,7 @@ import { createWriteStream } from 'node:fs'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { type Queries, schema } from '@wikistead/db'
+import { namesIn } from '@wikistead/elements'
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { writeLog } from '../access.ts'
 import { DAY, later } from '../context.ts'
@@ -17,11 +18,11 @@ import { fillWords } from '../search.ts'
 import { addFirstTheme } from '../themes.ts'
 import type { Job, Outcome } from '../transfer-jobs.ts'
 import { flawed, MOST_FLAWS } from './flaws.ts'
-import type { ArchiveImage, ArchivePage } from './format.ts'
+import type { ArchiveElement, ArchiveImage, ArchivePage } from './format.ts'
 import { type Archive, limitsOf, openArchive } from './read.ts'
 import { get } from './values.ts'
 
-const { accounts, categories, fileRemovals, files, fileVersions, moderationLog, pageContents, pages, redirects, revisions, themes, themeVersions, wikis } = schema
+const { accounts, categories, elementNames, elements, elementVersions, fileRemovals, files, fileVersions, moderationLog, pageContents, pages, redirects, revisions, themes, themeVersions, wikis } = schema
 
 /** How much goes into the database at once. */
 const ROWS = 500
@@ -47,6 +48,7 @@ export async function runRestore(job: Job): Promise<Outcome> {
     step(0)
     const people = await writePeople(job, wikiId, archive)
     const themeIds = await writeThemes(job, wikiId, archive, people)
+    await writeElements(job, wikiId, archive, people)
     const pageIds = await writePages(job, wikiId, archive, people, themeIds, step)
     await writeImages(job, wikiId, archive, people, pageIds, step)
     await writeLogEntries(job, wikiId, archive, people, pageIds)
@@ -78,6 +80,7 @@ async function empty({ context }: Job, tx: Queries, wikiId: string): Promise<voi
   await tx.delete(categories).where(eq(categories.wikiId, wikiId))
   // Those of a new wiki, or those of an earlier attempt, whose authors are removed next.
   await tx.delete(themes).where(eq(themes.wikiId, wikiId))
+  await tx.delete(elements).where(eq(elements.wikiId, wikiId))
   await tx.delete(accounts).where(eq(accounts.importedInto, wikiId))
 }
 
@@ -124,6 +127,27 @@ async function writeThemes({ context, guarded }: Job, wikiId: string, archive: A
     else await tx.update(wikis).set({ themeId: atOf(ids, theme) }).where(eq(wikis.id, wikiId))
   })
   return ids
+}
+
+async function writeElements({ guarded }: Job, wikiId: string, archive: Archive, people: string[]): Promise<void> {
+  const newId = createIds()
+  const list = archive.elements()
+  let row: typeof elements.$inferInsert | null = null
+  let last = 0
+  for await (const { element, by, at, ...version } of archive.elementVersions()) {
+    const [id, createdAt] = [newId(), new Date(at)]
+    await guarded(async (tx) => {
+      if (element !== last) {
+        const { name, formerNames, deletedAt } = (await list.next()).value as ArchiveElement
+        row = { id: newId(), wikiId, name, versionId: id, deletedAt: dateOf(deletedAt), createdAt }
+        last = element
+        await tx.insert(elements).values(row)
+        for (let start = 0; start < formerNames.length; start += ROWS) await tx.insert(elementNames).values(formerNames.slice(start, start + ROWS).map((name) => ({ wikiId, name, elementId: row!.id! })))
+      } else await tx.update(elements).set({ versionId: id }).where(eq(elements.id, row!.id!))
+      await tx.insert(elementVersions).values({ ...version, id, elementId: row!.id!, uses: namesIn(version.document), authorId: atOf(people, by), createdAt })
+    })
+  }
+  await list.return(undefined)
 }
 
 async function writePages({ context, guarded }: Job, wikiId: string, archive: Archive, people: string[], themeIds: string[], step: (steps: number) => void): Promise<string[]> {

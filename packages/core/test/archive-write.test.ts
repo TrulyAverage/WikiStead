@@ -44,7 +44,7 @@ describe('an archive', () => {
   test('has the settings of the wiki', async () => {
     const settings = await world.core.wikis.settings(wiki.ana, wiki.wikiId)
     expect(json(files, 'wiki.json')).toEqual({
-      format: 3, exportedAt: world.context.now().toISOString(), from: 'https://skerry.wikistead.example/', name: 'Skerry ⚓', description: 'Rocks & birds',
+      format: 4, exportedAt: world.context.now().toISOString(), from: 'https://skerry.wikistead.example/', name: 'Skerry ⚓', description: 'Rocks & birds',
       settings: { lettering: settings.lettering, license: 'cc-by-4.0', joinPolicy: settings.joinPolicy, approvals: 3, permissions: settings.permissions },
       categories: { staff: { view: 'moderator' }, guide: { edit: 'trusted' } },
       categoryThemes: { guide: 3, tale: 4 }, theme: 2,
@@ -64,6 +64,21 @@ describe('an archive', () => {
     expect(lines(files, 'theme-css.jsonl')).toEqual([{ theme: 3, version: 2, css: HARBOUR_CSS }])
     // The first one had a theme that is gone.
     expect(own.map(({ content }) => content.theme)).toEqual([null, 3])
+  })
+
+  test('has every element with its versions', () => {
+    const elements = lines(files, 'elements.jsonl')
+    expect(elements.map(({ element, name, formerNames, deletedAt }) => [element, name, formerNames, deletedAt !== null])).toEqual([
+      [1, 'notice', [], false], [2, 'character-card', ['card', 'character'], false], [3, 'short-lived', [], true],
+    ])
+    const versions = lines(files, 'element-versions.jsonl')
+    expect(versions.map(({ element, number, by, note, label }) => [element, number, nameOf(by), note, label])).toEqual([
+      [1, 1, 'ana', '', 'Notice ⚠️'], [2, 1, 'ana', '', 'Card'], [2, 2, 'ana', 'With a notice', 'Character card'], [3, 1, null, '', 'Short-lived'],
+    ])
+    expect(versions[2].css).toBe('.ws-box { color: "Ä⚓" }\n')
+    expect(versions[2].document.children.map(({ type }: { type: string }) => type)).toEqual(['own:notice', 'show', 'paragraph'])
+    expect(versions[2].fields).toEqual(versions[1].fields)
+    expect(files.get('pages/mara.md')!.toString()).toContain(':::card{name="Mara ⚓" side="Hero"}\nShe keeps the light.\n:::')
   })
 
   test('has every page', async () => {

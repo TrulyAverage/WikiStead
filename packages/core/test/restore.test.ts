@@ -76,7 +76,7 @@ async function restore(path = good, input: { name?: string; address?: string } =
   return (await core.wikis.find(input.address ?? 'haven'))!.id
 }
 const rowsOf = async (table: string) => Number((await world.db.execute<{ count: string }>(sql.raw(`select count(*) from ${table}`)))[0]!.count)
-const TABLES = ['wikis', 'pages', 'page_contents', 'revisions', 'page_words', 'files', 'file_versions', 'categories', 'redirects', 'members', 'themes', 'theme_versions']
+const TABLES = ['wikis', 'pages', 'page_contents', 'revisions', 'page_words', 'files', 'file_versions', 'categories', 'redirects', 'members', 'themes', 'theme_versions', 'elements', 'element_names', 'element_versions']
 const nothingLeft = async () => {
   for (const table of TABLES) expect(await rowsOf(table), table).toBe(0)
   expect(await world.db.$count(accounts, isNotNull(accounts.importedInto))).toBe(0)
@@ -97,7 +97,7 @@ describe('a restored wiki', () => {
     // Only people with a role and no work come after rex, who is in the log.
     const silent = people.pop()
     expect(json(second, 'people.json')).toEqual([...people, { person: people.length + 1, name: 'rex', role: 'owner' }, { ...silent, person: people.length + 2 }])
-    for (const name of ['themes.jsonl', 'theme-css.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl']) expect(lines(second, name), name).toEqual(lines(files, name))
+    for (const name of ['themes.jsonl', 'theme-css.jsonl', 'elements.jsonl', 'element-versions.jsonl', 'pages.jsonl', 'history.jsonl', 'images.jsonl']) expect(lines(second, name), name).toEqual(lines(files, name))
     const log = lines(second, 'log.jsonl')
     expect(log.slice(0, -1)).toEqual(lines(files, 'log.jsonl'))
     expect(log.at(-1)).toEqual({ at: world.context.now().toISOString(), action: 'restored', by: people.length + 1, target: null, page: null, details: { from: 'https://skerry.wikistead.example/', exported: json(files, 'wiki.json').exportedAt } })
@@ -119,7 +119,7 @@ describe('a restored wiki', () => {
     const again = join(folder, 'from-old.zip')
     await writeArchive(world.context, wikiId, again)
     const after = await readZip(again)
-    expect(json(after, 'wiki.json')).toMatchObject({ format: 3, theme: 1, categoryThemes: {}, menu: null, categories: json(before, 'wiki.json').categories })
+    expect(json(after, 'wiki.json')).toMatchObject({ format: 4, theme: 1, categoryThemes: {}, menu: null, categories: json(before, 'wiki.json').categories })
     for (const name of ['pages.jsonl', 'images.jsonl']) expect(lines(after, name), name).toEqual(lines(before, name))
     expect(lines(after, 'history.jsonl').map(({ content, ...rest }) => ({ ...rest, content: 'sameAs' in content ? content : { ...content, theme: undefined } }))).toEqual(lines(before, 'history.jsonl').map((line) => expect.objectContaining(line)))
   })
@@ -131,6 +131,28 @@ describe('a restored wiki', () => {
     })
     const { themes } = await core.themes.list(rex, await restore(old))
     expect(themes.map(({ name, css }) => [name, css])).toEqual([['Standard', false], ['Night 🌙', false], ['Harbour', false], ['Clear', false]])
+  })
+
+  test('has no elements of its own if the archive is from before there were any, and its pages keep what was in them', async () => {
+    const old = await pack((parts) => {
+      for (const name of ['elements.jsonl', 'element-versions.jsonl']) parts.delete(name)
+      parts.set('wiki.json', Buffer.from(JSON.stringify({ ...json(files, 'wiki.json'), format: 3 })))
+    })
+    const wikiId = await restore(old)
+    expect((await core.elements.list(rex, wikiId)).elements).toEqual([])
+    expect(lines(files, 'history.jsonl')).toHaveLength(await world.db.$count(revisions))
+  })
+
+  test('has elements that pages show, and that people can change', async () => {
+    const wikiId = await restore()
+    const { elements } = await core.elements.list(rex, wikiId)
+    expect(elements.map(({ name, pages, deleted }) => [name, pages, deleted !== null])).toEqual([['character-card', 1, false], ['notice', 1, false], ['short-lived', 1, true]])
+    expect((await core.elements.named(wikiId, ['card']))('card')).toMatchObject({ name: 'character-card', content: true, css: true, formerNames: ['card', 'character'] })
+    const { element } = await core.elements.edit(rex, wikiId, 'character-card')
+    expect(element).toMatchObject({ number: 2, css: '.ws-box { color: "Ä⚓" }\n' })
+    expect((await core.elements.publish(rex, wikiId, 'character-card', { ...element, css: '', base: element.versionId, note: '' })).number).toBe(3)
+    await core.elements.restore(rex, wikiId, 'short-lived')
+    await expect(core.elements.add(rex, wikiId, { from: 'empty', label: 'Card', name: 'card' })).rejects.toEqual(problem('invalid', { field: 'name' }))
   })
 
   test('has the theme of a category whose name means something in JavaScript', async () => {
