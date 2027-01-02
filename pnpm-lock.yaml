@@ -38,6 +38,9 @@ importers:
       '@wikistead/document':
         specifier: workspace:*
         version: link:../../packages/document
+      '@wikistead/elements':
+        specifier: workspace:*
+        version: link:../../packages/elements
       '@wikistead/markup':
         specifier: workspace:*
         version: link:../../packages/markup
@@ -111,6 +114,9 @@ importers:
       '@wikistead/document':
         specifier: workspace:*
         version: link:../document
+      '@wikistead/elements':
+        specifier: workspace:*
+        version: link:../elements
       '@wikistead/markup':
         specifier: workspace:*
         version: link:../markup

@@ -1,12 +1,14 @@
 import { parentPort } from 'node:worker_threads'
-import { coreRegistry } from '@wikistead/document'
+import { coreElements, createRegistry, type OwnElement } from '@wikistead/document'
+import { parseTemplate } from '@wikistead/elements'
 import { parseMarkup } from '@wikistead/markup'
 import { compileCss, findImages } from '@wikistead/theme'
 import { compareContents, compareLines } from './compare.ts'
 import { mergeContents } from './merge.ts'
 
 export const TASKS = {
-  parse: (markup: string) => parseMarkup(markup, coreRegistry),
+  parse: (markup: string, own: { elements: OwnElement[]; kept: string[] }) => parseMarkup(markup, createRegistry(coreElements, own)),
+  template: parseTemplate,
   merge: mergeContents,
   compare: compareContents,
   css: compileCss,

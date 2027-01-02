@@ -16,6 +16,7 @@ import { createHistory } from './history.ts'
 import { createMembers } from './members.ts'
 import { createSearch, fillWords } from './search.ts'
 import { createMenu } from './menu.ts'
+import { createElements, forgetElements } from './elements.ts'
 import { createThemes } from './themes.ts'
 import { forgetAddresses } from './addresses.ts'
 import { createOperator, frontPage } from './operator.ts'
@@ -62,6 +63,8 @@ export type { LineChange } from './compare.ts'
 export type { Look, ThemeChoice, ThemeEntry, ThemeOffer, ThemeSheet } from './themes.ts'
 export { MOST_FILE_BYTES, type ThemeFile } from './theme-files.ts'
 export { type ImageState, MOST_NOTE, type NewerTheme, type ThemeDraft, type ThemeEdit, type ThemeReview, type ThemeVersion } from './theme-drafts.ts'
+export type { ElementEntry, KnownElement } from './elements.ts'
+export { type ElementDraft, type ElementEdit, type ElementProblem, type ElementReview, type ElementVersionEntry, MOST_ELEMENT_CODE, MOST_ELEMENT_CSS, type NewerElement } from './element-drafts.ts'
 export type { Standing } from './standing.ts'
 export type { OwnChange, PickedPart, Picks, Seen, WaitingChange, WaitingDetail, WaitingImage, WaitingPage } from './waiting.ts'
 export type { Comparison, ComparisonRow, Content, MergePart, ThemeRef } from './versions.ts'
@@ -122,6 +125,7 @@ export function createCore(options: CoreOptions) {
     transfers,
     search: createSearch(context),
     themes: createThemes(context, saving, reading),
+    elements: createElements(context, saving, reading),
     menu: createMenu(context),
     frontPage: () => frontPage(context),
 
@@ -144,6 +148,7 @@ export function createCore(options: CoreOptions) {
       await context.db.delete(sessions).where(lte(sessions.expiresAt, now))
       await context.db.delete(accounts).where(and(isNull(accounts.emailVerifiedAt), isNull(accounts.deletedAt), lte(accounts.createdAt, later(context, -UNCONFIRMED_LIFETIME))))
       await context.db.delete(blocks).where(lte(blocks.expiresAt, later(context, -DAY)))
+      await forgetElements(context)
       await forgetDeclined(context)
       await forgetAddresses(context)
       await removeDeletedWikis(context)

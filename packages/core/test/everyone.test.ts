@@ -12,7 +12,8 @@ import { appoint, at, content, createWorld, PASSWORD } from './setup.ts'
 const WHO = ['visitor', 'user', 'member', 'trusted', 'moderator', 'admin', 'owner', 'operator', 'blocked', 'suspended', 'closed'] as const
 type Who = typeof WHO[number]
 
-interface Ids { wiki: string; page: string; spam: string; vandal: Actor; other: Actor; changes: { id: string; version: number }[]; reports: string[]; revert: string; siteReport: string; otherWiki: string; theme: string; version: string }
+interface Ids { wiki: string; page: string; spam: string; vandal: Actor; other: Actor; changes: { id: string; version: number }[]; reports: string[]; revert: string; siteReport: string; otherWiki: string; theme: string; version: string; elementVersion: string }
+const ELEMENT = { label: 'Card', about: '', fields: [], code: 'x\n', css: '' }
 const [out, no, none, blocked, account, wiki] = ['signed-out', 'not-allowed', 'no-change', 'blocked', 'account-suspended', 'wiki-suspended']
 /** What happens for each of `WHO`, in that order. */
 const READERS = ['ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', 'ok', account, wiki]
@@ -50,6 +51,20 @@ const CALLS: [string, (string | undefined)[], (core: Core, actor: Actor | null, 
   ['themes.mayOpenFile', ADMINS, (core, actor, { wiki }) => core.themes.mayOpenFile(actor, wiki)],
   ['themes.openFile', ADMINS, (core, actor, { wiki }) => core.themes.openFile(actor, wiki, THEME_FILE, '')],
   ['themes.bringBack', ADMINS, (core, actor, { wiki, theme }) => core.themes.bringBack(actor, wiki, theme, 1)],
+  ['elements.list', ADMINS, (core, actor, { wiki }) => core.elements.list(actor, wiki)],
+  ['elements.edit', ADMINS, (core, actor, { wiki }) => core.elements.edit(actor, wiki, 'card')],
+  ['elements.review', ADMINS, (core, actor, { wiki }) => core.elements.review(actor, wiki, 'card')],
+  ['elements.tryOut', ADMINS, (core, actor, { wiki }) => core.elements.tryOut(actor, wiki, 'card', { ...ELEMENT, code: 'y' })],
+  ['elements.versions', ADMINS, (core, actor, { wiki }) => core.elements.versions(actor, wiki, 'card')],
+  ['elements.version', ADMINS, (core, actor, { wiki }) => core.elements.version(actor, wiki, 'card', 1)],
+  ['elements.saveDraft', ADMINS, (core, actor, { wiki, elementVersion }) => core.elements.saveDraft(actor, wiki, 'card', { ...ELEMENT, base: elementVersion, saved: 0 })],
+  ['elements.discardDraft', ADMINS, (core, actor, { wiki }) => core.elements.discardDraft(actor, wiki, 'card')],
+  ['elements.publish', ADMINS, (core, actor, { wiki, elementVersion }) => core.elements.publish(actor, wiki, 'card', { ...ELEMENT, base: elementVersion, note: '' })],
+  ['elements.bringBack', ADMINS, (core, actor, { wiki }) => core.elements.bringBack(actor, wiki, 'card', 1)],
+  ['elements.add', ADMINS, (core, actor, { wiki }) => core.elements.add(actor, wiki, { from: 'empty', label: 'Another' })],
+  ['elements.rename', ADMINS, (core, actor, { wiki }) => core.elements.rename(actor, wiki, 'card', 'person')],
+  ['elements.remove', ADMINS, (core, actor, { wiki }) => core.elements.remove(actor, wiki, 'card')],
+  ['elements.restore', ADMINS, (core, actor, { wiki }) => core.elements.restore(actor, wiki, 'card')],
   ['log.list', MODERATORS, (core, actor, { wiki }) => core.log.list(actor, wiki, {})],
   ['reports.list', MODERATORS, (core, actor, { wiki }) => core.reports.list(actor, wiki, {})],
   ['reports.settle', MODERATORS, (core, actor, { wiki, reports }) => core.reports.settle(actor, wiki, reports, '')],
@@ -117,6 +132,8 @@ async function prepare(who: Who) {
   const reports = (await core.reports.list(ana, wiki, {})).groups.flatMap(({ reports }) => reports.map(({ id }) => id))
   const siteReport = (await core.operator.reports(operator, {})).groups[0]!.reports[0]!.id
   const { id: theme, versionId: version } = (await core.themes.list(ana, wiki)).themes[0]!
+  await core.elements.add(ana, wiki, { from: 'empty', label: 'Card' })
+  const elementVersion = (await core.elements.edit(ana, wiki, 'card')).element.versionId
   let actor: Actor | null = null
   if (who === 'operator') actor = operator
   else if (who === 'owner') actor = ana
@@ -127,7 +144,7 @@ async function prepare(who: Who) {
   if (who === 'blocked') await core.blocks.block(ana, wiki, actor!.accountId, { reason: 'x', until: null })
   if (who === 'suspended') await core.operator.suspendAccount(operator, actor!.accountId, 'x')
   if (who === 'closed') await core.operator.suspendWiki(operator, wiki, 'x')
-  return { core, actor, close: () => world.close(), ids: { wiki, page, spam, vandal, other, changes, reports, revert, siteReport, otherWiki, theme, version } }
+  return { core, actor, close: () => world.close(), ids: { wiki, page, spam, vandal, other, changes, reports, revert, siteReport, otherWiki, theme, version, elementVersion } }
 }
 
 test.each(WHO.map((who, index) => [who, index] as const))('what this can do: %s', async (who, index) => {

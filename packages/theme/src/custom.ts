@@ -66,8 +66,8 @@ const CUSTOM = /^--[\w\u0080-\u{10ffff}-]+$/u
 /** CSS the way it is stored: with the line ends of this system, and without characters that cannot be stored. */
 export const tidyCss = (text: string): string => (text.trim() === '' ? '' : text.replace(/\r\n?/g, '\n').replaceAll('\0', '\ufffd').toWellFormed())
 
-/** Whether CSS is longer than a theme can have. */
-export const isTooLong = (text: string): boolean => text.length > MOST_CSS || new TextEncoder().encode(text).length > MOST_CSS
+/** Whether CSS is longer than a theme, or something else, can have. */
+export const isTooLong = (text: string, most = MOST_CSS): boolean => text.length > most || new TextEncoder().encode(text).length > most
 export const TOO_LONG = `This is too long. CSS can have ${MOST_CSS / 1000} KB.`
 
 /** What something in the source is refused for. */

@@ -19,6 +19,8 @@ type Call = [name: string, run: (core: Core, actor: Actor | null, place: Place) 
 const picture = sharp({ create: { width: 8, height: 8, channels: 3, background: 'teal' } }).png().toBuffer()
 const settings = { name: 'Skerry', description: '', lettering: 'sturdy', license: 'cc-by-sa-4.0', joinPolicy: 'request', approvals: 0, permissions: PRESETS.members.permissions, version: 1 }
 
+const element = { label: 'Card', about: '', fields: [], code: 'x', css: '' }
+
 /** Every function that changes something on a wiki. */
 export const CHANGES: Call[] = [
   ['pages.create', (core, actor, { wikiId }) => core.pages.create(actor, wikiId, at('new'), content('x'))],
@@ -29,6 +31,14 @@ export const CHANGES: Call[] = [
   ['pages.setAccess', (core, actor, { page }) => core.pages.setAccess(actor, page, {}, { edit: 'admin' })],
   ['pages.setCategoryAccess', (core, actor, { wikiId }) => core.pages.setCategoryAccess(actor, wikiId, 'staff', {}, { edit: 'admin' })],
   ['menu.save', (core, actor, { wikiId }) => core.menu.save(actor, wikiId, [], 1)],
+  ['elements.add', (core, actor, { wikiId }) => core.elements.add(actor, wikiId, { from: 'card', label: 'Card' })],
+  ['elements.saveDraft', (core, actor, { wikiId, page }) => core.elements.saveDraft(actor, wikiId, 'card', { ...element, base: page, saved: 0 })],
+  ['elements.discardDraft', (core, actor, { wikiId }) => core.elements.discardDraft(actor, wikiId, 'card')],
+  ['elements.publish', (core, actor, { wikiId, page }) => core.elements.publish(actor, wikiId, 'card', { ...element, base: page, note: '' })],
+  ['elements.bringBack', (core, actor, { wikiId }) => core.elements.bringBack(actor, wikiId, 'card', 1)],
+  ['elements.rename', (core, actor, { wikiId }) => core.elements.rename(actor, wikiId, 'card', 'cards')],
+  ['elements.remove', (core, actor, { wikiId }) => core.elements.remove(actor, wikiId, 'card')],
+  ['elements.restore', (core, actor, { wikiId }) => core.elements.restore(actor, wikiId, 'card')],
   ['themes.add', (core, actor, { wikiId }) => core.themes.add(actor, wikiId, { from: 'night', name: 'Night' })],
   ['themes.change', (core, actor, { wikiId, page }) => core.themes.change(actor, wikiId, page, { name: 'Dark' })],
   ['themes.remove', (core, actor, { wikiId, page }) => core.themes.remove(actor, wikiId, page)],

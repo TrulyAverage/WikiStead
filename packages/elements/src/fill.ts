@@ -1,6 +1,6 @@
 import {
   checkHref, checkSetting, type ElementNode, type Field, fieldAlone, isText, LIMITS, linkOf, type Mark, type OwnElement, ownName, type PageDocument, type PageNode, readValue, replaceFields,
-  type Settings, type TextNode,
+  type Settings, type TextNode, typeOfOwn,
 } from '@wikistead/document'
 import { shownRegistry } from './registries.ts'
 import { isContent } from './template.ts'
@@ -8,10 +8,14 @@ import { isContent } from './template.ts'
 /** An own element with what it shows. */
 export interface Template extends OwnElement {
   document: PageDocument
+  /** Names it had before. Pages can still use them, and CSS can still name their classes. */
+  formerNames?: string[]
 }
 
 /** How many own elements can use each other in a row. */
 const MOST_LEVELS = 5
+/** How many former names still have a class. */
+const MOST_FORMER = 20
 /** How deep a page can be once everything is filled in. Each level of it is one more call while it is written. */
 const MOST_DEPTH = 100
 
@@ -105,12 +109,13 @@ class Filler {
       type: 'notice', settings: { title: template?.label ?? shownRegistry.get(node.type)!.label, text }, ...(children.length > 0 && { children }),
     })
     if (!template) return notice(`This wiki has no element called "${name}".`, [...listOf(given), ...content])
-    if (within.includes(name)) return notice(`${template.label} contains itself, so it is not shown here.`)
+    if (within.includes(template.name)) return notice(`${template.label} contains itself, so it is not shown here.`)
     if (within.length >= MOST_LEVELS || depth > MOST_DEPTH) return notice(`${template.label} is inside too many other elements.`)
     const values = new Map(template.fields.map((field) => [field.name, { field, value: valueOf(field, given) }]))
     try {
-      const children = this.blocks(template.document.children, { values, content, within: [...within, name] }, depth + 1)
-      return { type: node.type, ...(children.length > 0 && { children }) }
+      const children = this.blocks(template.document.children, { values, content, within: [...within, template.name] }, depth + 1)
+      const former = template.formerNames?.slice(0, MOST_FORMER).join(' ')
+      return { type: typeOfOwn(template.name), ...(former && { settings: { former } }), ...(children.length > 0 && { children }) }
     } catch (error) {
       if (!(error instanceof TooLarge)) throw error
       return notice('This page is too large to show all of its elements.')

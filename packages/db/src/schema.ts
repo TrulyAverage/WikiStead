@@ -302,6 +302,59 @@ export const themeDrafts = pgTable('theme_drafts', {
   updatedAt: timestamp({ withTimezone: true }).notNull(),
 }, (table) => [primaryKey({ columns: [table.themeId, table.accountId] }), index().on(table.accountId), index().on(table.baseId)])
 
+/** Elements that the people who manage a wiki made for its pages. */
+export const elements = pgTable('elements', {
+  id: id(),
+  wikiId: wikiId(),
+  /** What pages call it. */
+  name: text().notNull(),
+  /** The version in use. No foreign key, as for themes. */
+  versionId: uuid().notNull(),
+  /** A deleted element keeps its name until it is gone for good. */
+  deletedAt: timestamp({ withTimezone: true }),
+  createdAt: createdAt(),
+}, (table) => [uniqueIndex('elements_name').on(table.wikiId, table.name)])
+
+/** Names that elements had before. Pages can still use them. */
+export const elementNames = pgTable('element_names', {
+  wikiId: wikiId(),
+  name: text().notNull(),
+  elementId: uuid().notNull().references(() => elements.id, { onDelete: 'cascade' }),
+}, (table) => [primaryKey({ columns: [table.wikiId, table.name] }), index().on(table.elementId)])
+
+export const elementVersions = pgTable('element_versions', {
+  id: id(),
+  elementId: uuid().notNull().references(() => elements.id, { onDelete: 'cascade' }),
+  number: integer().notNull(),
+  label: text().notNull(),
+  about: text().notNull().default(''),
+  fields: jsonb().notNull(),
+  document: jsonb().notNull(),
+  /** Whether people can write freely in it. */
+  content: boolean().notNull(),
+  /** Names of the elements in it. */
+  uses: text().array().notNull().default(sql`'{}'`),
+  /** As it was written. `compileCss` makes it safe each time it is used. */
+  css: text().notNull().default(''),
+  note: text().notNull().default(''),
+  authorId: uuid().references(() => accounts.id),
+  createdAt: createdAt(),
+}, (table) => [uniqueIndex('element_versions_number').on(table.elementId, table.number), index().on(table.authorId)])
+
+/** Changes to an element that only the person who makes them can see. They can have mistakes. */
+export const elementDrafts = pgTable('element_drafts', {
+  elementId: uuid().notNull().references(() => elements.id, { onDelete: 'cascade' }),
+  accountId: uuid().notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  label: text().notNull(),
+  about: text().notNull(),
+  fields: jsonb().notNull(),
+  code: text().notNull(),
+  css: text().notNull(),
+  baseId: uuid().notNull().references(() => elementVersions.id, { onDelete: 'cascade' }),
+  saved: integer().notNull(),
+  updatedAt: timestamp({ withTimezone: true }).notNull(),
+}, (table) => [primaryKey({ columns: [table.elementId, table.accountId] }), index().on(table.accountId), index().on(table.baseId)])
+
 /** Categories with their own permissions or look. Any other category exists only as part of addresses. */
 export const categories = pgTable('categories', {
   wikiId: wikiId(),
@@ -460,6 +513,8 @@ export const pageWords = pgTable('page_words', {
   /** The text the words are from. If it is no longer the page's current one, they are out of date. */
   contentId: uuid().notNull(),
   words: tsvector().notNull(),
+  /** Names of the wiki's own elements on the page. */
+  elements: text().array().notNull().default(sql`'{}'`),
 }, (table) => [index().using('gin', table.words)])
 
 /** Where accounts were used from. Only operators see this, and each row is deleted after 90 days. */

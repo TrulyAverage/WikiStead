@@ -115,6 +115,19 @@ export const draftsOn = (queries: Queries, wikiId: string) => queries.select({ t
   .innerJoin(members, and(eq(members.wikiId, themes.wikiId), eq(members.accountId, themeDrafts.accountId), inArray(members.role, [...MANAGERS])))
   .where(eq(themes.wikiId, wikiId)).orderBy(asc(accounts.username))
 
+/** Whether everyone who can see the wiki sees the images with these names. */
+export async function imageStates(queries: Queries, entry: Entry, names: string[]): Promise<Record<string, ImageState>> {
+  if (names.length === 0) return {}
+  const stored = new Map(names.map((name) => [name, imageName(name)]))
+  // Whoever has the lowest role that can see the wiki sees the least.
+  const reader: Entry = { ...entry, role: (entry.wiki.permissions as Permissions).view, block: null }
+  const find = (who: Entry | null) => queries.select({ name: files.name }).from(files).leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
+    .where(and(eq(files.wikiId, entry.wiki.id), isNull(files.deletedAt), inArray(files.name, [...stored.values()]), who ? visibleFiles(who) : undefined))
+  const [all, open] = await Promise.all([find(null), find(reader)])
+  const has = (rows: { name: string }[], name: string) => rows.some((row) => row.name === stored.get(name))
+  return Object.fromEntries(names.map((name) => [name, has(open, name) ? 'ok' : has(all, name) ? 'limited' : 'missing']))
+}
+
 /** Changing a theme: everyone works on a draft of their own, and publishing makes it a version that readers see. */
 export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeChange, findTheme: (queries: Queries, wikiId: string, id: string) => Promise<typeof themes.$inferSelect>) {
   const { db } = context
@@ -132,18 +145,6 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
     const base = await findVersion(queries, current.themeId, { id: baseId })
     const [author] = current.authorId ? await queries.select(authorColumns).from(accounts).where(eq(accounts.id, current.authorId)) : []
     return { by: author ? authorOf(author).name : null, versionId: current.id, ...mergeThemes(base, content, current) }
-  }
-
-  async function statesOf(entry: Entry, names: string[]): Promise<Record<string, ImageState>> {
-    if (names.length === 0) return {}
-    const stored = new Map(names.map((name) => [name, imageName(name)]))
-    // Whoever has the lowest role that can see the wiki sees the least.
-    const reader: Entry = { ...entry, role: (entry.wiki.permissions as Permissions).view, block: null }
-    const find = (who: Entry | null) => db.select({ name: files.name }).from(files).leftJoin(pages, eq(pages.id, files.pageId)).leftJoin(categories, categoryOfPage)
-      .where(and(eq(files.wikiId, entry.wiki.id), isNull(files.deletedAt), inArray(files.name, [...stored.values()]), who ? visibleFiles(who) : undefined))
-    const [all, open] = await Promise.all([find(null), find(reader)])
-    const has = (rows: { name: string }[], name: string) => rows.some((row) => row.name === stored.get(name))
-    return Object.fromEntries(names.map((name) => [name, has(open, name) ? 'ok' : has(all, name) ? 'limited' : 'missing']))
   }
 
   /** Makes values the version that readers see. The wiki has to be locked. */
@@ -181,7 +182,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
   /** Adds what there is to say about the CSS of `content`, and about all images. */
   async function check({ entry, found }: Awaited<ReturnType<typeof find>>, content: ThemeContent): Promise<ThemeEdit> {
     const { problems, images, sets } = await readCss(content.css)
-    return { ...found, problems, sets, cssImages: images, images: await statesOf(entry, [...new Set([...imagesIn(found.theme.values, content.values), ...images])].slice(0, MOST_IMAGES)) }
+    return { ...found, problems, sets, cssImages: images, images: await imageStates(db, entry, [...new Set([...imagesIn(found.theme.values, content.values), ...images])].slice(0, MOST_IMAGES)) }
   }
 
   return {
@@ -212,7 +213,7 @@ export function createThemeDrafts(context: Context, heavy: Heavy, change: ThemeC
       const entry = await enter(db, actor, wikiId, 'manage')
       const { values, css } = checkThemeContent(input)
       const { images } = await readCss(css)
-      return { cssImages: images, images: await statesOf(entry, [...new Set([...imagesIn(values), ...images])].slice(0, MOST_IMAGES)) }
+      return { cssImages: images, images: await imageStates(db, entry, [...new Set([...imagesIn(values), ...images])].slice(0, MOST_IMAGES)) }
     },
 
     /** Keeps what someone changed. Returns what to give next time as `saved`. */

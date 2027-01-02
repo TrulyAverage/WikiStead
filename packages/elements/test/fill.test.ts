@@ -131,6 +131,13 @@ describe('elements in elements', () => {
     expect(JSON.stringify(fill('::e2', ...chain))).toContain('end')
   })
 
+  test('a former name still leads to the element', () => {
+    const now = { ...make('inner', '[content]'), formerNames: ['outer', 'gone'] }
+    expect(fillElements(page(':::outer\nx\n:::'), () => now).children).toMatchObject([{ type: 'own:inner', settings: { former: 'outer gone' } }])
+    const circle = { ...make('inner', '::outer'), formerNames: ['outer'] }
+    expect(JSON.stringify(fillElements(page('::inner'), () => circle))).toContain('contains itself')
+  })
+
   test('the same element inside its own content is no circle', () => {
     expect(JSON.stringify(fill('::::inner{what="1"}\n:::inner{what="2"}\n:::\n::::', inner))).not.toContain('notice')
   })
