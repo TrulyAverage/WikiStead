@@ -215,6 +215,8 @@ export async function checkScreen(page: Page, name: string, except: string[] = [
 export async function press(page: Page, name: string, key = 'Enter'): Promise<void> {
   const look = () => page.evaluate(() => {
     let element = document.activeElement as HTMLElement | null
+    // Without an address bar to go to, Firefox starts again at the text cursor, and misses what is above it.
+    if (element === document.body) getSelection()?.removeAllRanges()
     const around = [element, element?.parentElement]
     while (element?.shadowRoot?.activeElement) {
       element = element.shadowRoot.activeElement as HTMLElement
@@ -222,7 +224,9 @@ export async function press(page: Page, name: string, key = 'Enter'): Promise<vo
     }
     const words = (element as HTMLInputElement | null)?.labels?.[0]?.cloneNode(true) as HTMLElement | undefined
     for (const picture of words?.querySelectorAll('[aria-hidden="true"]') ?? []) picture.remove()
-    const label = element?.getAttribute('aria-label') ?? words?.textContent ?? element?.textContent
+    // Firefox stops at parts that scroll as well, which have the text of everything in them.
+    const control = element?.matches('a, button, input, select, textarea, summary, [role], [contenteditable]')
+    const label = !control ? '' : element?.getAttribute('aria-label') ?? words?.textContent ?? element?.textContent
     return { label: label?.trim() ?? '', shown: around.some((element) => element && getComputedStyle(element).outlineStyle !== 'none') }
   })
   for (let step = 0; step < 80; step++) {

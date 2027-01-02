@@ -12,6 +12,13 @@ async function wiki(app: App, address: string, css: string, values = {}) {
 }
 const color = (page: Page, selector: string) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).color)
 const RED = 'rgb(200, 0, 0)'
+/** Writes all of the CSS anew with the keyboard. WebKit loses what `fill` puts into an empty code editor. */
+async function write(page: Page, css: string): Promise<void> {
+  await page.getByRole('textbox', { name: 'CSS', exact: true }).focus()
+  await page.keyboard.press('ControlOrMeta+a')
+  if (css) await page.keyboard.insertText(css)
+  else await page.keyboard.press('Backspace')
+}
 
 test('CSS of a theme counts on pages and nowhere else', async ({ app, browser }) => {
   const { ada, id, url } = await wiki(app, 'css-pages', '.ws-area :is(h1, p) { color: rgb(200 0 0) }', { bodySize: 20 })
@@ -66,7 +73,7 @@ test('CSS that hides or covers everything leaves the way out', async ({ app, per
   await expect(plain.getByText('High at noon')).toBeVisible()
 })
 
-test('less motion and high contrast win over CSS', async ({ app, browser }) => {
+test('less motion and high contrast win over CSS', async ({ app, browser, browserName }) => {
   const { url } = await wiki(app, 'css-calm', `* { animation: spin 1s infinite !important; transition: all 9s !important } .ws-area::before { content: 'x'; animation: spin 1s infinite !important }
 @keyframes spin { to { rotate: 1turn } } .ws-page p { color: rgb(200 0 0) !important; background: yellow !important }`)
   const page = await browser.newPage()
@@ -75,8 +82,11 @@ test('less motion and high contrast win over CSS', async ({ app, browser }) => {
   expect(await running()).toBeGreaterThan(0)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(running).toBe(0)
-  await page.emulateMedia({ forcedColors: 'active' })
-  expect(await color(page, '.ws-page p')).not.toBe(RED)
+  // WebKit has no forced colors on any page.
+  if (browserName !== 'webkit') {
+    await page.emulateMedia({ forcedColors: 'active' })
+    expect(await color(page, '.ws-page p')).not.toBe(RED)
+  }
   await page.close()
 })
 
@@ -177,7 +187,7 @@ test('CSS changes the page while someone writes it, and cannot lock them out', a
   await page.getByRole('tab', { name: 'CSS' }).click()
   const field = page.getByRole('textbox', { name: 'CSS', exact: true })
   await page.locator('.cm-editor').waitFor()
-  await field.fill('h1 { color: rgb(200 0 0) }')
+  await write(page, 'h1 { color: rgb(200 0 0) }')
   await expect.poll(() => color(page, '.ws-sheet h1')).toBe(RED)
   await checkScreen(page, 'the editor with CSS')
   if (process.env.PICTURES) for (const width of [1280, 320]) {
@@ -185,7 +195,7 @@ test('CSS changes the page while someone writes it, and cannot lock them out', a
     await page.screenshot({ path: `${process.env.PICTURES}/css-${width}.png`, fullPage: true })
   }
   await page.setViewportSize({ width: 1280, height: 800 })
-  await field.fill('* { display: none !important; position: fixed; inset: 0; z-index: 9999 }\n.a {')
+  await write(page, '* { display: none !important; position: fixed; inset: 0; z-index: 9999 }\n.a {')
   await expect(page.locator('.ws-sheet')).toBeHidden()
   await page.getByRole('button', { name: 'Publish…' }).click()
   await expect(page.getByRole('heading', { name: 'Standard', level: 1 })).toBeVisible()
@@ -195,7 +205,7 @@ test('CSS changes the page while someone writes it, and cannot lock them out', a
   await page.getByRole('tab', { name: 'Text' }).click()
   await page.getByLabel('Size of text', { exact: true }).fill('20')
   await page.getByRole('tab', { name: 'CSS' }).click()
-  await field.fill('')
+  await write(page, '')
   await expect(page.locator('.ws-sheet')).toBeVisible()
   await expect(page.getByText('Draft saved at')).toBeVisible()
   expect((await app.core.themes.edit(ada, id, theme)).draft).toMatchObject({ values: { bodySize: 20 }, css: '' })
@@ -235,7 +245,7 @@ test('mistakes and hints lead to their line, and undo stays in the CSS', async (
 
   // Without a connection it is not saved, and it is as soon as there is one again.
   await page.context().setOffline(true)
-  await field.fill('h2 { color: rgb(200 0 0) }')
+  await write(page, 'h2 { color: rgb(200 0 0) }')
   await expect(page.getByText('Your draft is not saved.')).toBeVisible()
   await page.context().setOffline(false)
   await expect(page.getByText('Draft saved at')).toBeVisible()
