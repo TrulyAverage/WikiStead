@@ -62,7 +62,7 @@
     </nav>
   {/if}
   <!-- CSS can make a page so long that nobody gets to the one in the footer. -->
-  {#if look?.own}<PlainSwitch plain={look.plain} />{/if}
+  {#if look && (look.own || page.data.body?.sheets.length)}<PlainSwitch plain={look.plain} />{/if}
   {#if wiki && (counts || wiki.standing?.waits || wiki.can.manage)}
     <nav aria-label="This wiki">
       {#if counts}

@@ -4,7 +4,7 @@ import { pagePath } from '#lib/page-path.ts'
 import { core } from '#lib/server/app.ts'
 import { showConflict } from '#lib/server/editing.ts'
 import { type Fields, formAction, readSeen, UUID } from '#lib/server/forms.ts'
-import { render, showLook } from '#lib/server/pages.ts'
+import { render, showBody, showLook } from '#lib/server/pages.ts'
 import { currentWiki, requireActor } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
@@ -12,9 +12,9 @@ export const load: PageServerLoad = async (event) => {
   const actor = requireActor(event)
   const { id: wikiId } = await currentWiki(event)
   const { content, conflict, look, ...change } = await core.waiting.read(actor, idOf(event))
-  const body = content && await render(actor, wikiId, content.document, { change: change.id })
+  const body = content && await render(event, wikiId, content.document, { change: change.id })
   const choices = conflict && await showConflict(event, conflict, change.id)
-  event.locals.pageCss = `${body?.css ?? ''}${choices?.css ?? ''}` || null
+  showBody(event, { css: `${body?.css ?? ''}${choices?.css ?? ''}`, sheets: [...new Set([...body?.sheets ?? [], ...choices?.sheets ?? []])] })
   return {
     look: showLook(event, 'page', look), change, body, tags: content?.tags ?? [], conflict: choices,
     done: ['approved', 'declined'].find((done) => done === event.url.searchParams.get('done')) ?? null,

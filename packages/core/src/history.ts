@@ -12,6 +12,7 @@ import { formatPageName, type PageName } from './page-names.ts'
 import type { PageEntryInList } from './pages.ts'
 import { can } from './permissions.ts'
 import { Problem } from './problem.ts'
+import { ownOn } from './elements.ts'
 import { saveWords } from './search.ts'
 import { approverColumns, approvers, type Author, type AuthorRow, authorColumns, authorOf, countChange, findRevision, revise, type RevisionKind } from './revise.ts'
 import { waits } from './standing.ts'
@@ -116,7 +117,7 @@ export function createHistory(context: Context, heavy: Heavy, waiting: ReturnTyp
 
     async compare(actor: Actor | null, pageId: string, from: number, to: number): Promise<Comparison> {
       const [before, after] = [await open(actor, pageId, from), await open(actor, pageId, to)]
-      return nameThemes(db, before.entry, await heavy.compare(before.found.content, after.found.content))
+      return nameThemes(db, before.entry, await heavy.compare(before.found.content, after.found.content, await ownOn(db, before.entry.wiki.id, before.found.content, after.found.content)))
     },
 
     /** Brings an old version back as a new revision. `base` is the revision the person saw as the current one. */

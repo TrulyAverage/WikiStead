@@ -83,8 +83,8 @@ describe('pages', () => {
   test('gives and reads markup', async () => {
     const { id } = await create('tides', ['One', 'Two'])
     expect(await world.core.pages.markup(ana, id)).toBe('One\n\nTwo\n')
-    expect(await world.core.pages.parse(ana, 'One\n\nTwo')).toMatchObject({ ok: true, document: content(['One', 'Two']).document })
-    await expect(world.core.pages.parse(null, 'One')).rejects.toEqual(problem('signed-out'))
+    expect(await world.core.pages.parse(ana, wikiId, 'One\n\nTwo')).toMatchObject({ ok: true, document: content(['One', 'Two']).document })
+    await expect(world.core.pages.parse(null, wikiId, 'One')).rejects.toEqual(problem('signed-out'))
   })
 })
 

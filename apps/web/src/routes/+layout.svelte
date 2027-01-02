@@ -54,7 +54,7 @@
 <footer>
   {#if wiki && !data.singleWiki}<a href={data.siteUrl}>Hosted on WikiStead</a>{/if}
   {#if wiki}<a href="/-/report">Report this wiki</a>{/if}
-  {#if look?.css}<PlainSwitch plain={look.plain} />{/if}
+  {#if look?.css || (look && page.data.body?.sheets.length)}<PlainSwitch plain={look.plain} />{/if}
   {#each data.links as { name, url } (name)}<a href={url}>{name}</a>{/each}
   <a href={data.sourceUrl}>Source code</a>
 </footer>

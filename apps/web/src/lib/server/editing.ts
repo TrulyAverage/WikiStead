@@ -1,9 +1,9 @@
 import type { RequestEvent } from '@sveltejs/kit'
 import { type Author, checkTags, type Content, type MergePart, Problem, type Seen, type ThemeChoice } from '@wikistead/core'
-import { coreRegistry, type ElementNode, type PageDocument, validateDocument } from '@wikistead/document'
+import { openRegistry, type ElementNode, type PageDocument, validateDocument } from '@wikistead/document'
 import { serializeMarkup } from '@wikistead/markup'
 import { core } from './app.ts'
-import { type Fields, readSeen } from './forms.ts'
+import { type Fields, readSeen, UUID } from './forms.ts'
 import { render, type Rendered } from './pages.ts'
 import { currentWiki } from './place.ts'
 
@@ -31,6 +31,7 @@ export interface ConflictView {
   tags: string
   theme: ThemeChoice
   css: string
+  sheets: string[]
   /** `source` is what the form sends back, so that nothing has to be kept on the server. */
   parts: ({ source: string } & ({ kind: 'settled' } | { kind: 'conflict'; mine: string; theirs: string }))[]
 }
@@ -39,8 +40,8 @@ const NAMES = ['pageId', 'base', 'own', 'address', 'title', 'text', 'tags', 'the
 
 export const readDraft = (field: Fields) => Object.fromEntries(NAMES.map((name) => [name, field(name)])) as unknown as Draft
 
-export async function readInput(event: RequestEvent, { title, text, tags, theme, summary, own }: Draft): Promise<Content & { summary: string; own?: Seen }> {
-  const result = await core.pages.parse(event.locals.actor, text)
+export async function readInput(event: RequestEvent, { pageId, title, text, tags, theme, summary, own }: Draft): Promise<Content & { summary: string; own?: Seen }> {
+  const result = await core.pages.parse(event.locals.actor, (await currentWiki(event)).id, text, { pageId: UUID.test(pageId) ? pageId : undefined, own: readSeen(own) })
   if (!result.ok) {
     const count = result.problems.length
     throw new Problem('markup', `The text has ${count === 1 ? 'a mistake' : `${count} mistakes`}. Nothing is saved yet.`, { field: 'text', details: { problems: result.problems.slice(0, 50) } })
@@ -72,18 +73,19 @@ export async function showConflict(event: RequestEvent, details: Record<string, 
   const rendered = await renderPieces(event, id, sides, change)
   let next = 0
   return {
-    by, revision, title, tags: tags.join(', '), theme, css: rendered.css,
+    by, revision, title, tags: tags.join(', '), theme, css: rendered.css, sheets: rendered.sheets,
     parts: parts.map((part) => part.kind === 'settled'
       ? { kind: 'settled', source: JSON.stringify(part.elements) }
       : { kind: 'conflict', source: JSON.stringify([part.mine, part.theirs]), mine: rendered.pieces[next++]!, theirs: rendered.pieces[next++]! }),
   }
 }
 
-async function renderPieces(event: RequestEvent, wikiId: string, pieces: ElementNode[][], change?: string): Promise<{ css: string; pieces: string[] }> {
+async function renderPieces(event: RequestEvent, wikiId: string, pieces: ElementNode[][], change?: string): Promise<{ css: string; sheets: string[]; pieces: string[] }> {
   const results: Rendered[] = []
-  for (const piece of pieces) results.push(await render(event.locals.actor, wikiId, documentOf(piece), { change }))
+  for (const piece of pieces) results.push(await render(event, wikiId, documentOf(piece), { change }))
   // Rules are numbered for each page, so every piece gets a name of its own.
   return {
+    sheets: [...new Set(results.flatMap(({ sheets }) => sheets))],
     pieces: results.map(({ html }, index) => html.replace(/ class="[^"]*"/g, (names) => names.replace(/\bws-v(\d+)/g, `ws-v${index}-$1`)).replace(/ (id|href)="(#?)([srn]-)/g, ` $1="$2p${index}-$3`)),
     css: results.map(({ css }, index) => css.replace(/\.ws-v(\d+)/g, `.ws-v${index}-$1`)).join(''),
   }
@@ -111,9 +113,9 @@ export function resolveConflict(field: Fields): { text: string; title: string; t
     if (choice !== 'theirs') elements.push(...mine)
     if (choice !== 'mine') elements.push(...theirs)
   }
-  const checked = validateDocument(documentOf(elements), coreRegistry)
+  const checked = validateDocument(documentOf(elements), openRegistry)
   if (!checked.ok) throw outdated()
   const title = field('title-choice') === 'theirs' ? field('title-theirs') : field('title')
-  return { text: serializeMarkup(checked.document, coreRegistry), title, theme: field('theme-choice') === 'theirs' ? field('theme-theirs') : field('theme') }
+  return { text: serializeMarkup(checked.document, openRegistry), title, theme: field('theme-choice') === 'theirs' ? field('theme-theirs') : field('theme') }
 }
 

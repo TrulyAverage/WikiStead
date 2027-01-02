@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { type Queries, schema } from '@wikistead/db'
-import { coreRegistry } from '@wikistead/document'
+import { coreRegistry, openRegistry, type PageDocument } from '@wikistead/document'
+import { namesIn } from '@wikistead/elements'
 import { parseMarkup, type ParseResult, serializeMarkup } from '@wikistead/markup'
 import { and, asc, count, desc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm'
 import { enter, findEntry, isOpen, refuse, requireOpen, requireVerified, writeLog } from './access.ts'
@@ -10,6 +11,7 @@ import {
 } from './apply.ts'
 import { checkContent, checkSummary } from './content.ts'
 import { type Actor, type Context, MINUTE } from './context.ts'
+import { describeElements, settleElements } from './elements.ts'
 import { discardFiles } from './file-removal.ts'
 import type { Heavy } from './heavy.ts'
 import {
@@ -99,6 +101,23 @@ export function createPages(context: Context, heavy: Heavy) {
     }
   }
 
+  /** The elements that are on a page already, also in what this person has waiting. */
+  async function namesBefore({ accountId }: Actor, { wikiId, pageId, own }: { wikiId: string; pageId?: string; own?: Seen }): Promise<string[]> {
+    const [waiting, [page]] = await Promise.all([
+      db.select({ content: waitingChanges.content }).from(waitingChanges).where(and(
+        eq(waitingChanges.wikiId, wikiId), eq(waitingChanges.authorId, accountId), or(pageId ? eq(waitingChanges.pageId, pageId) : undefined, own ? eq(waitingChanges.id, own.id) : undefined) ?? sql`false`,
+      )),
+      pageId ? db.select({ document: pageContents.document }).from(pages).innerJoin(pageContents, eq(pageContents.id, pages.contentId)).where(and(eq(pages.id, pageId), eq(pages.wikiId, wikiId))) : [],
+    ])
+    return [...waiting.flatMap(({ content }) => ((content as Content | null)?.document ? namesIn((content as Content).document) : [])), ...(page ? namesIn(page.document as PageDocument) : [])]
+  }
+
+  /** Refuses whoever may see neither the wiki nor the page that they are changing. */
+  async function enterAny(actor: Actor | null, wikiId: string, pageId?: string): Promise<void> {
+    if (pageId) await enterPage(db, actor, pageId, 'view')
+    else await enter(db, actor, wikiId, 'view')
+  }
+
   return {
     /** What someone finds at an address. An author sees their waiting text, unless they ask for what is `published`. */
     async find(actor: Actor | null, wikiId: string, address: PageName, { published }: { published?: boolean } = {}): Promise<Found> {
@@ -126,6 +145,7 @@ export function createPages(context: Context, heavy: Heavy) {
       await mayCreate(db, actor, entry, address)
       const person = requireVerified(actor)
       const content = await settleTheme(db, entry, checkContent(input), null)
+      await settleElements(db, wikiId, content.document, await namesBefore(person, { wikiId, own: input.own }))
       const summary = checkSummary(input.summary)
       await countChange(context, person, entry)
 
@@ -166,6 +186,7 @@ export function createPages(context: Context, heavy: Heavy) {
       const base = await findRevision(db, pageId, input.base)
       if (!base) throw new Problem('invalid', 'This form is out of date. Reload the page and try again.')
       const mine = await settleTheme(db, entry, sent, base.content.theme)
+      await settleElements(db, entry.wiki.id, mine.document, [...namesIn(base.content.document), ...await namesBefore(person, { wikiId: entry.wiki.id, pageId })])
       await countChange(context, person, entry)
 
       // Merging can take a while, so the page is locked only afterwards. If it changed again meanwhile, start over.
@@ -377,14 +398,22 @@ export function createPages(context: Context, heavy: Heavy) {
     async markup(actor: Actor | null, pageId: string): Promise<string> {
       const { page } = await enterPage(db, actor, pageId, 'view')
       const own = actor ? (await ownChanges(db, pageId, actor.accountId)).find(({ kind }) => kind === 'edit') : undefined
-      return serializeMarkup((own ? contentOf(own) : await readContent(db, page.contentId)).document, coreRegistry)
+      return serializeMarkup((own ? contentOf(own) : await readContent(db, page.contentId)).document, openRegistry)
     },
 
-    /** Reads markup. Problems in the text are part of the result. */
-    async parse(actor: Actor | null, markup: string): Promise<ParseResult> {
-      const { accountId } = requireVerified(actor)
-      await countAttempt(context, { key: `parse:${accountId}`, count: 60, period: MINUTE })
-      return heavy.parse(markup)
+    /**
+     * Reads markup. Problems in the text are part of the result. `pageId` or `own` name what the person is changing, which
+     * can keep elements that the wiki no longer has.
+     */
+    async parse(actor: Actor | null, wikiId: string, markup: string, { pageId, own }: { pageId?: string; own?: Seen } = {}): Promise<ParseResult> {
+      const person = requireVerified(actor)
+      await countAttempt(context, { key: `parse:${person.accountId}`, count: 60, period: MINUTE })
+      // Everyone who can come this far can also see which elements there are.
+      const named = [...new Set(Array.from(markup.matchAll(/^[ \t>*+\-\d.]*:{2,}(?:own-)?([a-z][a-z0-9-]*)/gm), (match) => match[1]!))]
+      if (named.length === 0) return heavy.parse(markup)
+      await enterAny(actor, wikiId, pageId)
+      const [elements, kept] = await Promise.all([describeElements(db, wikiId, named), namesBefore(person, { wikiId, pageId, own })])
+      return heavy.parse(markup, { elements, kept })
     },
 
     async list(actor: Actor | null, wikiId: string, filter: { category?: string; tag?: string; after?: string }): Promise<{ pages: PageEntryInList[]; next: string | null }> {

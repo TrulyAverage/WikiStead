@@ -11,6 +11,7 @@ const heading = (value: string): ElementNode => ({ type: 'heading', settings: { 
 test('an own element has a frame that its CSS can rely on', () => {
   expect(html({ type: 'own:character-card', children: [paragraph(text('Mara'))] })).toBe('<div class="ws-in-character-card"><div class="ws-own ws-own-character-card"><p>Mara</p></div></div>')
   expect(html({ type: 'own:star-line' })).toBe('<div class="ws-in-star-line"><div class="ws-own ws-own-star-line"></div></div>')
+  expect(html({ type: 'own:star-line', settings: { former: 'line stars' } })).toContain('class="ws-own ws-own-star-line ws-own-line ws-own-stars"')
 })
 
 test('a notice says what is wrong and keeps what is inside', () => {

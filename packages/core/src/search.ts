@@ -2,6 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { type Queries, schema } from '@wikistead/db'
 import { and, eq, sql } from 'drizzle-orm'
 import { enter } from './access.ts'
+import { namesIn } from '@wikistead/elements'
 import { searchableText } from './content.ts'
 import { type Actor, type Context, MINUTE, type TransferContext } from './context.ts'
 import { categoryOfPage, visiblePages } from './page-access.ts'
@@ -38,8 +39,8 @@ const wordsIn = ({ title, tags, document }: Content) => indexOf({ title, tags, t
 
 /** Prepares the current text of a page for searching. Call this wherever a page gets another text. */
 export async function saveWords(queries: Queries, pageId: string, contentId: string, content: Content): Promise<void> {
-  const words = sql`${wordsIn(content)}::text::tsvector`
-  await queries.insert(pageWords).values({ pageId, contentId, words }).onConflictDoUpdate({ target: pageWords.pageId, set: { contentId, words } })
+  const row = { contentId, words: sql`${wordsIn(content)}::text::tsvector`, elements: namesIn(content.document) }
+  await queries.insert(pageWords).values({ pageId, ...row }).onConflictDoUpdate({ target: pageWords.pageId, set: row })
 }
 
 /** Prepares pages whose words are missing or out of date, on one wiki or on all. A wiki that is being restored has to be named. */
@@ -51,20 +52,20 @@ export async function fillWords(context: TransferContext, wikiId?: string): Prom
       .where(and(sql`${pages.id} > ${after}::uuid`, wikiId ? eq(pages.wikiId, wikiId) : sql`${pages.wikiId} not in (select id from wikis where status = 'restoring')`, sql`${pageWords.contentId} is distinct from ${pages.contentId}`))
       .orderBy(pages.id).limit(GROUP)
     if (rows.length === 0) return
-    const ready: { id: string; content: string; words: string }[] = []
+    const ready: { id: string; content: string; words: string; elements: string[] }[] = []
     let start = performance.now()
     for (const { id, contentId, ...content } of rows) {
-      ready.push({ id, content: contentId, words: wordsIn(content as Content) })
+      ready.push({ id, content: contentId, words: wordsIn(content as Content), elements: namesIn((content as Content).document) })
       if (performance.now() - start < TURN) continue
       await setImmediate()
       start = performance.now()
     }
     // A page that someone is changing right now is left to them. The lock keeps older words from replacing newer ones.
     await context.db.execute(sql`
-      with ready as (select * from jsonb_to_recordset(${JSON.stringify(ready)}::text::jsonb) as x(id uuid, content uuid, words text)),
+      with ready as (select * from jsonb_to_recordset(${JSON.stringify(ready)}::text::jsonb) as x(id uuid, content uuid, words text, elements text[])),
       current as (select p.id, p.content_id from pages p where p.id in (select id from ready) for no key update skip locked)
-      insert into page_words (page_id, content_id, words) select r.id, r.content, r.words::tsvector from ready r join current c on c.id = r.id and c.content_id = r.content
-      on conflict (page_id) do update set content_id = excluded.content_id, words = excluded.words`)
+      insert into page_words (page_id, content_id, words, elements) select r.id, r.content, r.words::tsvector, r.elements from ready r join current c on c.id = r.id and c.content_id = r.content
+      on conflict (page_id) do update set content_id = excluded.content_id, words = excluded.words, elements = excluded.elements`)
     after = rows.at(-1)!.id
   }
 }

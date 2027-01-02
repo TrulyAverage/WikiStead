@@ -106,6 +106,11 @@ const SENTENCES: Record<LogAction, (entry: LogEntry, target: Piece, about: Piece
   'wiki-removed': ({ details }) => [`The deleted wiki ${details.name} at ${details.wiki} was removed for good`],
   restored: ({ details }) => [`restored this wiki from an archive of ${details.from} made on ${DATE.format(new Date(String(details.exported)))}`],
   menu: () => ['changed the menu'],
+  'element-added': ({ details }) => [`added the element ${details.element}`],
+  'element-published': ({ details }) => [`published version ${details.number} of the element ${details.element}`, ...withReason(details.note)],
+  'element-renamed': ({ details }) => [`renamed the element ${details.from} to ${details.to}`],
+  'element-removed': ({ details }) => [`deleted the element ${details.name}`],
+  'element-restored': ({ details }) => [`restored the element ${details.name}`],
   'theme-added': ({ details }) => [`added the theme ${details.theme}`],
   'theme-changed': ({ details: { theme, name, adminsOnly } }) => [[
     name === undefined ? '' : `renamed the theme ${theme} to ${name}`,

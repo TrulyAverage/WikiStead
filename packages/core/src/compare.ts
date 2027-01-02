@@ -1,4 +1,5 @@
-import { coreRegistry, type ElementNode, isText, type PageNode, type SettingValue } from '@wikistead/document'
+import { coreElements, createRegistry, type ElementNode, type ElementRegistry, isText, type OwnElement, type PageNode, type SettingValue } from '@wikistead/document'
+import { namesIn } from '@wikistead/elements'
 import { diffArrays, diffLines, diffWordsWithSpace } from 'diff'
 import { type Comparison, type ComparisonRow, type Content, fingerprint, type SettingChange } from './versions.ts'
 
@@ -14,16 +15,20 @@ interface Line {
   format: string
 }
 
-/** Lists what changed from one version of a page to another. Both have to be in canonical form. */
-export function compareContents(before: Content, after: Content): Comparison {
-  const first = flatten(before.document.children, 0)
-  const second = flatten(after.document.children, 0)
+/**
+ * Lists what changed from one version of a page to another. Both have to be in canonical form. `own` are the
+ * elements on them that the wiki made itself, as far as they are known.
+ */
+export function compareContents(before: Content, after: Content, own: OwnElement[] = []): Comparison {
+  const registry = createRegistry(coreElements, { elements: own, kept: [before, after].flatMap(({ document }) => namesIn(document)) })
+  const first = flatten(registry, before.document.children, 0)
+  const second = flatten(registry, after.document.children, 0)
   const rows: ComparisonRow[] = []
   let [i, j] = [0, 0]
   let removed: Line[] = []
   let added: Line[] = []
   const flush = () => {
-    rows.push(...pair(removed, added))
+    rows.push(...pair(registry, removed, added))
     removed = []
     added = []
   }
@@ -48,18 +53,18 @@ export function compareContents(before: Content, after: Content): Comparison {
   }
 }
 
-function flatten(elements: ElementNode[], depth: number, parent?: string): Line[] {
+function flatten(registry: ElementRegistry, elements: ElementNode[], depth: number, parent?: string): Line[] {
   return elements.flatMap((element, index) => {
     const { type, settings = {}, children = [] } = element
-    const { label, content } = coreRegistry.get(type)!
+    const { label, content } = registry.get(type)!
     // A list item says nothing by itself, so its first paragraph stands for it.
-    if (type === 'listItem' && children[0]?.type === 'paragraph') return flatten(children as ElementNode[], depth, label)
+    if (type === 'listItem' && children[0]?.type === 'paragraph') return flatten(registry, children as ElementNode[], depth, label)
     const own = content === 'inline' || content === 'plain' || type === 'tableRow'
     const line = {
       label: index === 0 && parent ? parent : label, type, settings, ...(own ? read(children) : { text: '', links: [], format: '' }),
     }
     const key = fingerprint({ depth, ...line })
-    return [{ key, ...line }, ...(own ? [] : flatten(children as ElementNode[], depth + 1))]
+    return [{ key, ...line }, ...(own ? [] : flatten(registry, children as ElementNode[], depth + 1))]
   })
 }
 
@@ -82,45 +87,51 @@ function read(nodes: PageNode[]): Pick<Line, 'text' | 'links' | 'format'> {
 }
 
 /** Shows elements of the same type that took each other's place as one change. */
-function pair(removed: Line[], added: Line[]): ComparisonRow[] {
+function pair(registry: ElementRegistry, removed: Line[], added: Line[]): ComparisonRow[] {
   const rows: ComparisonRow[] = []
   let next = 0
   for (const line of removed) {
     let row: ComparisonRow | null = null
     for (let index = next; index < added.length && !row; index++) {
       if (added[index]!.type !== line.type) continue
-      row = change(line, added[index]!)
+      row = change(registry, line, added[index]!)
       if (!row) break
-      rows.push(...added.slice(next, index).map((other) => single('added', other)))
+      rows.push(...added.slice(next, index).map((other) => single(registry, 'added', other)))
       next = index + 1
     }
-    rows.push(row ?? single('removed', line))
+    rows.push(row ?? single(registry, 'removed', line))
   }
-  return [...rows, ...added.slice(next).map((line) => single('added', line))]
+  return [...rows, ...added.slice(next).map((line) => single(registry, 'added', line))]
 }
 
 const show = (value: SettingValue): string => (typeof value === 'boolean' ? (value ? 'yes' : 'no') : String(value))
 
-function single(kind: 'added' | 'removed', { type, label, settings, text, links }: Line): ComparisonRow {
-  const { settings: declarations } = coreRegistry.get(type)!
+/** The settings of an element in their order, with what they are if nothing is set. */
+function declared(registry: ElementRegistry, type: string, settings: Record<string, SettingValue>): { name: string; label: string; usual: SettingValue }[] {
+  const { settings: declarations, own } = registry.get(type)!
+  const known = [...Object.entries(declarations).map(([name, { label, default: usual }]) => ({ name, label, usual })), ...(own?.fields ?? []).map(({ name, label, start }) => ({ name, label, usual: start }))]
+  return [...known, ...Object.keys(settings).filter((name) => !known.some((one) => one.name === name)).map((name) => ({ name, label: name, usual: '' }))]
+}
+
+function single(registry: ElementRegistry, kind: 'added' | 'removed', { type, label, settings, text, links }: Line): ComparisonRow {
   return {
     kind, label, text, settings: [
-      ...Object.entries(declarations).filter(([name]) => settings[name] !== undefined).map(([name, { label }]) => ({ label, value: show(settings[name]!) })),
+      ...declared(registry, type, settings).filter(({ name }) => settings[name] !== undefined).map(({ name, label }) => ({ label, value: show(settings[name]!) })),
       ...links.map((value) => ({ label: 'Link', value })),
     ],
   }
 }
 
-function change(before: Line, after: Line): ComparisonRow | null {
+function change(registry: ElementRegistry, before: Line, after: Line): ComparisonRow | null {
   const words = before.text || after.text
     ? diffWordsWithSpace(before.text, after.text).map(({ value, added, removed }) => ({ kind: added ? 'added' as const : removed ? 'removed' as const : 'same' as const, text: value }))
     : []
   // Two texts without a word in common are not one text that changed.
   if (before.text && after.text && !words.some(({ kind, text }) => kind === 'same' && /[\p{L}\p{N}]/u.test(text))) return null
   const settings: SettingChange[] = []
-  for (const [name, declaration] of Object.entries(coreRegistry.get(before.type)!.settings)) {
-    const [old, now] = [before.settings[name] ?? declaration.default, after.settings[name] ?? declaration.default]
-    if (old !== now) settings.push({ label: declaration.label, before: show(old), after: show(now) })
+  for (const { name, label, usual } of declared(registry, before.type, { ...before.settings, ...after.settings })) {
+    const [old, now] = [before.settings[name] ?? usual, after.settings[name] ?? usual]
+    if (old !== now) settings.push({ label, before: show(old), after: show(now) })
   }
   if (fingerprint(before.links) !== fingerprint(after.links)) {
     const gone = before.links.filter((link) => !after.links.includes(link))

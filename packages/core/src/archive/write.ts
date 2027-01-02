@@ -2,7 +2,7 @@ import { createWriteStream } from 'node:fs'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { type Queries, schema } from '@wikistead/db'
-import { coreRegistry, type PageDocument } from '@wikistead/document'
+import { openRegistry, type PageDocument } from '@wikistead/document'
 import { serializeMarkup } from '@wikistead/markup'
 import { eq, inArray, type SQL, sql } from 'drizzle-orm'
 import { ZipFile } from 'yazl'
@@ -78,7 +78,7 @@ async function writeRows(context: TransferContext, tx: Queries, wikiId: string, 
     where p.wiki_id = ${wikiId} and p.deleted_at is null and c.hidden_at is null order by p.category, p.name`)
   for await (const { category, name, title, tags, document } of texts) {
     const head = `---\ntitle: ${JSON.stringify(title)}\ntags: ${JSON.stringify(tags)}\n---\n\n`
-    await zip.add(fileName(['pages', ...(category ? [category] : [])], name, '.md'), [head + serializeMarkup(document, coreRegistry)])
+    await zip.add(fileName(['pages', ...(category ? [category] : [])], name, '.md'), [head + serializeMarkup(document, openRegistry)])
   }
 
   await zip.add('themes.jsonl', readThemes(tx, wikiId, personOrNone))

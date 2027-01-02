@@ -68,7 +68,10 @@ class Renderer {
     const children = node.children ?? []
     const own = ownName(node.type)
     // The outer box limits the CSS of the element, which can change the inner one.
-    if (own !== null) return tag('div', { class: `ws-in-${own}` }, tag('div', { class: `ws-own ws-own-${own}` }, this.blocks(children)))
+    if (own !== null) {
+      const names = [own, ...String(node.settings?.former ?? '').split(' ').filter(Boolean)]
+      return tag('div', { class: `ws-in-${own}` }, tag('div', { class: ['ws-own', ...names.map((name) => `ws-own-${name}`)].join(' ') }, this.blocks(children)))
+    }
     switch (node.type) {
       case 'paragraph':
         return tag('p', {}, this.inline(children))

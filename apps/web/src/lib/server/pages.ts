@@ -1,8 +1,9 @@
 import { error, redirect, type RequestEvent } from '@sveltejs/kit'
 import {
-  type Actor, excerptOf, formatPageName, imagesOf, linksOf, type PageName, pageOfLink, parsePageName, Problem, type WikiView,
+  excerptOf, formatPageName, imagesOf, linksOf, type PageName, pageOfLink, parsePageName, Problem, type WikiView,
 } from '@wikistead/core'
-import { coreRegistry, type PageDocument } from '@wikistead/document'
+import type { PageDocument } from '@wikistead/document'
+import { fillElements, namesIn, shownRegistry } from '@wikistead/elements'
 import { renderDocument } from '@wikistead/render'
 import type { Logo } from '@wikistead/theme'
 import { controlsOf } from '#lib/look/theme-address.ts'
@@ -35,24 +36,38 @@ export function showLook(event: Pick<RequestEvent, 'locals' | 'cookies'>, of: 'p
 export interface Rendered {
   html: string
   css: string
+  /** The style sheets of the elements on it that the wiki made itself, for `elementAddress`. */
+  sheets: string[]
 }
 
 /**
  * Renders a page as this person sees it: links and images they may not see look as if they did not exist. The options
  * say which waiting images to show, as in `files.resolve`.
  */
-export async function render(actor: Actor | null, wikiId: string, document: PageDocument, options: { published?: boolean; change?: string } = {}): Promise<Rendered> {
+export async function render(event: Pick<RequestEvent, 'locals' | 'cookies'>, wikiId: string, document: PageDocument, options: { published?: boolean; change?: string } = {}): Promise<Rendered> {
+  const { actor } = event.locals
+  const names = namesIn(document)
+  const find = names.length > 0 ? await core.elements.named(wikiId, names) : () => null
+  const filled = fillElements(document, find)
   const [pages, images] = await Promise.all([
-    core.pages.existing(actor, wikiId, linksOf(document)), core.files.resolve(actor, wikiId, imagesOf(document), options),
+    core.pages.existing(actor, wikiId, linksOf(filled)), core.files.resolve(actor, wikiId, imagesOf(filled), options),
   ])
-  return renderDocument(document, {
-    registry: coreRegistry,
+  const { html, css } = renderDocument(filled, {
+    registry: shownRegistry,
     pageExists(path) {
       const page = pageOfLink(encodeURI(path))
       return page ? pages.has(formatPageName(page)) : /^\/-\//.test(path)
     },
     resolveFile: (name) => images.get(name) ?? null,
   })
+  const used = names.length > 0 ? namesIn(filled).map(find) : []
+  return { html, css, sheets: [...new Set(used.flatMap((element) => (element?.css ? `${element.versionId}&${element.name}` : [])))] }
+}
+
+/** Makes the answer bring what a rendered page needs. */
+export function showBody(event: Pick<RequestEvent, 'locals' | 'cookies'>, body: Omit<Rendered, 'html'> | null): void {
+  event.locals.pageCss = body?.css || null
+  event.locals.elementSheets = readCookie(event.cookies, 'plain') === undefined ? body?.sheets ?? [] : []
 }
 
 /** Reads the address of a page from the address of a screen. Other spellings lead to the right one. */
@@ -77,8 +92,8 @@ export async function readPage(event: RequestEvent, address: PageName) {
     error(404, { message: 'There is no page at this address yet.', code: 'no-page', details: { mayCreate: found.mayCreate, page: formatPageName(address) } })
   }
   const { document, look, ...page } = found.page
-  const body = await render(actor, id, document, { published })
-  event.locals.pageCss = body.css || null
+  const body = await render(event, id, document, { published })
+  showBody(event, body)
   return { reading: true, look: showLook(event, 'page', look), page, body, excerpt: excerptOf(document, 200), merged: await readMerge(event, page.id) }
 }
 

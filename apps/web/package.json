@@ -19,6 +19,7 @@
     "@wikistead/core": "workspace:*",
     "@wikistead/db": "workspace:*",
     "@wikistead/document": "workspace:*",
+    "@wikistead/elements": "workspace:*",
     "@wikistead/markup": "workspace:*",
     "@wikistead/render": "workspace:*",
     "nodemailer": "^11.4.1",

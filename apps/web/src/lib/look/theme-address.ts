@@ -11,3 +11,9 @@ export function themeAddress(css: string): string {
   const [id, part] = css.split('&')
   return `/-/theme/${id}.css?${version}${part ? `&${part}` : ''}`
 }
+
+/** Where the style sheet of an own element is. `sheet` is the id of a version, followed by the name of the element. */
+export function elementAddress(sheet: string): string {
+  const [id, name] = sheet.split('&')
+  return `/-/elements/css/${id}?${version}&name=${name}`
+}

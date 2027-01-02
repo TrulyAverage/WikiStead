@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { AxeBuilder } from '@axe-core/playwright'
 import { type Browser, type BrowserContext, expect, type Page, test as base } from '@playwright/test'
 import { type Actor, type Core, createCore, parsePageName } from '@wikistead/core'
-import { coreRegistry } from '@wikistead/document'
+import { coreElements, createRegistry } from '@wikistead/document'
 import { parseMarkup } from '@wikistead/markup'
 import { createTestDatabase, ignoreLimit } from '@wikistead/db/testing'
 import { SMTPServer } from 'smtp-server'
@@ -84,7 +84,7 @@ export async function startApp(env: Record<string, string> = {}): Promise<App> {
     async write(username, wiki, path, markup, { title = path, tags = [], theme, summary = '' } = {}) {
       const actor = await app.actor(username)
       const { id: wikiId } = (await core.wikis.find(wiki))!
-      const result = parseMarkup(markup, coreRegistry)
+      const result = parseMarkup(markup, createRegistry(coreElements, { elements: await core.elements.all(wikiId), kept: [] }))
       if (!result.ok) throw new Error(result.problems[0]!.message)
       const found = await core.pages.find(actor, wikiId, parsePageName(path)!)
       const input = { title, tags, theme: theme ?? (found.kind === 'page' ? found.page.theme : null), document: result.document, summary }

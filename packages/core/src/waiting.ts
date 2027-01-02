@@ -16,6 +16,7 @@ import type { PageRef } from './pages.ts'
 import { type Action, can, type Role } from './permissions.ts'
 import { invalid, Problem, violatedConstraint } from './problem.ts'
 import { type Author, type AuthorRow, authorColumns, authorOf, findRevision, readContent } from './revise.ts'
+import { ownOn } from './elements.ts'
 import { chooseLook, type Look, nameChoice, nameThemes, type ThemeChoice } from './themes.ts'
 import { isUndecided } from './merge.ts'
 import type { Comparison, Content, Merge, MergePart } from './versions.ts'
@@ -480,10 +481,10 @@ export function createWaiting(context: Context, heavy: Heavy, reading: Heavy, ad
         }
         return {
           ...detail, conflict: { parts: result.parts, title: result.title, tags: result.tags, theme: await nameChoice(db, entry, result.theme), revision: page!.page.revision },
-          comparison: same(settled, current) ? null : await nameThemes(db, entry, await reading.compare(current, settled)),
+          comparison: same(settled, current) ? null : await nameThemes(db, entry, await reading.compare(current, settled, await ownOn(db, entry.wiki.id, current, settled))),
         }
       }
-      return { ...detail, ...await withContent(result.content), comparison: await nameThemes(db, entry, await reading.compare(current, result.content)) }
+      return { ...detail, ...await withContent(result.content), comparison: await nameThemes(db, entry, await reading.compare(current, result.content, await ownOn(db, entry.wiki.id, current, result.content))) }
     },
 
     /** Lets a change through. It belongs to its author, and has to be something the moderator could do themselves. */

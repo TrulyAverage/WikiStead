@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks'
 import { describe, filesUrl, Problem } from '@wikistead/core'
-import { themeAddress } from '#lib/look/theme-address.ts'
+import { elementAddress, themeAddress } from '#lib/look/theme-address.ts'
 import { config, core, start } from '#lib/server/app.ts'
 import { deleteCookie, readCookie, setSession } from '#lib/server/cookies.ts'
 import { statusOf } from '#lib/server/forms.ts'
@@ -59,6 +59,9 @@ function themeLink({ theme }: App.Locals): string {
   return css ? `<link id="theme-css" rel="stylesheet" href="${themeAddress(css)}">` : ''
 }
 
+/** Elements come before the theme, so that the theme wins. */
+const elementLinks = ({ elementSheets }: App.Locals) => elementSheets.map((sheet) => `<link class="element-css" rel="stylesheet" href="${elementAddress(sheet)}">`).join('')
+
 /** Adds sources to one part of a policy. */
 function allow(policy: string, part: string, sources: string[]): string {
   if (sources.length === 0) return policy
@@ -87,6 +90,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
   event.locals.place = place
   event.locals.pageCss = null
+  event.locals.elementSheets = []
   event.locals.theme = {}
   event.locals.actor = null
   event.locals.sessionId = null
@@ -106,7 +110,7 @@ export const handle: Handle = async ({ event, resolve }) => {
   }
 
   const css = () => event.locals.pageCss ?? ''
-  const response = await resolve(event, { transformPageChunk: ({ html }) => html.replace('</head>', () => `${themeLink(event.locals)}${css() ? `<style id="page-css">${css()}</style>` : ''}</head>`) })
+  const response = await resolve(event, { transformPageChunk: ({ html }) => html.replace('</head>', () => `${elementLinks(event.locals)}${themeLink(event.locals)}${css() ? `<style id="page-css">${css()}</style>` : ''}</head>`) })
   const { headers } = response
   const policy = headers.get('content-security-policy')
   if (policy) {

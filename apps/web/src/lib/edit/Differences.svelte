@@ -54,8 +54,8 @@
     <fieldset>
       <legend>Difference {part.number}</legend>
       <div class="versions">
-        <div><h2>{mine.heading}</h2>{#if part.mine}<PageBody html={part.mine} css={part.number === 1 ? conflict.css : ''} />{:else}<p>{mine.removed}</p>{/if}</div>
-        <div><h2>{theirs.heading}</h2>{#if part.theirs}<PageBody html={part.theirs} css="" />{:else}<p>{theirs.removed}</p>{/if}</div>
+        <div><h2>{mine.heading}</h2>{#if part.mine}<PageBody html={part.mine} css={part.number === 1 ? conflict.css : ''} sheets={conflict.sheets} />{:else}<p>{mine.removed}</p>{/if}</div>
+        <div><h2>{theirs.heading}</h2>{#if part.theirs}<PageBody html={part.theirs} css="" sheets={conflict.sheets} />{:else}<p>{theirs.removed}</p>{/if}</div>
       </div>
       {@render choices(`choice-${index}`, true)}
     </fieldset>

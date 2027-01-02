@@ -4,7 +4,7 @@ import { readNumber } from '#lib/page/revisions.ts'
 import { pagePath } from '#lib/page-path.ts'
 import { core } from '#lib/server/app.ts'
 import { formAction, readId } from '#lib/server/forms.ts'
-import { findPage, readAddress, render, showLook } from '#lib/server/pages.ts'
+import { findPage, readAddress, render, showBody, showLook } from '#lib/server/pages.ts'
 import { currentWiki } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad } from './$types'
 
@@ -15,8 +15,8 @@ export const load: PageServerLoad = async (event) => {
   const number = numberOf(event.params)
   const { document: _, look: __, ...page } = await findPage(event, 'history', `/${event.params.number}`)
   const { document, look, ...revision } = await core.history.read(actor, page.id, number)
-  const body = await render(actor, (await currentWiki(event)).id, document)
-  event.locals.pageCss = body.css || null
+  const body = await render(event, (await currentWiki(event)).id, document)
+  showBody(event, body)
   return { look: showLook(event, 'page', look), page, revision, body, images: imagesOf(document).length > 0 }
 }
 

@@ -52,7 +52,7 @@
               <PageList pages={PAGES} next={null} empty="" />
             </div>
           {:else}
-            <div class="screen"><h1 class="title">{shown.title}</h1><PageBody html={shown.html} css={shown.css} /></div>
+            <div class="screen"><h1 class="title">{shown.title}</h1><PageBody html={shown.html} css={shown.css} sheets={shown.sheets} /></div>
           {/if}
         </div>
       {/snippet}

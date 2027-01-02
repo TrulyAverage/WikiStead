@@ -5,11 +5,11 @@ import { parseMarkup } from '@wikistead/markup'
 import { renderDocument } from '@wikistead/render'
 import { core } from './app.ts'
 import { formAction } from './forms.ts'
-import { render } from './pages.ts'
+import { render, showBody } from './pages.ts'
 import { currentWiki } from './place.ts'
 
 /** What the editor of a theme shows it on. */
-export type ShownPage = { kind: 'list' } | { kind: 'page'; title: string; html: string; css: string }
+export type ShownPage = { kind: 'list' } | { kind: 'page'; title: string; html: string; css: string; sheets: string[] }
 
 const EVERYTHING = `:::infobox{title="Info box" image="sample.svg" color="teal"}
 **Kind:** Lighthouse
@@ -79,7 +79,7 @@ export const everything = (() => {
   const { html, css } = renderDocument(result.document as PageDocument, {
     registry: coreRegistry, pageExists: (path) => path !== '/missing', resolveFile: () => ({ url: '/sample.svg', width: 640, height: 400 }),
   })
-  return { kind: 'page' as const, title: 'A page with every element', html: withoutIds(html), css }
+  return { kind: 'page' as const, title: 'A page with every element', html: withoutIds(html), css, sheets: [] as string[] }
 })()
 
 /** Finds what `?show=` and `?page=` ask for. Null for a page that this person cannot read. */
@@ -92,10 +92,10 @@ export async function readShown(event: RequestEvent, wikiId: string): Promise<Sh
     const address = parsePageName(event.url.searchParams.get('page') ?? '')
     const found = address && await core.pages.find(actor, wikiId, address, { published: true })
     if (found?.kind !== 'page') return null
-    const { html, css } = await render(actor, wikiId, found.page.document, { published: true })
-    shown = { kind: 'page', title: found.page.title, html: withoutIds(html), css }
+    const { html, css, sheets } = await render(event, wikiId, found.page.document, { published: true })
+    shown = { kind: 'page', title: found.page.title, html: withoutIds(html), css, sheets }
   }
-  event.locals.pageCss = shown.css || null
+  showBody(event, shown)
   return shown
 }
 

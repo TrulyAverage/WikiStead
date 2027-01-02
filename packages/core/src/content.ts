@@ -1,4 +1,4 @@
-import { coreRegistry, isText, normalizeDocument, type PageDocument, type PageNode, validateDocument } from '@wikistead/document'
+import { coreRegistry, isText, normalizeDocument, openRegistry, ownName, type PageDocument, type PageNode, validateDocument } from '@wikistead/document'
 import { checkMarkupSize } from '@wikistead/markup'
 import { checkLine } from './names.ts'
 import { checkTags, formatPageName, type PageName, parsePageName, suggestPageName } from './page-names.ts'
@@ -7,15 +7,15 @@ import type { Content } from './versions.ts'
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
-/** Checks what someone wants to store and brings it into canonical form. */
+/** Checks what someone wants to store and brings it into canonical form. Whether the wiki has the elements on it is another question. */
 export function checkContent(input: Content): Content {
   const title = checkLine('title', input.title, { min: 1, max: 200 })
   const tags = checkTags(input.tags.join(','))
-  const result = validateDocument(input.document, coreRegistry)
+  const result = validateDocument(input.document, openRegistry)
   if (!result.ok) throw new Problem('invalid', result.problems[0]!.message, { field: 'text', details: { problems: result.problems.slice(0, 100) } })
-  const document = normalizeDocument(result.document, coreRegistry)
+  const document = normalizeDocument(result.document, openRegistry)
   // The code editor could not open a page whose markup is too long.
-  const tooLong = checkMarkupSize(document, coreRegistry)
+  const tooLong = checkMarkupSize(document, openRegistry)
   if (tooLong) throw new Problem('invalid', tooLong, { field: 'text' })
   return { title, tags, theme: checkTheme(input.theme), document }
 }
@@ -60,11 +60,14 @@ export function linksOf(document: PageDocument): PageName[] {
   return [...found.values()]
 }
 
-/** The names of the images a page shows. */
+const IMAGE = /\.(png|jpe?g|gif|webp|avif|svg)$/i
+
+/** The names of the images a page shows. In an element that the wiki made, every value that looks like one counts. */
 export function imagesOf(document: PageDocument): string[] {
   const found = new Set<string>()
   for (const node of walk(document.children)) {
     if (isText(node)) continue
+    if (ownName(node.type) !== null) for (const value of Object.values(node.settings ?? {})) if (IMAGE.test(String(value))) found.add(String(value))
     for (const [name, declaration] of Object.entries(coreRegistry.get(node.type)?.settings ?? {})) {
       const value = declaration.kind === 'image' && node.settings?.[name]
       if (typeof value === 'string' && value) found.add(value)
@@ -93,6 +96,7 @@ export function searchableText(document: PageDocument): string {
         continue
       }
       parts.push(' ')
+      if (ownName(node.type) !== null) parts.push(Object.values(node.settings ?? {}).join(' '), ' ')
       for (const [name, declaration] of Object.entries(coreRegistry.get(node.type)?.settings ?? {})) {
         // The language of code is not shown to anyone.
         if (declaration.kind === 'text' && name !== 'language' && node.settings?.[name]) parts.push(String(node.settings[name]), ' ')

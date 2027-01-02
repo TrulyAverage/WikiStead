@@ -1,12 +1,12 @@
 import { error, redirect } from '@sveltejs/kit'
 import { formatPageName, parsePageName, Problem } from '@wikistead/core'
-import { coreRegistry } from '@wikistead/document'
+import { openRegistry } from '@wikistead/document'
 import { serializeMarkup } from '@wikistead/markup'
 import { pagePath, toolPath } from '#lib/page-path.ts'
 import { core } from '#lib/server/app.ts'
 import { type Draft, missingDescriptions, readDraft, readInput, resolveConflict, showConflict } from '#lib/server/editing.ts'
 import { type Fields, formAction, readId, UUID, writeSeen } from '#lib/server/forms.ts'
-import { openWiki, readAddress, render, showLook } from '#lib/server/pages.ts'
+import { openWiki, readAddress, render, showBody, showLook } from '#lib/server/pages.ts'
 import { currentWiki, requireActor, signInPath } from '#lib/server/place.ts'
 import type { Actions, PageServerLoad, RequestEvent } from './$types'
 
@@ -48,7 +48,7 @@ async function loadDraft(event: RequestEvent) {
         signIn, mayUpload: (await openWiki(event))?.can.upload ?? false,
         draft: {
           pageId: change.page?.id ?? '', base: String(change.base ?? ''), own: writeSeen(change), address: formatPageName(change.to ?? change.page!), title,
-          text: serializeMarkup(document, coreRegistry), tags: tags.join(', '), theme: theme ?? '', summary: change.summary,
+          text: serializeMarkup(document, openRegistry), tags: tags.join(', '), theme: theme ?? '', summary: change.summary,
         },
       }
     }
@@ -59,7 +59,7 @@ async function loadDraft(event: RequestEvent) {
     const { title, tags, theme, document, ...change } = found.change
     return {
       signIn, mayUpload: (await openWiki(event))?.can.upload ?? false,
-      draft: { ...empty, own: writeSeen(change), address: formatPageName(address), title, text: serializeMarkup(document, coreRegistry), tags: tags.join(', '), theme: theme ?? '' },
+      draft: { ...empty, own: writeSeen(change), address: formatPageName(address), title, text: serializeMarkup(document, openRegistry), tags: tags.join(', '), theme: theme ?? '' },
     }
   }
   if (found.kind === 'missing') {
@@ -70,7 +70,7 @@ async function loadDraft(event: RequestEvent) {
   const { page } = found
   if (!page.can.edit && !await isBlocked(event)) error(403, { message: 'You may not edit this page.', code: 'not-allowed' })
   const own = page.waiting.find(({ kind }) => kind === 'edit')
-  const draft = { ...empty, pageId: page.id, base: String(own?.base ?? page.revision), own: own ? writeSeen(own) : '', address: formatPageName(address), title: page.title, text: serializeMarkup(page.document, coreRegistry), tags: page.tags.join(', '), theme: page.theme ?? '' }
+  const draft = { ...empty, pageId: page.id, base: String(own?.base ?? page.revision), own: own ? writeSeen(own) : '', address: formatPageName(address), title: page.title, text: serializeMarkup(page.document, openRegistry), tags: page.tags.join(', '), theme: page.theme ?? '' }
   return { signIn, draft, mayUpload: page.can.upload }
 }
 
@@ -94,7 +94,7 @@ const save = async (event: RequestEvent, field: Fields) => {
   } catch (problem) {
     if (!(problem instanceof Problem) || problem.code !== 'conflict') throw problem
     const conflict = await showConflict(event, problem.details)
-    event.locals.pageCss = conflict.css || null
+    showBody(event, conflict)
     throw new Problem('conflict', problem.message, { details: { conflict } })
   }
 }
@@ -105,9 +105,9 @@ export const actions: Actions = {
   preview: formAction(async (event, field) => {
     const draft = event.locals.draft = readDraft(field)
     const { document, title } = await readInput(event, draft)
-    const { html, css } = await render(event.locals.actor, (await currentWiki(event)).id, document)
-    event.locals.pageCss = css || null
-    return { values: draft, preview: { html, css, title, undescribed: missingDescriptions(document) } }
+    const body = await render(event, (await currentWiki(event)).id, document)
+    showBody(event, body)
+    return { values: draft, preview: { ...body, title, undescribed: missingDescriptions(document) } }
   }),
 
   resolve: formAction(async (event, field) => ({ values: event.locals.draft = { ...readDraft(field), ...resolveConflict(field) }, resolved: true })),

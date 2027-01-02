@@ -27,7 +27,7 @@
 
   let { data, form }: PageProps = $props()
 
-  interface Preview { html: string; css: string; title: string; undescribed: number }
+  interface Preview { html: string; css: string; sheets: string[]; title: string; undescribed: number }
   const result = $derived(form as FormResult | null)
   const sent = () => (result?.values ?? result?.done?.values) as Draft | undefined
   const empty: Draft = { pageId: '', base: '', own: '', address: '', title: '', text: '', tags: '', theme: '', summary: '' }
@@ -197,7 +197,7 @@
         {#if ready}<button type="button" class="button quiet" onclick={() => { preview = null }}>Back to writing</button>{/if}
       </Notice>
       <h1 id="preview-title" tabindex="-1" {@attach (heading) => heading.focus()}>{preview.title || 'No title yet'}</h1>
-      <PreviewFrame><Canvas><PageBody html={preview.html} css={preview.css} /></Canvas></PreviewFrame>
+      <PreviewFrame><Canvas><PageBody html={preview.html} css={preview.css} sheets={preview.sheets} /></Canvas></PreviewFrame>
     </section>
   {/if}
 
