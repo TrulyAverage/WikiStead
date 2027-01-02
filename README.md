@@ -11,6 +11,7 @@ WikiStead is in early development. These parts work:
 - Themes for a whole wiki, for a category or for a single page, with eight finished ones to choose from. Each was checked for contrast, and readers can turn themes off.
 - An editor for themes that needs no code. Colors, fonts, images and the layout have controls beside a page that changes at once. It warns about text that is hard to read, and every published version can be brought back.
 - CSS for themes, for those who want more than the controls. It changes the page while you write, and it cannot reach anything outside the wiki. The [names it can rely on](docs/theme-css.md) are listed with examples.
+- Elements that a wiki makes itself, such as a character card with fields for a name and a portrait. People fill them in beside the page, and a change to an element reaches every page with it. The [guide to own elements](docs/elements.md) has examples.
 - Themes as files, with their images, for taking a theme to another wiki.
 - A menu that admins fill with their own links.
 - Page history with comparing, restoring, renaming and deleting, and a list of recent changes.

@@ -174,6 +174,7 @@
   <header>
     <h1>{element.label}</h1>
     <p class="more"><span>{onPages(data.pages)}</span><span>In code <code>:::{element.name}</code>, <a href="{address}/rename">rename</a></span></p>
+    {#if data.pages === 0}<p class="help">To put it on a page, edit the page and choose {element.label} under Add, or write <code>:::{element.name}</code> in its code.</p>{/if}
     <div class="actions">
       <button class="button" form="element" formaction="?/publish" onclick={publish}>Publish…</button>
       <a class="button quiet" href="{address}/versions">Versions</a>

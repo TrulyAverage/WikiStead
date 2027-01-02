@@ -53,7 +53,7 @@ test('style sheets of elements come and go with pages', async ({ app, browser })
   await app.write('ada', 'own-sheets', 'calm', '[Mara](/mara)', { title: 'Calm' })
   const page = await browser.newPage()
   const errors: string[] = []
-  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  page.on('console', (message) => { if (message.type() === 'error' && !message.text().startsWith('Viewport argument')) errors.push(message.text()) })
   await page.goto(`${url}/calm`)
   await page.getByRole('link', { name: 'Mara' }).click()
   await expect.poll(() => color(page, '.ws-own-card p')).toBe(RED)

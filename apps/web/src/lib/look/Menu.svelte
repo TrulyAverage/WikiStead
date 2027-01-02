@@ -42,7 +42,7 @@
   summary { cursor: pointer; text-decoration: underline; text-underline-offset: .16em; list-style: none; }
   summary::-webkit-details-marker { display: none; }
   summary::after { content: ''; display: inline-block; margin-left: 7px; border: 5px solid transparent; border-top-color: currentcolor; vertical-align: -3px; }
-  ul { position: absolute; left: 0; z-index: 5; width: max-content; min-width: 10rem; max-width: calc(100vw - 2 * var(--edge)); max-height: min(60vh, 18rem); overflow-y: auto; margin: 8px 0 0; padding: 6px 0; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); list-style: none; }
+  ul { position: absolute; left: 0; z-index: 5; width: max-content; min-width: 10rem; max-width: calc(100vw - 2 * var(--edge)); max-height: min(60vh, 32rem); overflow-y: auto; margin: 8px 0 0; padding: 6px 0; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); list-style: none; }
   ul :global(:is(li > a, li > button)) { display: block; width: 100%; padding: 8px 16px; border: 0; background: none; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
   ul :global(:is(li > a, li > button):hover) { text-decoration: underline; }
   ul :global(:is(li > a, li > button):focus-visible) { outline-offset: -3px; }

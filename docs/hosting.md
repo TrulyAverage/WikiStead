@@ -202,7 +202,7 @@ On a public host, you are responsible for what strangers write. These parts of W
 - `APPROVE_WIKIS=true` in `.env` has every new wiki wait until an operator approves it.
 - Reports about a whole wiki are under **Operator**. Reports about a page go to the moderators of its wiki.
 - A suspended wiki closes to everyone and keeps its content. Its owners see the reason, and can still export it.
-- **Switch off CSS** takes away the CSS that admins wrote for the themes of a wiki, for example if it imitates another website. Colors and layout stay, nothing is deleted, and the admins see your reason. If you cannot reach the website, run `docker compose exec app node packages/core/scripts/operator.ts css-off your-username address-of-the-wiki "The reason"`. `css-on` takes it back.
+- **Switch off CSS** takes away the CSS that admins wrote for the themes and elements of a wiki, for example if it imitates another website. Colors and layout stay, nothing is deleted, and the admins see your reason. If you cannot reach the website, run `docker compose exec app node packages/core/scripts/operator.ts css-off your-username address-of-the-wiki "The reason"`. `css-on` takes it back.
 - **Refuse exports** is for content that nobody may pass on. Use it together with suspending.
 - **Delete this wiki** closes a wiki and removes it after 14 days, in which you can bring it back. You can also have it removed at once. It stays in your backups until those are removed.
 - A suspended account cannot sign in. What it wrote stays.

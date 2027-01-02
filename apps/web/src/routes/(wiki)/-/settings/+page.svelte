@@ -148,6 +148,7 @@
 </div>
 
 <style>
+  form + h2, ul + h2 { margin-top: 52px; }
   .letterings { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0 28px; }
   .letterings label { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); cursor: pointer; min-width: 0; }
   .letterings label > span { min-width: 0; }

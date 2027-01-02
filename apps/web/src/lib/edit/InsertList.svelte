@@ -81,5 +81,5 @@
   [role='option'] span { display: block; font-size: 15px; }
   [role='option']:not([aria-selected='true']) span { color: var(--faint); }
   [role='option']:hover { background: var(--soft); }
-  [aria-selected='true'] { background: var(--ink); color: var(--paper); }
+  [role='option'][aria-selected='true'] { background: var(--ink); color: var(--paper); }
 </style>
