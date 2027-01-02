@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { coreRegistry } from '@wikistead/document'
   import { canLink, formatsOf, indent, outdent, setBlock, toggleList, toggleMark } from '@wikistead/editor'
   import { elementEntries } from '@wikistead/editor/visual'
   import Menu from '#lib/look/Menu.svelte'
+  import OwnEntries from './OwnEntries.svelte'
   import Shortcuts from './Shortcuts.svelte'
   import type { Writing } from './writing.svelte.ts'
 
@@ -19,7 +19,7 @@
   type Command = Parameters<typeof visual.run>[0]
   const formats = $derived(writing.version >= 0 ? formatsOf(visual.view.state) : null)
   const can = (command: Command) => writing.version >= 0 && visual.can(command)
-  const elements = elementEntries(coreRegistry)
+  const elements = $derived(elementEntries(writing.registry))
   let shortcuts: ReturnType<typeof Shortcuts>
 
   const kinds: { name: string; block: string; level?: number; command: Command }[] = [
@@ -48,9 +48,10 @@
   {@render button('Numbered list', toggleList(true), formats?.list === 'ordered')}
   <button type="button" onclick={() => pick('image')}>Image</button>
   <Menu label="Add" name="Elements">
-    {#each elements as { name, command, image } (name)}
+    {#each elements.filter(({ own }) => !own) as { name, command, image } (name)}
       <li><button type="button" onclick={() => (command ? visual.run(command) : pick(image!))}>{name}</button></li>
     {/each}
+    <OwnEntries entries={elements.filter(({ own }) => own).map(({ name, about, command }) => ({ name, about, use: () => visual.run(command!) }))} />
   </Menu>
   <Menu label="More" name="More formatting">
     <li>{@render button('Strikethrough', toggleMark('strike'), formats?.marks.has('strike'))}</li>

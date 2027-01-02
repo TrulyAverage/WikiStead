@@ -35,8 +35,11 @@ export function clipboard(options: ClipboardOptions) {
     let refused = ''
     const done = paste(slice, (why) => { refused = REFUSED[why] })(view.state, view.dispatch)
     if (refused) options.notice(refused)
-    else if (read && read.images > 0 && (done || slice.size === 0)) {
-      options.notice(read.images === 1 ? '1 image was not pasted. Add it with Image.' : `${read.images} images were not pasted. Add them with Image.`)
+    else if (read && slice === read.slice && (done || slice.size === 0)) {
+      const { images, missing } = read
+      const notices = missing.map((name) => `This wiki has no element called "${name}". Only what was in it was pasted.`)
+      if (images > 0) notices.push(images === 1 ? '1 image was not pasted. Add it with Image.' : `${images} images were not pasted. Add them with Image.`)
+      if (notices.length > 0) options.notice(notices.join(' '))
     }
     return true
   }

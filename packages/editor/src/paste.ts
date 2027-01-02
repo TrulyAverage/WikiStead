@@ -1,12 +1,12 @@
 import {
-  checkHref, checkSetting, type ElementDeclaration, type ElementNode, isText, LIMITS, type Mark, type PageNode, removeForbiddenCharacters, type Settings, type TextNode,
+  checkHref, checkSetting, type ElementDeclaration, type ElementNode, hasForbiddenCharacters, isFieldName, isText, LIMITS, type Mark, OWN_LIMITS, ownName, type PageNode, removeForbiddenCharacters, type Settings, type TextNode,
 } from '@wikistead/document'
 import { serializeMarkup } from '@wikistead/markup'
 import { Fragment, type Node, type ResolvedPos, type Schema, Slice } from 'prosemirror-model'
 import { type Command, NodeSelection, Selection, type Transaction } from 'prosemirror-state'
 import { tooDeep } from './commands.ts'
 import { fromEditor, toNode } from './convert.ts'
-import { markType, registryOf, settingsIn } from './schema.ts'
+import { markType, registryOf, settingsIn, typeOf } from './schema.ts'
 import { withoutCells } from './tables.ts'
 
 /** Tags that stand for an element in what is copied, so that other programs understand it as well. */
@@ -29,7 +29,7 @@ export function writeClipboard(whole: Slice, origin = ''): { html: string; text:
         return `<a href="${escape(href.startsWith('/') ? origin + href : href)}">${content}</a>`
       }, escape(node.text!))
     }
-    const { name } = node.type
+    const name = typeOf(node)
     const settings = settingsIn(node)
     const tag = name === 'heading' ? `h${settings.level ?? 2}` : name === 'list' ? (settings.ordered ? 'ol' : 'ul') : TAGS[name] ?? 'div'
     const open = `<${tag} data-ws="${escape(name)}"${Object.keys(settings).length > 0 ? ` data-ws-settings="${escape(JSON.stringify(settings))}"` : ''}>`
@@ -75,7 +75,7 @@ function trim(slice: Slice): Slice {
 function parentOf(schema: Schema, part: string): ElementDeclaration | undefined {
   return registryOf(schema).all().find(({ content }) => typeof content === 'object' && content.only.includes(part))
 }
-const isPart = (node: Node) => registryOf(node.type.schema).get(node.type.name)?.placement === 'child'
+const isPart = (node: Node) => registryOf(node.type.schema).get(typeOf(node))?.placement === 'child'
 
 /** Puts parts into an element that can hold them. */
 function wrapParts(content: Fragment): Fragment {
@@ -104,6 +104,8 @@ export interface Read {
   slice: Slice
   /** How many images are from elsewhere and were left out. */
   images: number
+  /** Names of elements that only another wiki has. What was in them is kept. */
+  missing: string[]
 }
 
 /**
@@ -119,12 +121,12 @@ export function readClipboard(html: string, schema: Schema, origin = ''): Read {
   const content = Fragment.from(nodes.map((node) => toNode(node, schema)))
   if (own && own.parentElement === body) {
     const [start = 0, end = 0] = own.getAttribute('data-ws-slice')!.split(' ').map(Number)
-    return { slice: opened(content, start, end), images: reader.images }
+    return { slice: opened(content, start, end), images: reader.images, missing: [...reader.missing] }
   }
   // The first and the last paragraph join the text around them.
   const only = content.childCount === 1
   const start = content.firstChild?.type.name === 'paragraph' ? 1 : 0
-  return { slice: new Slice(content, start, content.lastChild?.type.name === 'paragraph' && (only || start > 0) ? 1 : 0), images: reader.images }
+  return { slice: new Slice(content, start, content.lastChild?.type.name === 'paragraph' && (only || start > 0) ? 1 : 0), images: reader.images, missing: [...reader.missing] }
 }
 
 /** Opens both sides as far as asked, but never further than there is something to open. */
@@ -148,6 +150,7 @@ const IMAGE = /^\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/(?:page\/)?([^/]+
 
 class Reader {
   images = 0
+  readonly missing = new Set<string>()
   private readonly schema: Schema
   private readonly origin: string
   private depth = 0
@@ -354,12 +357,19 @@ class Reader {
 
   private declaration(element: Element): ElementDeclaration | undefined {
     const name = element.getAttribute('data-ws')
-    return name ? registryOf(this.schema).get(name) ?? undefined : undefined
+    const found = name ? registryOf(this.schema).get(name) : undefined
+    const own = name && !found ? ownName(name) : null
+    if (own !== null) this.missing.add(own)
+    return found
   }
 
-  private checked(values: unknown, declared: ElementDeclaration['settings']): Settings {
+  private checked(values: unknown, declared: ElementDeclaration['settings'], own = false): Settings {
     const result: Settings = {}
     if (typeof values !== 'object' || values === null) return result
+    if (own) {
+      const fits = ([name, value]: [string, unknown]) => isFieldName(name) && typeof value === 'string' && value.length <= OWN_LIMITS.valueLength && !hasForbiddenCharacters(value)
+      return Object.fromEntries(Object.entries(values).filter(fits).slice(0, OWN_LIMITS.values)) as Settings
+    }
     for (const [name, value] of Object.entries(values)) {
       if (Object.hasOwn(declared, name) && value !== declared[name]!.default && checkSetting(declared[name]!, value) === null) result[name] = value
     }
@@ -375,7 +385,7 @@ class Reader {
     } catch {
       values = {}
     }
-    const node: ElementNode = { type, settings: this.checked(values, declared) }
+    const node: ElementNode = { type, settings: this.checked(values, declared, ownName(type) !== null) }
     for (const [name, declaration] of Object.entries(declared)) if ('required' in declaration && declaration.required && !node.settings![name]) return null
     if (content === 'none') return node
     if (this.depth > DEEPEST) return null
@@ -387,7 +397,7 @@ class Reader {
       const words = this.inline(element, true).filter((word) => word.type !== type)
       const breaks = registryOf(this.schema).get(type)!.allowsBreaks !== false
       node.children = breaks ? words : noBreaks(words)
-    } else if (content === 'blocks') node.children = filled(this.blocks(element, true))
+    } else if (content === 'blocks') node.children = ownName(type) !== null && element.childNodes.length === 0 ? [] : filled(this.blocks(element, true))
     else {
       // Browsers add a <tbody>.
       const parts = [...element.children].flatMap((child) => (child.localName === 'tbody' ? [...child.children] : child))

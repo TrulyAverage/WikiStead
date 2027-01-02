@@ -2,7 +2,7 @@ import type { Node } from 'prosemirror-model'
 import { Plugin, type Transaction } from 'prosemirror-state'
 import { ReplaceStep } from 'prosemirror-transform'
 import { removeAt } from './commands.ts'
-import { registryOf, settingsIn } from './schema.ts'
+import { registryOf, settingsIn, typeOf } from './schema.ts'
 
 /**
  * Repairs what the page format does not allow: neighboring lists of one kind, rows of different length, and parts that
@@ -34,7 +34,7 @@ export function keepShape(): Plugin {
 }
 
 const needsTitle = (node: Node) => {
-  const title = registryOf(node.type.schema).get(node.type.name)?.settings.title
+  const title = registryOf(node.type.schema).get(typeOf(node))?.settings.title
   return title !== undefined && 'required' in title && title.required === true && !settingsIn(node).title
 }
 

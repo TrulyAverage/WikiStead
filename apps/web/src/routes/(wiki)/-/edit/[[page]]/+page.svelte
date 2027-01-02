@@ -21,6 +21,7 @@
   import PageBody from '#lib/page/PageBody.svelte'
   import type { ConflictView, Draft } from '#lib/server/editing.ts'
   import type { FormResult } from '#lib/server/forms.ts'
+  import { useElements } from '#lib/look/elements.ts'
   import { editing } from '#lib/look/theme.svelte.ts'
   import { submit } from '#lib/submit.ts'
   import type { PageProps } from './$types'
@@ -39,6 +40,7 @@
   const same = (a: Draft, b: Draft) => (['address', 'title', 'text', 'tags', 'theme', 'summary'] as const).every((name) => (a[name] ?? '') === (b[name] ?? ''))
 
   const writing = new Writing({
+    page: original.address,
     changed: edited, pick, image: (file) => images?.open(file), title: () => void panel?.show('title'), note: () => void panel?.show('note'), link: () => link?.open(),
   })
   let link: ReturnType<NonNullable<typeof writing.parts>['Link']> | null = $state.raw(null)
@@ -52,6 +54,9 @@
     if (data.themes) editing.css = chosen?.versionId ?? data.themes.usual.look.css
     return () => { editing.css = undefined }
   })
+  // Whoever turned the theme off does not want the looks of elements either.
+  const sheets = $derived(data.look?.plain || writing.mode !== 'visual' ? '' : writing.sheets.join(' '))
+  $effect(() => (sheets ? useElements(sheets.split(' ')) : undefined))
   const paper = $derived(data.look?.plain ? '#ffffff' : chosen ? String(allValues(chosen.values).paper) : data.themes?.usual.look.paper ?? '#ffffff')
   const problems = $derived(writing.problems ?? (result?.problem?.code === 'markup' ? result.problem.details.problems as Found[] : []))
   let lost: string | null = $state(null)
@@ -266,7 +271,7 @@
           <div class="text">
             {#if writing.mode === 'visual' && writing.parts}<writing.parts.VisualToolbar {writing} {pick} link={() => link?.open()} settings={() => panel?.show()} />{/if}
             <div {@attach host}>
-              <div class="canvas" hidden={writing.mode !== 'visual'}><div class="ws-area"></div></div>
+              <div class="canvas" hidden={writing.mode !== 'visual'}><div class="ws-area ws-stage"></div></div>
               <div hidden={writing.mode !== 'code'}></div>
             </div>
             {#if writing.mode === 'visual' && writing.parts}<writing.parts.InsertList {writing} /><writing.parts.Link bind:this={link} {writing} />{/if}
@@ -276,6 +281,7 @@
       </div>
       <textarea class="input" id="text" name="text" rows="20" hidden={writing.mode !== null || writing.busy} aria-invalid={problems.length > 0 ? 'true' : undefined} bind:value={draft.text}></textarea>
       <Problems {problems} goTo={writing.mode ? (problem) => void writing.goTo(problem) : undefined} />
+      <Problems hints problems={writing.hints} goTo={(hint) => void writing.goTo(hint)} />
       <p class="help">
         {#if writing.mode !== 'visual'}Pages are written in Markdown.{/if} <a href="/guide" target="_blank">How to write here</a>
         {#if !writing.mode && data.mayUpload}<a href={uploadPath} target="_blank">Add an image</a>{/if}

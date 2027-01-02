@@ -11,8 +11,9 @@ import { clipboard } from './clipboard.ts'
 import { currentElement, describeMove, elementsAround, moveElement } from './commands.ts'
 import { type FromEditor, fromEditor, toEditor } from './convert.ts'
 import { handle } from './handle.ts'
+import type { OwnOptions } from './own-view.ts'
 import { addBelow, KEYS, textIn } from './keys.ts'
-import { createSchema, settingsIn } from './schema.ts'
+import { createSchema, isOwn, settingsIn } from './schema.ts'
 import { keepShape } from './shape.ts'
 import { insertMenu, type InsertMenu } from './insert-menu.ts'
 import { clearCells } from './tables.ts'
@@ -30,7 +31,9 @@ export interface SelectedElement {
   settings: Settings
 }
 
-export interface VisualOptions {
+export interface VisualOptions extends Partial<OwnOptions> {
+  /** The elements there are. Without it, only the built-in ones. */
+  registry?: ElementRegistry
   document: PageDocument
   label: string
   describedBy: string
@@ -146,7 +149,8 @@ function leaveNodeSelection(view: EditorView): boolean {
 }
 
 /** Starts the visual editor inside an element. */
-export function createVisualEditor(host: HTMLElement, options: VisualOptions, registry: ElementRegistry = coreRegistry): VisualEditor {
+export function createVisualEditor(host: HTMLElement, options: VisualOptions): VisualEditor {
+  const { registry = coreRegistry, template = () => null, drawn = () => {} } = options
   const schema: Schema = createSchema(registry)
   const assets = new Assets(options.lookUp)
   const live: Parameters<typeof views>[1] = new Set()
@@ -183,7 +187,7 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
         'Alt-Shift-ArrowDown': move('down'),
       }), history(), keepShape(), trailingParagraph(), tabs(), hints, overview(live), dropCursor({ class: 'ws-drop', color: false, width: 4 }), gapCursor(), handle((before, after, position) => options.say(describeMove(before, after, position)))],
     }),
-    ...views(assets, live),
+    ...views(assets, live, { template, drawn }),
     attributes: { class: 'ws-page editing', role: 'textbox', 'aria-multiline': 'true', 'aria-label': options.label, 'aria-description': options.describedBy, spellcheck: 'true' },
     dispatchTransaction(tr: Transaction) {
       const before = view.state
@@ -215,6 +219,11 @@ export function createVisualEditor(host: HTMLElement, options: VisualOptions, re
     },
     handleClickOn(view, _, node, position, event, direct) {
       const target = event.target as Element
+      // Beside the content there is nothing to put the cursor into.
+      if (direct && isOwn(node)) {
+        view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)))
+        return true
+      }
       if (direct && node.type.name === 'footnote') {
         view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, position)))
         options.note()

@@ -61,7 +61,7 @@ export const CLASSES: { title: string; classes: ThemeName[] }[] = [
 ]
 
 /** Classes that are there for WikiStead itself. They can change, or mean something else, in any version. */
-const INTERNAL = /^ws-(frame|canvas|styled|natural|fixed|hidden|css|in-.+|v\d+)$/
+const INTERNAL = /^ws-(frame|stage|canvas|styled|natural|fixed|hidden|css|in-.+|v\d+)$/
 const OWN = /^ws-own-[a-z][a-z0-9-]*$/
 const stable = new Set(CLASSES.flatMap(({ classes }) => classes.flatMap(({ names }) => names)))
 

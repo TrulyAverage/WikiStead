@@ -218,7 +218,10 @@ class Handle {
 function rectOf(view: EditorView, position: number): DOMRect | null {
   const dom = view.nodeDOM(position)
   if (!(dom instanceof HTMLElement)) return null
-  const rect = dom.getBoundingClientRect()
+  let rect = dom.getBoundingClientRect()
+  // What an own element shows can float beside the text, which leaves nothing around it.
+  const inner = rect.height === 0 && dom.classList.contains('ws-held') ? dom.querySelector('.ws-own > *') : null
+  if (inner) rect = inner.getBoundingClientRect()
   return rect.height > 0 || rect.width > 0 ? rect : null
 }
 

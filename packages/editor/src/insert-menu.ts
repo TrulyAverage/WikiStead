@@ -1,10 +1,13 @@
-import type { ElementRegistry } from '@wikistead/document'
+import { type ElementRegistry, typeOfOwn } from '@wikistead/document'
 import { type Command, type EditorState, Plugin, PluginKey, TextSelection } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { insertElement, setBlock, toggleList } from './commands.ts'
 
 export interface Entry {
   name: string
+  /** What an element that the wiki made itself is for. */
+  about?: string
+  own?: true
   /** Missing if someone has to choose an image first. */
   command?: Command
   image?: 'image' | 'gallery'
@@ -13,7 +16,7 @@ export interface Entry {
 /** Elements that are part of others or have a place elsewhere. */
 const LEFT_OUT = ['paragraph', 'heading', 'list', 'image', 'gallery', 'break']
 
-/** Everything the menu "Add" offers. Boxes and columns come first, because people look for them here. */
+/** Everything the menu "Add" offers. Boxes and columns come first, because people look for them here. Those of the wiki come last. */
 export function elementEntries(registry: ElementRegistry): Entry[] {
   return [
     ...registry.all()
@@ -21,6 +24,7 @@ export function elementEntries(registry: ElementRegistry): Entry[] {
       .sort((a, b) => Number(a.group === 'text') - Number(b.group === 'text'))
       .map(({ type, label }): Entry => ({ name: label, command: insertElement(type) })),
     { name: registry.get('gallery')!.label, image: 'gallery' },
+    ...registry.own().map(({ name, label, about }): Entry => ({ name: label, about, own: true, command: insertElement(typeOfOwn(name)) })),
   ]
 }
 
@@ -74,7 +78,7 @@ export function insertMenu(registry: ElementRegistry, options: { menu(menu: Inse
     if (text === '') return all
     const starts = ({ name }: Entry) => name.toLowerCase().startsWith(text)
     const found = all.filter(({ name }) => starts({ name }) || name.toLowerCase().split(' ').some((_, index, words) => words.slice(index).join(' ').startsWith(text)))
-    return found.sort((a, b) => Number(starts(b)) - Number(starts(a)))
+    return found.sort((a, b) => Number(a.own ?? false) - Number(b.own ?? false) || Number(starts(b)) - Number(starts(a)))
   }
 
   function choose(view: EditorView, index: number): void {

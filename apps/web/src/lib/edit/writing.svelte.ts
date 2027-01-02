@@ -1,10 +1,11 @@
-import { coreRegistry, type PageDocument } from '@wikistead/document'
+import { coreRegistry, type ElementRegistry, type PageDocument } from '@wikistead/document'
 import type { Editor } from '@wikistead/editor/code'
-import type { ELEMENTS } from '@wikistead/editor/samples'
+import type { Sample } from '@wikistead/editor/samples'
 import type { InsertMenu, LookUp, SelectedElement, VisualEditor } from '@wikistead/editor/visual'
-import type { ElementPosition } from '@wikistead/markup'
 import { tick } from 'svelte'
 import { createChecker, type Found } from './check.ts'
+import { describeOwn, type KnownElement, loadElements, type Own, registryOf } from './own-elements.ts'
+import { lineOf, pathOf } from './positions.ts'
 
 export type Mode = 'visual' | 'code'
 
@@ -14,6 +15,8 @@ const NOT_LOADED = 'The editor could not be loaded. Check your connection, then 
 const TOO_COMPLEX = 'This page is too complex for the visual editor. You can keep editing its code.'
 
 interface Options {
+  /** The address of the page. */
+  page: string
   /** The person changed the page. */
   changed(): void
   /** They pasted or dropped an image. */
@@ -35,6 +38,8 @@ export class Writing {
   busy = $state.raw(false)
   note = $state.raw('')
   problems: Found[] | null = $state.raw(null)
+  /** What is odd, but can be saved. */
+  hints: Found[] = $state.raw([])
   /** The elements around the cursor of the visual editor, outermost first. */
   selected: SelectedElement[] = $state.raw([])
   /** Whether the last of them is selected itself. */
@@ -46,12 +51,18 @@ export class Writing {
   said = $state.raw('')
   code: Editor | null = $state.raw(null)
   visual: VisualEditor | null = $state.raw(null)
-  elements: typeof ELEMENTS = $state.raw([])
+  elements: Sample[] = $state.raw([])
+  /** The elements there are on this wiki. */
+  registry: ElementRegistry = $state.raw(coreRegistry)
+  /** The style sheets of its own elements that the page in the visual editor needs. */
+  sheets: string[] = $state.raw([])
   /** What belongs to the visual editor and is loaded together with it. */
   parts: typeof import('./visual-parts.ts') | null = $state.raw(null)
 
   private readonly options: Options
-  private readonly checker = createChecker((problems) => this.report(problems))
+  private own: Own = { elements: [], former: [], kept: [] }
+  private templates = new Map<string, KnownElement>()
+  private readonly checker = createChecker(() => this.own, (problems, hints) => this.report(problems, hints))
   private hosts: Record<Mode, HTMLElement> | null = null
   private serialize: ((document: PageDocument) => string) | null = null
   /** The text both editors knew when one of them opened. */
@@ -71,8 +82,18 @@ export class Writing {
   async start(hosts: Record<Mode, HTMLElement>, text: () => string): Promise<void> {
     this.hosts = hosts
     const choice = remembered()
+    // Loaded together with the elements, and used after them.
+    void (choice === 'code' ? import('@wikistead/editor/code') : this.load()).catch(() => {})
+    try {
+      this.meet(await loadElements(this.options.page), text())
+    } catch (error) {
+      // The plain field stays. What is saved is checked anyway.
+      console.error(error)
+      this.note = NOT_LOADED
+      return
+    }
+    if (this.closed) return
     if (choice === 'code') return this.openCode(text)
-    void this.load()
     // Someone may type into the plain field meanwhile.
     let read: string
     let result: Awaited<ReturnType<typeof this.checker.read>>
@@ -195,10 +216,25 @@ export class Writing {
     this.mode = null
   }
 
+  private meet(elements: KnownElement[], text: string): void {
+    this.own = describeOwn(elements, text)
+    this.registry = registryOf(this.own)
+    for (const element of elements) for (const name of [...element.formerNames, element.name]) this.templates.set(name, element)
+  }
+
+  /** The visual editor shows these elements, which may have CSS. */
+  private drawn(names: string[]): void {
+    const fresh = names.flatMap((name) => {
+      const element = this.templates.get(name)
+      return element?.css ? [`${element.versionId}&${element.name}`] : []
+    }).filter((sheet) => !this.sheets.includes(sheet))
+    if (fresh.length > 0) this.sheets = [...this.sheets, ...new Set(fresh)]
+  }
+
   private async load() {
     const [{ createVisualEditor }, { serializeMarkup }, parts] = await Promise.all([import('@wikistead/editor/visual'), import('@wikistead/markup'), import('./visual-parts.ts')])
     this.parts = parts
-    this.serialize = (document) => serializeMarkup(document, coreRegistry)
+    this.serialize = (document) => serializeMarkup(document, this.registry)
     return createVisualEditor
   }
 
@@ -208,9 +244,9 @@ export class Writing {
       const [{ createEditor }, samples] = await Promise.all([import('@wikistead/editor/code'), import('@wikistead/editor/samples')])
       if (this.closed) return
       if (typeof current !== 'string') text = current()
-      this.elements = samples.ELEMENTS
+      this.elements = samples.elementSamples(this.registry)
       this.code = createEditor(this.hosts!.code, {
-        text, label: 'Text', describedBy: 'Press Tab to leave the text.', image: this.options.image, changed: () => this.edited('code'),
+        text, registry: this.registry, label: 'Text', describedBy: 'Press Tab to leave the text.', image: this.options.image, changed: () => this.edited('code'),
       })
     } else this.quietly(() => this.code!.update(text))
     // The visual editor holds the same page now, if it was the one that was open.
@@ -223,7 +259,7 @@ export class Writing {
       const createVisualEditor = await this.load()
       if (this.closed) return
       this.visual = createVisualEditor(this.hosts!.visual, {
-        document, label: 'Text', describedBy: 'Press Tab to leave the text. Press Escape to select the element around the cursor.',
+        document, registry: this.registry, template: (name) => this.templates.get(name) ?? null, drawn: (names) => this.drawn(names), label: 'Text', describedBy: 'Press Tab to leave the text. Press Escape to select the element around the cursor.',
         lookUp, image: this.options.image, title: this.options.title, pick: this.options.pick, note: this.options.note, link: this.options.link,
         menu: (menu) => { this.menu = menu },
         changed: () => this.edited('visual'),
@@ -246,6 +282,7 @@ export class Writing {
     this.mode = mode
     this.checker.forget()
     this.report([])
+    if (this.own.elements.length + this.own.kept.length > 0) this.check()
     if (focused) void tick().then(() => this.focus())
   }
 
@@ -273,9 +310,11 @@ export class Writing {
     this.checker.check(() => (this.mode === 'visual' ? this.visual!.document() : this.text()))
   }
 
-  private report(problems: Found[]): void {
+  private report(problems: Found[], hints: Found[] = []): void {
     this.problems = problems
-    if (this.mode === 'code') this.code?.show(problems.flatMap(({ line, column = 1, message }) => (line ? [{ line, column, message }] : [])))
+    this.hints = hints
+    const marks = (found: Found[], hint: boolean) => found.flatMap(({ line, column = 1, message }) => (line ? [{ line, column, message, hint }] : []))
+    if (this.mode === 'code') this.code?.show([...marks(problems, false), ...marks(hints, true)])
   }
 }
 
@@ -283,22 +322,6 @@ async function lookUp(names: { links: string[]; images: string[] }): Promise<Loo
   const response = await fetch('/-/look-up', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(names) })
   if (!response.ok) throw new Error('The names could not be looked up.')
   return await response.json() as LookUp
-}
-
-/** The innermost element on a line, or else the last one before it. */
-function pathOf(positions: ElementPosition[], line: number): number[] | null {
-  const on = positions.findLast(({ startLine, endLine }) => startLine <= line && line <= endLine)
-  return (on ?? positions.findLast(({ startLine }) => startLine <= line))?.path ?? null
-}
-
-/** The first line of an element, or of the closest one around it that has a line. */
-function lineOf(positions: ElementPosition[], path: number[]): number | null {
-  const lines = new Map(positions.map(({ path, startLine }) => [path.join(), startLine]))
-  for (let length = path.length; length > 0; length--) {
-    const line = lines.get(path.slice(0, length).join())
-    if (line) return line
-  }
-  return null
 }
 
 function remembered(): Mode {

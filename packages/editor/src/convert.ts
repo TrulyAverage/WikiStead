@@ -1,6 +1,6 @@
 import { type ElementNode, isText, type Mark, normalizeDocument, type PageDocument, type PageNode, removeForbiddenCharacters, type TextNode } from '@wikistead/document'
 import type { Node, Schema } from 'prosemirror-model'
-import { markName, markType, registryOf } from './schema.ts'
+import { markName, markType, nodeFor, registryOf, typeOf } from './schema.ts'
 
 /** Turns a page into a document for the visual editor. */
 export function toEditor(document: PageDocument, schema: Schema): Node {
@@ -14,7 +14,8 @@ export function toNode(node: PageNode, schema: Schema): Node {
     return schema.text(node.text, node.marks?.map((mark) => schema.marks[markName(mark.type)]!.create(mark.type === 'link' ? { href: mark.href } : null)))
   }
   const children = (node.children ?? []).map((child) => toNode(child, schema))
-  return schema.nodes[node.type]!.createAndFill({ settings: node.settings ?? {} }, children)!
+  const { type, attrs } = nodeFor(schema, node.type, children.length > 0)
+  return type.createAndFill({ ...attrs, settings: node.settings ?? {} }, children)!
 }
 
 export interface FromEditor {
@@ -38,9 +39,9 @@ export function fromEditor(doc: Node): FromEditor {
   const read = (node: Node, position: number, allowsBreaks: boolean): PageNode => {
     if (node.isText) return toText(node)
     if (node.type.name === 'break' && !allowsBreaks) return { type: 'text', text: ' ' }
-    const element: ElementNode = { type: node.type.name, settings: node.attrs.settings }
+    const element: ElementNode = { type: typeOf(node), settings: node.attrs.settings }
     places.set(element, { from: position, to: position + node.nodeSize })
-    if (!node.isLeaf) element.children = readAll(node, position + 1, allowsBreaks && registry.get(node.type.name)?.allowsBreaks !== false)
+    if (!node.isLeaf) element.children = readAll(node, position + 1, allowsBreaks && registry.get(typeOf(node))?.allowsBreaks !== false)
     return element
   }
   const readAll = (parent: Node, start: number, allowsBreaks: boolean) => {

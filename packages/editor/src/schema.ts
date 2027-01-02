@@ -1,6 +1,6 @@
-import type { ElementDeclaration, ElementRegistry, Mark, Settings } from '@wikistead/document'
+import { type ElementDeclaration, type ElementRegistry, type Mark, ownName, type Settings } from '@wikistead/document'
 import { elementLook } from '@wikistead/render'
-import { type DOMOutputSpec, type MarkSpec, type Node, type NodeSpec, Schema } from 'prosemirror-model'
+import { type DOMOutputSpec, type MarkSpec, type Node, type NodeSpec, type NodeType, Schema } from 'prosemirror-model'
 
 /** The order in which formatting is stored and nested. */
 const MARKS = { link: 'a', bold: 'strong', italic: 'em', strike: 's', code: 'code' } as const
@@ -14,11 +14,28 @@ const ISOLATING = ['column', 'tab', 'tableCell', 'table']
 
 export const settingsIn = (node: Node) => node.attrs.settings as Settings
 
+/** The elements that a wiki made itself share two nodes: one with room for content and one without. */
+const OWN = 'own'
+const OWN_ALONE = 'ownAlone'
+/** The type of an element on the page. */
+export const typeOf = (node: Node): string => (isOwn(node) ? String(node.attrs.type) : node.type.name)
+export const isOwn = (node: Node): boolean => node.type.name === OWN || node.type.name === OWN_ALONE
+
+/** The node for an element. Content that the element has no place for any more keeps its room. */
+export function nodeFor(schema: Schema, type: string, hasContent: boolean): { type: NodeType; attrs: Record<string, unknown> } {
+  if (ownName(type) === null) return { type: schema.nodes[type]!, attrs: {} }
+  const room = hasContent || registryOf(schema).get(type)?.own?.content === true
+  return { type: schema.nodes[room ? OWN : OWN_ALONE]!, attrs: { type } }
+}
+
 /** Makes the rules for documents in the visual editor out of the element declarations. */
 export function createSchema(registry: ElementRegistry): Schema {
   const elements = registry.all()
   const nodes: Record<string, NodeSpec> = { doc: { content: 'block+' }, text: { group: 'inline' } }
   for (const declaration of elements) nodes[declaration.type] = elementSpec(declaration, elements, registry)
+  const own = { group: 'block', draggable: false, attrs: { type: {}, settings: { default: {} } } }
+  nodes[OWN] = { ...own, content: 'block+', defining: true, toDOM: () => ['div', { class: 'ws-held' }, 0] }
+  nodes[OWN_ALONE] = { ...own, toDOM: () => ['div', { class: 'ws-held' }] }
   const marks: Record<string, MarkSpec> = {}
   for (const [type, tag] of Object.entries(MARKS) as [Mark['type'], string][]) {
     marks[markName(type)] = type === 'link'

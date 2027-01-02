@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { entryId, openInsertMenu } from '@wikistead/editor/visual'
+  import { type Entry, entryId, openInsertMenu } from '@wikistead/editor/visual'
   import type { Writing } from './writing.svelte.ts'
 
   /** The list of elements that `/` opens in the text, and the button that opens it beside an empty paragraph. */
@@ -42,6 +42,11 @@
   }
 </script>
 
+{#snippet option({ name, about }: Entry, index: number)}
+  <div id={entryId(index)} role="option" tabindex="-1" aria-selected={index === menu!.active} {@attach index === menu!.active && follow}
+    onmousedown={(event) => { event.preventDefault(); menu!.choose(index) }}>{name}{#if about}{' '}<span>{about}</span>{/if}</div>
+{/snippet}
+
 <svelte:window onresize={() => { scrolled++ }} />
 
 <span bind:this={anchor} hidden></span>
@@ -51,12 +56,15 @@
 {/if}
 {#if menu && place}
   <!-- The text keeps the focus and moves through the list with its own keys. -->
-  <ul id="insert-menu" role="listbox" aria-label="Add" class={{ above: place.above }} style:left="{place.left}px" style:top="{place.top}px">
-    {#each menu.entries as { name }, index (name)}
-      <li id={entryId(index)} role="option" aria-selected={index === menu.active} {@attach index === menu.active && follow}
-        onmousedown={(event) => { event.preventDefault(); menu.choose(index) }}>{name}</li>
-    {/each}
-  </ul>
+  <div id="insert-menu" role="listbox" aria-label="Add" class={{ above: place.above }} style:left="{place.left}px" style:top="{place.top}px">
+    {#each menu.entries as entry, index (index)}{#if !entry.own}{@render option(entry, index)}{/if}{/each}
+    {#if menu.entries.some(({ own }) => own)}
+      <div class="group" role="group" aria-labelledby="insert-own">
+        <p id="insert-own" aria-hidden="true">This wiki</p>
+        {#each menu.entries as entry, index (index)}{#if entry.own}{@render option(entry, index)}{/if}{/each}
+      </div>
+    {/if}
+  </div>
 {/if}
 
 <style>
@@ -64,9 +72,14 @@
   .plus::before, .plus::after { content: ''; position: absolute; inset: 14px 7px; background: var(--ink); }
   .plus::after { transform: rotate(90deg); }
   .plus:hover { background: var(--soft); }
-  ul { position: absolute; z-index: 5; width: 240px; max-height: 276px; overflow-y: auto; margin: 0; padding: 6px 0; border: 2px solid var(--ink); background: var(--paper); list-style: none; }
+  /* Above the toolbar, which stays at the top. */
+  #insert-menu { position: absolute; z-index: 7; width: 240px; max-height: 276px; overflow-y: auto; margin: 0; padding: 6px 0; border: 2px solid var(--ink); background: var(--paper); }
   .above { transform: translateY(-100%); }
-  li { padding: 7px 16px; cursor: pointer; }
-  li:hover { background: var(--soft); }
-  li[aria-selected='true'] { background: var(--ink); color: var(--paper); }
+  .group { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .group p { padding: 0 16px 2px; font-size: 15px; font-weight: 650; }
+  [role='option'] { padding: 7px 16px; cursor: pointer; }
+  [role='option'] span { display: block; font-size: 15px; }
+  [role='option']:not([aria-selected='true']) span { color: var(--faint); }
+  [role='option']:hover { background: var(--soft); }
+  [aria-selected='true'] { background: var(--ink); color: var(--paper); }
 </style>

@@ -22,8 +22,9 @@
 .editing .ws-note.ProseMirror-selectednode { outline-offset: 0; }
 
 /* The page style sheet looks for the last child, which here is a wrapper. */
-.editing .ws-body > :last-child { margin-bottom: 0; }
-.editing .ws-body > :first-child { margin-top: 0; }
+/* What stands directly in an own element keeps its distance to what follows. */
+.editing .ws-body:not(:where(.ws-own > .ws-body)) > :last-child { margin-bottom: 0; }
+.editing .ws-body:not(:where(.ws-own > .ws-body)) > :first-child { margin-top: 0; }
 .editing .ws-infobox > .ws-body > p:not(:last-child) { margin-bottom: 0.4rem; }
 .editing :is(.ws-tabs, .ws-columns, .ws-box, .ws-infobox, .ws-collapsible) p:only-child { min-height: 1.6em; }
 
@@ -70,3 +71,12 @@
 .editing.ProseMirror-focused .ProseMirror-gapcursor { display: block; }
 @keyframes ws-blink { to { visibility: hidden; } }
 @media (prefers-reduced-motion: reduce) { .editing .ProseMirror-gapcursor::after { animation: none; } }
+
+/* Elements that the wiki made itself. */
+.editing .ws-held { min-height: 0.5rem; }
+.editing .ws-held .ws-body { min-height: 1.6em; outline: 1px dashed var(--ws-soft-ink); outline-offset: 4px; }
+.editing .ws-held [contenteditable='false'] { cursor: default; }
+.editing .ws-held > .ws-hint { margin-bottom: 0.75rem; }
+/* What floats reaches out of the element, so it covers the outline and gets its own. */
+.editing .ws-held .ws-own > :is(.ws-align-left, .ws-align-right) { position: relative; z-index: 1; }
+.editing .ws-held.ProseMirror-selectednode .ws-own > :is(.ws-align-left, .ws-align-right) { outline: 3px solid #b3122b; outline-offset: 3px; }

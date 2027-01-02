@@ -129,7 +129,7 @@ function inspect(css: string, root = '.ws-frame'): void {
 
 test.each(HOSTILE_SHEETS)('limits %s', (source) => inspect(compileCss(source).css))
 
-const BOX = '.ws-frame .ws-in-card'
+const BOX = ':is(.ws-frame, .ws-stage) .ws-in-card'
 test('the CSS of an element stays in the boxes around it', async () => {
   const within = { within: 'ws-in-card' }
   expect(clean('.ws-own-card, h3 { color: red; &, :root & { top: 0 } }', within)).toBe(`:is(${BOX},#ws-css) .ws-own-card,:is(${BOX},#ws-css) h3{color:red;&,:where(${BOX}) :root &{top:0}}`)

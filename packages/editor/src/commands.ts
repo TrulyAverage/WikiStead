@@ -1,10 +1,10 @@
-import { checkSetting, type ElementDeclaration, type ElementNode, LIMITS, type Mark, type Settings } from '@wikistead/document'
+import { checkSetting, checkValue, type ElementDeclaration, type ElementNode, hasForbiddenCharacters, LIMITS, type Mark, OWN_LIMITS, type Settings } from '@wikistead/document'
 import { setBlockType, toggleMark as toggle, wrapIn as wrap } from 'prosemirror-commands'
 import { Fragment, type Node, type NodeType, type Schema } from 'prosemirror-model'
 import { liftListItem, sinkListItem, wrapInList } from 'prosemirror-schema-list'
 import { type Command, type EditorState, NodeSelection, Selection, TextSelection, type Transaction } from 'prosemirror-state'
 import { toNode } from './convert.ts'
-import { markName, registryOf, settingsIn } from './schema.ts'
+import { markName, registryOf, settingsIn, typeOf } from './schema.ts'
 
 export interface Around {
   type: string
@@ -16,8 +16,8 @@ export function elementsAround({ selection }: EditorState): Around[] {
   const { $from } = selection
   const depth = $from.sharedDepth(selection.to)
   const result: Around[] = []
-  for (let level = 1; level <= depth; level++) result.push({ type: $from.node(level).type.name, position: $from.before(level) })
-  if (selection instanceof NodeSelection) result.push({ type: selection.node.type.name, position: selection.from })
+  for (let level = 1; level <= depth; level++) result.push({ type: typeOf($from.node(level)), position: $from.before(level) })
+  if (selection instanceof NodeSelection) result.push({ type: typeOf(selection.node), position: selection.from })
   return result
 }
 
@@ -160,11 +160,14 @@ function inside(doc: Node, position: number): Selection {
 export const changeSettings = (position: number, change: Settings): Command => (state, dispatch) => {
   const node = state.doc.nodeAt(position)
   if (!node || node.isText) return false
-  const declared = declarationOf(state.schema, node.type.name).settings
+  const { settings: declared, own } = declarationOf(state.schema, typeOf(node))
   const settings = { ...settingsIn(node) }
   for (const [name, value] of Object.entries(change)) {
-    if (!Object.hasOwn(declared, name) || checkSetting(declared[name]!, value) !== null) return false
-    if (value === declared[name]!.default) delete settings[name]
+    const field = own?.fields.find((field) => field.name === name)
+    if (field) {
+      if (typeof value !== 'string' || value.length > OWN_LIMITS.valueLength || hasForbiddenCharacters(value) || checkValue(field, value) !== null) return false
+    } else if (!Object.hasOwn(declared, name) || checkSetting(declared[name]!, value) !== null) return false
+    if (value === (field ? field.start : declared[name]!.default)) delete settings[name]
     else settings[name] = value
   }
   dispatch?.(state.tr.setNodeAttribute(position, 'settings', settings))
@@ -313,10 +316,10 @@ export const moveElement = (direction: 'up' | 'down', at?: number): Command => (
     tr.replaceWith(from, from + node.nodeSize + neighbor.nodeSize, direction === 'up' ? [node, neighbor] : [neighbor, node])
     target = direction === 'up' ? from : from + neighbor.nodeSize
   } else {
-    if (declarationOf(state.schema, node.type.name).placement === 'child') return false
+    if (declarationOf(state.schema, typeOf(node)).placement === 'child') return false
     // Out of a column means out of all columns.
     let depth = $position.depth
-    while (depth > 0 && declarationOf(state.schema, $position.node(depth).type.name).placement === 'child') depth--
+    while (depth > 0 && declarationOf(state.schema, typeOf($position.node(depth))).placement === 'child') depth--
     if (depth === 0) return false
     const outside = direction === 'up' ? $position.before(depth) : $position.after(depth)
     if (direction === 'down') {
@@ -359,7 +362,7 @@ export function describeMove(before: EditorState, after: EditorState, position: 
   })
   if (!node || found < 0) return ''
   const [$from, $to] = [before.doc.resolve(position), after.doc.resolve(found)]
-  const name = (node: Node) => declarationOf(node.type.schema, node.type.name).label
+  const name = (node: Node) => declarationOf(node.type.schema, typeOf(node)).label
   const what = `${name(node)} moved`
   const { parent } = $to
   // The last paragraph is only a place to go on writing.
@@ -395,7 +398,7 @@ export const removeElementAt = (at: number | null): Command => (state, dispatch)
 /** Deletes the element at a position, or its parent if the parent cannot be without it. Returns where that was. */
 export function removeAt(tr: Transaction, position: number): number {
   let $position = tr.doc.resolve(position)
-  while ($position.depth > 0 && $position.parent.childCount === 1 && typeof declarationOf(tr.doc.type.schema, $position.parent.type.name).content === 'object') {
+  while ($position.depth > 0 && $position.parent.childCount === 1 && typeof declarationOf(tr.doc.type.schema, typeOf($position.parent)).content === 'object') {
     position = $position.before()
     $position = tr.doc.resolve(position)
   }
@@ -421,7 +424,7 @@ export const addChild = (at: number): Command => (state, dispatch) => {
   let position = at
   const partOf = (position: number) => {
     const node = state.doc.nodeAt(position)
-    const content = node && !node.isText && declarationOf(state.schema, node.type.name).content
+    const content = node && !node.isText && declarationOf(state.schema, typeOf(node)).content
     return content && typeof content === 'object' ? content : null
   }
   if (!partOf(position)) {

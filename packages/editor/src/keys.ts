@@ -4,7 +4,7 @@ import type { ResolvedPos } from 'prosemirror-model'
 import { splitListItem } from 'prosemirror-schema-list'
 import { type Command, NodeSelection, Selection, TextSelection } from 'prosemirror-state'
 import { convertBlocks, fitWords, indent, insertElement, outdent, selectAround, setBlock, toggleMark } from './commands.ts'
-import { registryOf } from './schema.ts'
+import { isOwn, registryOf, typeOf } from './schema.ts'
 import { clearCells, nextRow, stepCell, stepRow } from './tables.ts'
 
 /** Leaves a box or list from an empty last paragraph. In the middle, a new line must not cut the element in two. */
@@ -44,11 +44,11 @@ const addBeside = (state: Parameters<Command>[0], dispatch: Parameters<Command>[
   const { $from } = selection
   const registry = registryOf(state.schema)
   let position: number | null = null
-  if (selection instanceof NodeSelection && registry.get(selection.node.type.name)?.placement === 'block') position = side === 'after' ? selection.to : selection.from
+  if (selection instanceof NodeSelection && registry.get(typeOf(selection.node))?.placement === 'block') position = side === 'after' ? selection.to : selection.from
   for (let depth = $from.depth; position === null && depth > 0; depth--) {
     const node = $from.node(depth)
     const around = depth === 1 || node.type.name === 'code' || !node.inlineContent
-    if (around && registry.get(node.type.name)?.placement === 'block') position = $from[side](depth)
+    if (around && registry.get(typeOf(node))?.placement === 'block') position = $from[side](depth)
   }
   if (position === null) return false
   const tr = state.tr.insert(position, state.schema.nodes.paragraph!.create())
@@ -106,6 +106,14 @@ const joining = (side: -1 | 1, join: Command): Command => (state, dispatch, view
   }), view)
 }
 
+/** Deleting backwards out of an own element would take its fields away, so it is selected first. */
+const selectOwn: Command = (state, dispatch) => {
+  const { $from, empty } = state.selection
+  if (!empty || !$from.parent.isTextblock || $from.parentOffset > 0 || $from.depth < 2 || $from.index(-1) > 0 || !isOwn($from.node(-1))) return false
+  dispatch?.(state.tr.setSelection(NodeSelection.create(state.doc, $from.before(-1))))
+  return true
+}
+
 const redoing: Command = (state, dispatch) => redo(state, dispatch)
 
 /** Tab is left alone, so that people who use the keyboard can get out again. */
@@ -115,7 +123,7 @@ export const KEYS: Record<string, Command> = {
   'Mod-Enter': addBelow,
   'Mod-Shift-Enter': addAbove,
   'Shift-Enter': chainCommands(newlineInCode, insertElement('break')),
-  Backspace: chainCommands(clearCells, deleteSelection, joining(-1, joinBackward), selectNodeBackward),
+  Backspace: chainCommands(clearCells, deleteSelection, selectOwn, joining(-1, joinBackward), selectNodeBackward),
   Delete: chainCommands(clearCells, deleteSelection, joining(1, joinForward), selectNodeForward),
   Escape: selectAround,
   ArrowUp: chainCommands(throughCells('up'), throughTabs('up')),

@@ -176,6 +176,9 @@ importers:
 
   packages/editor:
     dependencies:
+      '@codemirror/autocomplete':
+        specifier: ^6.20.4
+        version: 6.20.4
       '@codemirror/commands':
         specifier: ^6.11.2
         version: 6.11.2
@@ -206,6 +209,9 @@ importers:
       '@wikistead/document':
         specifier: workspace:*
         version: link:../document
+      '@wikistead/elements':
+        specifier: workspace:*
+        version: link:../elements
       '@wikistead/markup':
         specifier: workspace:*
         version: link:../markup

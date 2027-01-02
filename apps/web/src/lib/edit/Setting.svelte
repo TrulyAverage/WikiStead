@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { checkSetting, PALETTE, type SettingDeclaration, type SettingValue } from '@wikistead/document'
+  import { checkSetting, checkValue, type Field, OWN_LIMITS, PALETTE, type SettingDeclaration, type SettingValue } from '@wikistead/document'
   import type { Assets, Picture } from '@wikistead/editor/visual'
+  import { createPageSearch, type FoundPage } from './page-search.ts'
 
-  /** The control for one setting of an element. Its kind comes from the declaration. */
+  /** The control for one setting of an element, or for one field of an element that the wiki made itself, whose values are text. */
   interface Props {
-    declaration: SettingDeclaration
+    declaration: SettingDeclaration | Field
     name: string
     value: SettingValue
     change(value: SettingValue): void
@@ -16,16 +17,24 @@
   let { declaration, name, value, change, warning = null, help = '', assets, choose }: Props = $props()
 
   const id = $props.id()
+  const field = $derived('name' in declaration ? declaration : null)
   const { label, kind } = $derived(declaration)
   const required = $derived('required' in declaration && declaration.required === true)
   const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+  const check = (value: SettingValue) => ('name' in declaration ? checkValue(declaration, String(value)) : checkSetting(declaration, value))
+  /** What can be chosen. Without a choice, a field is empty. */
+  const options = $derived.by(() => {
+    if (declaration.kind !== 'choice') return []
+    if (!field) return declaration.options!.map((value) => ({ value, text: capital(value) }))
+    return [...(required && value !== '' ? [] : [{ value: '', text: 'Nothing' }]), ...field.options!.map((value) => ({ value, text: value }))]
+  })
 
   /** What the field shows. It differs from the page only while its value is not allowed. */
   let shown = $derived(value)
-  const problem = $derived(checkSetting(declaration, shown))
+  const problem = $derived(check(shown))
   function set(next: SettingValue): void {
     shown = next
-    if (checkSetting(declaration, next) === null && next !== value) change(next)
+    if (check(next) === null && next !== value) change(field ? String(next) : next)
   }
   const described = $derived([problem && `${id}-wrong`, warning && `${id}-warning`, help && `${id}-help`].filter(Boolean).join(' ') || undefined)
 
@@ -36,6 +45,9 @@
   let unit = $derived(UNITS.find(([unit]) => String(value).endsWith(unit))?.[0] ?? '%')
   const amount = $derived(String(shown).replace(/(%|rem|px)$/, ''))
   const setLength = (amount: string) => set(amount === '' ? '' : `${amount}${unit}`)
+
+  let pages: FoundPage[] = $state.raw([])
+  const search = createPageSearch((found) => { pages = found })
 
   let picture: Picture | null | undefined = $state.raw(null)
   $effect(() => {
@@ -57,28 +69,42 @@
   {#if kind === 'text'}
     <label class="label" for={id}>{label}</label>
     <input {id} form="settings" class="input" type="text" autocomplete="off" value={shown} {required}
-      aria-invalid={problem ? 'true' : undefined} aria-describedby={described} oninput={(event) => set(event.currentTarget.value)}>
+      maxlength={field ? OWN_LIMITS.valueLength : undefined} aria-invalid={problem ? 'true' : undefined} aria-describedby={described} oninput={(event) => set(event.currentTarget.value)}>
     {@render notes()}
-  {:else if declaration.kind === 'number'}
+  {:else if kind === 'link'}
+    <label class="label" for={id}>{label}</label>
+    <input {id} form="settings" class="input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value={shown} {required} maxlength={OWN_LIMITS.valueLength} list="{id}-pages"
+      aria-invalid={problem ? 'true' : undefined} aria-describedby={described} oninput={(event) => { set(event.currentTarget.value.trim()); search(String(shown).replace(/^\//, '')) }}>
+    <datalist id="{id}-pages">{#each pages as { title, address } (address)}<option value={address}>{title}</option>{/each}</datalist>
+    {@render notes()}
+  {:else if field && kind === 'number'}
+    <label class="label" for={id}>{label}</label>
+    <input {id} form="settings" class="input small" type="text" inputmode="decimal" autocomplete="off" value={shown} {required}
+      aria-invalid={problem ? 'true' : undefined} aria-describedby={described} oninput={(event) => set(event.currentTarget.value.trim())}>
+    {@render notes()}
+  {:else if declaration.kind === 'number' && 'min' in declaration}
     <label class="label" for={id}>{label}</label>
     <input {id} form="settings" class="input small" type="number" min={declaration.min} max={declaration.max} value={shown}
       aria-invalid={problem ? 'true' : undefined} aria-describedby={described} oninput={(event) => set(event.currentTarget.value === '' ? '' : Number(event.currentTarget.value))}>
     {@render notes()}
   {:else if kind === 'toggle'}
-    <label class="check"><input form="settings" type="checkbox" checked={shown === true} onchange={(event) => set(event.currentTarget.checked)}> {label}</label>
-  {:else if declaration.kind === 'choice' && declaration.options.length > 4}
+    <label class="check"><input form="settings" type="checkbox" checked={shown === true} aria-describedby={described} onchange={(event) => set(event.currentTarget.checked)}> {label}</label>
+    {@render notes()}
+  {:else if kind === 'choice' && options.length > 4}
     <label class="label" for={id}>{label}</label>
-    <select {id} form="settings" class="select" value={shown} onchange={(event) => set(event.currentTarget.value)}>
-      {#each declaration.options as option (option)}<option value={option}>{capital(option)}</option>{/each}
+    <select {id} form="settings" class="select" value={shown} aria-describedby={described} onchange={(event) => set(event.currentTarget.value)}>
+      {#each options as { value, text } (value)}<option {value}>{text}</option>{/each}
     </select>
-  {:else if declaration.kind === 'choice'}
-    <fieldset>
+    {@render notes()}
+  {:else if kind === 'choice'}
+    <fieldset aria-describedby={described}>
       <legend class="label">{label}</legend>
       <div class="choices">
-        {#each declaration.options as option (option)}
-          <label><input form="settings" type="radio" name="{id}-choice" value={option} checked={shown === option} onchange={() => set(option)}><span>{capital(option)}</span></label>
+        {#each options as { value, text } (value)}
+          <label><input form="settings" type="radio" name="{id}-choice" {value} checked={shown === value} onchange={() => set(value)}><span>{text}</span></label>
         {/each}
       </div>
+      {@render notes()}
     </fieldset>
   {:else if kind === 'color'}
     <fieldset aria-describedby={described}>

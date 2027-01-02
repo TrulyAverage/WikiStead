@@ -1,3 +1,4 @@
+import { autocompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands'
 import { css } from '@codemirror/lang-css'
 import { markdown } from '@codemirror/lang-markdown'
@@ -9,7 +10,9 @@ import {
   Decoration, drawSelection, EditorView, highlightActiveLine, highlightSpecialChars, keymap, lineNumbers, MatchDecorator, ViewPlugin, type ViewUpdate,
 } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
+import type { ElementRegistry } from '@wikistead/document'
 import type { MarkupProblem } from '@wikistead/markup'
+import { completeElements } from './completion.ts'
 
 const colors = HighlightStyle.define([
   { tag: tags.heading, fontWeight: '700' },
@@ -70,7 +73,7 @@ export interface Editor {
 }
 
 /** Starts the code editor. It lives in a shadow root, where it may add its styles under the security policy. */
-export function createEditor(host: HTMLElement, options: { text: string; label: string; describedBy: string; language?: 'css'; changed(): void; image?(file: File): void }): Editor {
+export function createEditor(host: HTMLElement, options: { text: string; label: string; describedBy: string; language?: 'css'; registry?: ElementRegistry; changed(): void; image?(file: File): void }): Editor {
   const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' })
   /** Takes over if someone pastes or drops an image. Text that comes along, as from a spreadsheet, wins. */
   const takeImage = (data: DataTransfer | null) => {
@@ -84,6 +87,7 @@ export function createEditor(host: HTMLElement, options: { text: string; label: 
     extensions: [
       lineNumbers(), highlightSpecialChars(), history(), drawSelection(), highlightActiveLine(), highlightSelectionMatches(),
       EditorView.lineWrapping, ...(options.language === 'css' ? [css()] : [markdown({ completeHTMLTags: false }), directiveColors]), syntaxHighlighting(colors), look,
+      ...(options.registry ? [autocompletion({ override: [completeElements(options.registry)], icons: false })] : []),
       // Tab is left alone, so that people who use the keyboard can get out again.
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
       EditorView.contentAttributes.of({ tabindex: '0', 'aria-label': options.label, 'aria-description': options.describedBy, ...(options.language ? { spellcheck: 'false', autocorrect: 'off', autocapitalize: 'off' } : { spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences' }) }),

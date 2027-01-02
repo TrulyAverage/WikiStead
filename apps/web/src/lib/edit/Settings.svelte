@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { coreRegistry, type SettingValue } from '@wikistead/document'
+  import { type Field, type SettingDeclaration, type SettingValue } from '@wikistead/document'
   import { addChild, appendTo, changeSettings, duplicateElementAt, moveElement, placeInTable, removeElementAt, removeInline } from '@wikistead/editor'
   import type { SelectedElement, VisualEditor } from '@wikistead/editor/visual'
   import { colorWarning } from '@wikistead/render'
@@ -29,7 +29,17 @@
   /** On narrow screens the panel is a sheet that opens when someone asks for it. */
   let open = $state(false)
 
-  const settingsOf = (type: string) => Object.entries(coreRegistry.get(type)!.settings)
+  /** What can be set. The fields of an element that the wiki made itself count as well. */
+  const settingsOf = (type: string): [string, SettingDeclaration | Field][] => {
+    const { own, settings } = writing.registry.get(type)!
+    return own ? own.fields.map((field) => [field.name, field]) : Object.entries(settings)
+  }
+  const valueOf = (settings: SelectedElement['settings'], name: string, declaration: SettingDeclaration | Field): SettingValue => {
+    if (!('name' in declaration)) return settings[name] ?? declaration.default
+    // A switch that is only named is on.
+    if (declaration.kind === 'toggle') return (settings[name] === '' ? 'true' : settings[name] ?? declaration.start) === 'true'
+    return settings[name] ?? declaration.start
+  }
   const table = $derived(writing.version >= 0 && writing.visual ? placeInTable(writing.visual.view.state) : null)
   /** The selected element, or else the closest one around the cursor that has something to set. */
   const current: SelectedElement | undefined = $derived(writing.chosen
@@ -37,17 +47,20 @@
     : writing.selected.findLast(({ type }) => (table ? type === 'table' : settingsOf(type).length > 0)) ?? writing.selected.at(-1))
   // How a cell is aligned belongs to its column.
   const declared = $derived(current && current.type !== 'tableCell' ? settingsOf(current.type) : [])
-  const mayMove = $derived(current !== undefined && !PARTS_OF_TABLES.includes(current.type) && coreRegistry.get(current.type)!.placement !== 'inline')
+  /** An element of this wiki that is gone, or has nothing to fill in. */
+  const own = $derived(current?.type.startsWith('own:') ? { gone: writing.registry.get(current.type)!.own === undefined, name: current.type.slice(4) } : null)
+  const mayMove = $derived(current !== undefined && !PARTS_OF_TABLES.includes(current.type) && writing.registry.get(current.type)!.placement !== 'inline')
 
   /** The kind of part that can be added here, such as another tab. */
   const part = $derived.by(() => {
     if (!current) return null
-    const { content, placement } = coreRegistry.get(current.type)!
-    if (typeof content === 'object') return current.type === 'table' ? null : coreRegistry.get(content.only[0]!)!
-    return placement === 'child' && !PARTS_OF_TABLES.includes(current.type) ? coreRegistry.get(current.type)! : null
+    const { content, placement } = writing.registry.get(current.type)!
+    if (typeof content === 'object') return current.type === 'table' ? null : writing.registry.get(content.only[0]!)!
+    return placement === 'child' && !PARTS_OF_TABLES.includes(current.type) ? writing.registry.get(current.type)! : null
   })
 
   const visual = $derived(writing.visual!)
+  const missing = (settings: SelectedElement['settings'], { name, label, required, start }: Field) => (required && String(settings[name] ?? start).trim() === '' ? `${label} is not filled in.` : null)
   const can = (command: Parameters<typeof visual.can>[0]) => writing.version >= 0 && visual.can(command)
 
   /** Everything someone does in one field, until they leave it, is one step to undo. */
@@ -112,15 +125,19 @@
     {#key `${current.type} ${current.position}`}
       <div class="fields">
         {#each declared as [name, declaration] (name)}
-          <Setting {name} {declaration} value={current.settings[name] ?? declaration.default} change={(value) => change(name, value)} assets={visual.assets}
-            warning={declaration.kind === 'color' ? colorWarning(current.type, current.settings, paper) : null}
-            help={current.type === 'image' && name === 'alt' && !current.settings.alt ? DESCRIBE : ''}
+          <Setting {name} {declaration} value={valueOf(current.settings, name, declaration)} change={(value) => change(name, value)} assets={visual.assets}
+            warning={'name' in declaration ? missing(current.settings, declaration) : declaration.kind === 'color' ? colorWarning(current.type, current.settings, paper) : null}
+            help={'help' in declaration ? declaration.help : current.type === 'image' && name === 'alt' && !current.settings.alt ? DESCRIBE : ''}
             choose={() => imageFor((image, position) => changeSettings(position, { [name]: image.name }))} />
         {/each}
       </div>
     {/key}
   {:else if current?.type === 'footnote' && writing.chosen}
     {#key current.position}<Note {writing} {link} />{/key}
+  {:else if own?.gone}
+    <p class="help">This wiki has no element called "{own.name}" any more. What was filled in stays on the page until you remove it.</p>
+  {:else if own && writing.chosen}
+    <p class="help">This element has nothing to fill in.</p>
   {:else if !table}
     <p class="help">Select a box, an image or another element to change how it looks.</p>
   {/if}

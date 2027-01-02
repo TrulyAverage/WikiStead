@@ -3,6 +3,7 @@
   import { checkHref } from '@wikistead/document'
   import { headingsOf, linkAt, removeLink, setLink } from '@wikistead/editor'
   import type { VisualEditor } from '@wikistead/editor/visual'
+  import { createPageSearch, type FoundPage } from './page-search.ts'
   import type { Writing } from './writing.svelte.ts'
 
   /** Asks where a link should lead, and shows where the link at the cursor leads. */
@@ -17,7 +18,7 @@
   let changing = $state(false)
   let text = $state('')
   let wrong = $state('')
-  let pages: { title: string; address: string }[] = $state.raw([])
+  let pages: FoundPage[] = $state.raw([])
   let headings: ReturnType<typeof headingsOf> = $state.raw([])
   let active = $state(0)
 
@@ -68,26 +69,11 @@
     return [...found, { name: `Link to a new page called ${name}`, detail: `/${fresh}`, href: `/${fresh}`, text: name }]
   })
 
-  let waiting: ReturnType<typeof setTimeout> | undefined
-  let asked = 0
+  const search = createPageSearch((found) => { pages = found })
   function changed(): void {
     wrong = ''
     active = 0
-    clearTimeout(waiting)
-    const number = ++asked
-    const wanted = typed.replace(/^\//, '')
-    if (wanted === '' || typed.startsWith('#') || /^(https?|mailto):/i.test(typed)) {
-      pages = []
-      return
-    }
-    waiting = setTimeout(async () => {
-      try {
-        const response = await fetch(`/-/pages/suggest?text=${encodeURIComponent(wanted)}`)
-        if (response.ok && number === asked) pages = (await response.json() as { pages: typeof pages }).pages
-      } catch {
-        // Without suggestions an address can still be typed.
-      }
-    }, 150)
+    search(typed.startsWith('#') || /^(https?|mailto):/i.test(typed) ? '' : typed.replace(/^\//, ''))
   }
 
   /** What Enter does: an address that was typed counts as it is, a name stands for the marked suggestion. */

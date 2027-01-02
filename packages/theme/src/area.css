@@ -2,7 +2,7 @@
 
 /* Nothing in here can be painted outside of it, so no theme can cover or hide the bar above and the footer below. */
 /* Browsers cannot place anything below about 33 million pixels, so a very tall area would break the footer. */
-.ws-frame { max-height: 10000000px; contain: layout paint; isolation: isolate; }
+.ws-frame, .ws-stage { max-height: 10000000px; contain: layout paint; isolation: isolate; }
 
 .ws-area {
   container: ws-area / inline-size;

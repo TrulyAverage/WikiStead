@@ -4,6 +4,7 @@ import { DOMSerializer, type Mark, type Node } from 'prosemirror-model'
 import { NodeSelection, Plugin, PluginKey, Selection } from 'prosemirror-state'
 import { Decoration, DecorationSet, type EditorProps, type EditorView, type NodeView, type ViewMutationRecord } from 'prosemirror-view'
 import type { Assets, GetPosition } from './assets.ts'
+import { OwnView, type OwnOptions } from './own-view.ts'
 import { registryOf, settingsIn } from './schema.ts'
 
 /** A view that looks as the schema says, with parts added around its content. */
@@ -291,13 +292,15 @@ export function linkView(mark: Mark, assets: Assets) {
   return { dom, destroy: unlisten, ignoreMutation: (mutation: ViewMutationRecord) => mutation.type === 'attributes' }
 }
 
-export function views(assets: Assets, live: Set<ContentsView | NoteView>): Pick<EditorProps, 'nodeViews' | 'markViews'> {
+export function views(assets: Assets, live: Set<ContentsView | NoteView>, own: OwnOptions): Pick<EditorProps, 'nodeViews' | 'markViews'> {
   const keep = <T extends ContentsView | NoteView>(item: T): T => {
     live.add(item)
     return Object.assign(item, { destroy: () => live.delete(item) })
   }
   return {
     nodeViews: {
+      own: (node) => new OwnView(node, assets, own),
+      ownAlone: (node) => new OwnView(node, assets, own),
       image: (node) => new ImageView(node, assets),
       infobox: (node) => new InfoboxView(node, assets),
       tabs: (node, view, position) => new TabsView(node, view, position),

@@ -170,7 +170,8 @@ export function compileCss(text: string, { frame, within: box }: CssPlace = {}, 
   }
   if (tree.type !== 'StyleSheet') return finish('')
 
-  const root = `.ws-frame${frame ? `.${frame}` : ''}${box ? ` .${box}` : ''}`
+  // The visual editor shows own elements with their CSS, but not the CSS of the theme, which could get in the way of writing.
+  const root = `${box && !frame ? ':is(.ws-frame, .ws-stage)' : `.ws-frame${frame ? `.${frame}` : ''}`}${box ? ` .${box}` : ''}`
   const seen = { images: new Set<string>(), fonts: new Set<FontName>(), sets: new Map<string, number>() }
   const startOf = (node: CssNode) => node.loc?.start.offset ?? 0
   let current: CssRule | null = null
